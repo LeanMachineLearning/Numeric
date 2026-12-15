@@ -387,7 +387,8 @@ def broadcastTo? (a : NDArray α) (r : Shape) : Option (NDArray α) :=
   else
     -- Broadcast both arguments (affine gathers), then combine entry by entry.
     zipWithSameShape f (a.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes h).1)
-      (b.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes h).2) (by simp)
+      (b.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes h).2)
+      (by rw [shape_broadcastIfNeeded, shape_broadcastIfNeeded])
 
 theorem shape_zipWith (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
     (h : broadcastShapes a.shape b.shape = some r) : (zipWith f a b r h).shape = r := by
