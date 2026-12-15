@@ -39,12 +39,51 @@ decreasing_by
   rw [USize.toNat_add, USize.toNat_one, Nat.mod_eq_of_lt (by lia)]
   lia
 
-/-- `Nat.fold n f init`, computed with a `USize` counter when `n` fits in a `USize`: the counter
-then costs machine arithmetic instead of `Nat` arithmetic. `ufold_eq_fold` states that the result is
-`Nat.fold n f init`. -/
+/-- Folds `f` over `i.toNat, …, n - 1`, counting with a `UInt32`: the loop of `ufold` when `n` fits.
+The index `i.toNat` passed to `f` is then known to be a small natural number, which the C compiler
+uses to drop the checks of `Nat` arithmetic. -/
+@[specialize] def uloop32 {β : Type v} (n : Nat) (nU : UInt32) (hnU : nU.toNat = n)
+    (f : (i : Nat) → i < n → β → β) (i : UInt32) (acc : β) : β :=
+  if h : i < nU then
+    uloop32 n nU hnU f (i + 1) (f i.toNat (hnU ▸ UInt32.lt_iff_toNat_lt.1 h) acc)
+  else acc
+termination_by n - i.toNat
+decreasing_by
+  have := UInt32.lt_iff_toNat_lt.1 h
+  have := nU.toNat_lt_size
+  rw [UInt32.toNat_add, UInt32.toNat_one, Nat.mod_eq_of_lt (by lia)]
+  lia
+
+/-- `Nat.fold n f init`, computed with a `UInt32` counter when `n` fits in a `UInt32`, else with a
+`USize` counter when it fits in a `USize`: the counter then costs machine arithmetic instead of
+`Nat` arithmetic. `ufold_eq_fold` states that the result is `Nat.fold n f init`. -/
 @[inline] def ufold {β : Type v} (n : Nat) (f : (i : Nat) → i < n → β → β) (init : β) : β :=
-  if hn : n < USize.size then uloop n n.toUSize (USize.toNat_ofNat_of_lt' hn) f 0 init
+  if hn : n < UInt32.size then uloop32 n n.toUInt32 (UInt32.toNat_ofNat_of_lt' hn) f 0 init
+  else if hn : n < USize.size then uloop n n.toUSize (USize.toNat_ofNat_of_lt' hn) f 0 init
   else Nat.fold n f init
+
+theorem uloop32_eq_fold {β : Type v} (n : Nat) (nU : UInt32) (hnU : nU.toNat = n)
+    (f : (i : Nat) → i < n → β → β) :
+    ∀ (k : Nat) (i : UInt32) (acc : β) (hk : i.toNat + k = n),
+      uloop32 n nU hnU f i acc = Nat.fold k (fun j hj acc => f (i.toNat + j) (by lia) acc) acc
+  | 0, i, acc, hk => by
+    rw [uloop32]
+    have h : ¬ i < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte, Nat.fold_zero]
+  | k + 1, i, acc, hk => by
+    rw [uloop32]
+    have h : i < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
+    have hi : (i + 1).toNat = i.toNat + 1 := by
+      have := nU.toNat_lt_size
+      rw [UInt32.toNat_add, UInt32.toNat_one, Nat.mod_eq_of_lt (by lia)]
+    simp only [h, ↓reduceDIte]
+    rw [uloop32_eq_fold n nU hnU f k (i + 1) _ (by lia), Nat.fold_congr (Nat.add_comm k 1),
+      Nat.fold_add]
+    simp only [Nat.fold_succ, Nat.fold_zero, Nat.add_zero]
+    congr 1
+    funext j hj acc
+    congr 1
+    lia
 
 theorem uloop_eq_fold {β : Type v} (n : Nat) (nU : USize) (hnU : nU.toNat = n)
     (f : (i : Nat) → i < n → β → β) :
@@ -73,9 +112,12 @@ theorem uloop_eq_fold {β : Type v} (n : Nat) (nU : USize) (hnU : nU.toNat = n)
     ufold n f init = Nat.fold n f init := by
   unfold ufold
   split
-  · rw [uloop_eq_fold n _ _ f n 0 init (by simp)]
+  · rw [uloop32_eq_fold n _ _ f n 0 init (by simp)]
     simp
-  · rfl
+  · split
+    · rw [uloop_eq_fold n _ _ f n 0 init (by simp)]
+      simp
+    · rfl
 
 /-- A buffer type for elements of type `α`, specified by its model `toArray : Buf → Array α`. -/
 class Storage (α : Type u) where
