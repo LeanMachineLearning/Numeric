@@ -149,6 +149,50 @@ theorem _root_.Array.fold_getElem_eq_foldl (xs : Array α) (f : δ → α → δ
   rw [← h, List.foldl_map]
   congr 1
 
+omit [Storage α] in
+theorem _root_.Array.fold_getElem_succ_eq_foldl_tail (xs : Array α) (n : Nat) (hn : n + 1 = xs.size)
+    (f : α → α → α) (init : α) :
+    Nat.fold n (fun i h acc => f acc (xs[i + 1]'(by lia))) init = xs.toList.tail.foldl f init := by
+  rw [Nat.fold_eq_finRange_foldl]
+  have h : (List.finRange n).map (fun i => xs[i.val + 1]'(by lia)) = xs.toList.tail := by
+    apply List.ext_getElem
+      (by simp only [List.length_map, List.length_finRange, List.length_tail, Array.length_toList]; lia)
+    intro i h₁ h₂
+    rw [List.getElem_map, List.getElem_tail]
+    simp
+  rw [← h, List.foldl_map]
+
+/-- Folds `f` over the entries after the first one, starting from the first one, or returns `init`
+if the buffer is empty. This is the order of NumPy's reductions without an initial value. -/
+@[inline] def foldFirst (f : α → α → α) (init : α) (b : Buf α) : α :=
+  let n := size b
+  if h : 0 < n then
+    Nat.fold (n - 1) (fun i hi acc => f acc (get b (i + 1) (by lia))) (get b 0 h)
+  else init
+
+theorem foldFirst_eq (f : α → α → α) (init : α) (b : Buf α) :
+    foldFirst f init b = match (toArray b).toList with
+      | [] => init
+      | x :: xs => xs.foldl f x := by
+  unfold foldFirst
+  have hs := size_eq b
+  by_cases h : 0 < size b
+  · simp only [h, ↓reduceDIte, get_eq']
+    have hpos : 0 < (toArray b).size := by lia
+    have key := Array.fold_getElem_succ_eq_foldl_tail (toArray b) (size b - 1) (by lia) f
+      ((toArray b)[0]'hpos)
+    rw [key]
+    cases hl : (toArray b).toList with
+    | nil => simp [← Array.length_toList, hl] at hpos
+    | cons x xs =>
+      have : (toArray b)[0]'hpos = x := by
+        rw [← Array.getElem_toList]; simp [hl]
+      simp [this]
+  · simp only [h, ↓reduceDIte]
+    have : (toArray b).toList = [] := by
+      rw [← Array.length_toList] at hs; exact List.eq_nil_of_length_eq_zero (by lia)
+    simp [this]
+
 theorem foldl_eq (f : δ → α → δ) (init : δ) (b : Buf α) :
     foldl f init b = (toArray b).foldl f init := by
   have key : ∀ (n : Nat) (hn : n = (toArray b).size),

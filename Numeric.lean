@@ -4,6 +4,10 @@ import Numeric.NDArray.Basic
 import Numeric.NDArray.Broadcast
 import Numeric.NDArray.Manipulation
 import Numeric.NDArray.Reduce
+import Numeric.NDArray.Linalg
+import Numeric.NDArray.Index
+import Numeric.DType
+import Numeric.IO.Npy
 
 /-!
 # Numeric

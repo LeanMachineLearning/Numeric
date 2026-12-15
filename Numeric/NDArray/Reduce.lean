@@ -3,14 +3,14 @@ import Numeric.NDArray.Manipulation
 /-!
 # Reductions
 
-A reduction folds the entries of an array along some of its axes. The reduced axes are given by a
+A reduction reduces the entries of an array along some of its axes. The reduced axes are given by a
 mask: a list of booleans with one entry per axis, `true` for the reduced axes.
 
 For an output multi-index `j`, the *fiber* of `j` is the array of the entries of `a` whose kept
-coordinates are `j`, indexed by their reduced coordinates. The entry of `reduce op init a m` at `j` is
-the left fold of `op` over its fiber, in row-major order, starting from `init`
-(`getElem_reduce`). The order of evaluation is part of the specification: for floating point numbers
-it determines the result.
+coordinates are `j`, indexed by their reduced coordinates. The entry of `reduce φ a m` at `j` is `φ` of the fiber of
+`j` (`getElem_reduce`). `sum` and `prod` fold the fiber in row-major order from `0` and `1`: the order
+of evaluation is part of the specification, since for floating point numbers it determines the
+result.
 
 `sum`, `prod`, `max`, `min`, `all` and `any` are reductions, with the array API's arguments `axis` and
 `keepdims`.
@@ -153,16 +153,16 @@ theorem inBounds_reduceKept {m : List Bool} {s : Shape} {keepdims : Bool} {j : L
   · rename_i h; simp only [h, ite_true] at hj; exact inBounds_dropMasked hj
   · rename_i h; simpa [h] using hj
 
-/-- Folds `op` over the axes of `a` where the mask `m` is `true`, starting from `init`, in row-major
-order. With `keepdims`, the reduced axes stay, with length `1`. -/
-@[specialize] def reduce (op : β → α → β) (init : β) (a : NDArray α) (m : List Bool)
+/-- Reduces the axes of `a` where the mask `m` is `true`: the entry at `j` is `φ` of the fiber of
+`j`. With `keepdims`, the reduced axes stay, with length `1`. -/
+@[specialize] def reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
     (hm : m.length = a.ndim) (keepdims : Bool := false) : NDArray β :=
   if m.all id && !keepdims then
-    -- Fast path: a reduction over all axes is one fold over the buffer.
-    scalar (a.foldl op init)
+    -- Fast path: when all axes are reduced, the only fiber is `a` itself.
+    scalar (φ a)
   else
     ofFn (reduceShape m a.shape keepdims) fun j hj =>
-      (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj)).foldl op init
+      φ (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj))
 
 theorem keptShape_all_true : {m : List Bool} → {s : Shape} → m.all id = true → keptShape m s = []
   | [], _, _ => by simp [keptShape]
@@ -202,9 +202,9 @@ theorem fiber_congr (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) {j
     a.fiber m hm j hj = a.fiber m hm j' (h ▸ hj) := by
   subst h; rfl
 
-@[simp] theorem shape_reduce (op : β → α → β) (init : β) (a : NDArray α) (m : List Bool)
+@[simp] theorem shape_reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
     (hm : m.length = a.ndim) (keepdims : Bool) :
-    (a.reduce op init m hm keepdims).shape = reduceShape m a.shape keepdims := by
+    (a.reduce φ m hm keepdims).shape = reduceShape m a.shape keepdims := by
   unfold reduce
   split
   · rename_i h
@@ -212,16 +212,15 @@ theorem fiber_congr (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) {j
     simp [scalar, full, reduceShape, h.2, keptShape_all_true h.1]
   · rfl
 
-/-- The entry of a reduction at `j` is the left fold of `op` over the fiber of `j`. -/
-theorem getElem_reduce (op : β → α → β) (init : β) (a : NDArray α) (m : List Bool)
+/-- The entry of a reduction at `j` is `φ` of the fiber of `j`. -/
+theorem getElem_reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
     (hm : m.length = a.ndim) (keepdims : Bool) (j : List Nat)
-    (hj : InBounds j (a.reduce op init m hm keepdims).shape) :
-    (a.reduce op init m hm keepdims)[j] =
-      (a.fiber m hm (reduceKept m keepdims j)
-        (inBounds_reduceKept (by rwa [shape_reduce] at hj))).foldl op init := by
+    (hj : InBounds j (a.reduce φ m hm keepdims).shape) :
+    (a.reduce φ m hm keepdims)[j] =
+      φ (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept (by rwa [shape_reduce] at hj))) := by
   have hj' : InBounds j (reduceShape m a.shape keepdims) := by rwa [shape_reduce] at hj
   by_cases h : (m.all id && !keepdims) = true
-  · have e : a.reduce op init m hm keepdims = scalar (a.foldl op init) := by
+  · have e : a.reduce φ m hm keepdims = scalar (φ a) := by
       unfold reduce; rw [if_pos h]
     rw [getElem_of_eq e, getElem_scalar]
     simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at h
@@ -230,38 +229,40 @@ theorem getElem_reduce (op : β → α → β) (init : β) (a : NDArray α) (m :
       rw [keptShape_all_true h.1] at this
       exact List.eq_nil_of_length_eq_zero this
     rw [fiber_congr a m hm hk, fiber_all_true a m hm h.1]
-  · have e : a.reduce op init m hm keepdims = ofFn (reduceShape m a.shape keepdims) fun j hj =>
-        (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj)).foldl op init := by
+  · have e : a.reduce φ m hm keepdims = ofFn (reduceShape m a.shape keepdims) fun j hj =>
+        φ (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj)) := by
       unfold reduce; rw [if_neg h]
     rw [getElem_of_eq e, getElem_ofFn]
 
-/-- The array API's reductions: folds `op` along the axes `axis` (all of them if `none`), with
+/-- The array API's reductions: reduces with `φ` the axes `axis` (all of them if `none`), with
 `keepdims`. Panics if an axis is out of range or repeated. -/
-@[specialize] def reduceAxes (op : β → α → β) (init : β) (a : NDArray α)
+@[specialize] def reduceAxes (φ : NDArray α → β) (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
   match h : axisMask a.ndim axis with
-  | some m => a.reduce op init m (length_axisMask h) keepdims
+  | some m => a.reduce φ m (length_axisMask h) keepdims
   | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
 
-/-- The sum of the entries along the axes `axis` (all of them if `none`). -/
+/-- The sum of the entries along the axes `axis` (all of them if `none`): each fiber is summed from
+`0`, in row-major order. As in NumPy, the sum of `[-0.0]` is `0.0`. -/
 @[specialize] def sum [Add α] [Zero α] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : NDArray α :=
-  a.reduceAxes (· + ·) 0 axis keepdims
+  a.reduceAxes (·.foldl (· + ·) 0) axis keepdims
 
-/-- The product of the entries along the axes `axis` (all of them if `none`). -/
+/-- The product of the entries along the axes `axis` (all of them if `none`): each fiber is
+multiplied from `1`, in row-major order. -/
 @[specialize] def prod [Mul α] [One α] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : NDArray α :=
-  a.reduceAxes (· * ·) 1 axis keepdims
+  a.reduceAxes (·.foldl (· * ·) 1) axis keepdims
 
 /-- Whether all entries along the axes `axis` (all of them if `none`) are true. -/
 def all (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool := false) :
     NDArray Bool :=
-  a.reduceAxes (· && ·) true axis keepdims
+  a.reduceAxes (·.foldl (· && ·) true) axis keepdims
 
 /-- Whether some entry along the axes `axis` (all of them if `none`) is true. -/
 def any (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool := false) :
     NDArray Bool :=
-  a.reduceAxes (· || ·) false axis keepdims
+  a.reduceAxes (·.foldl (· || ·) false) axis keepdims
 
 end NDArray
 

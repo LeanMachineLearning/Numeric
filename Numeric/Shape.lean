@@ -127,7 +127,7 @@ theorem InBounds.eq_replicate_zero {i : List Nat} {k : Nat} (h : InBounds i (Lis
     | cons a i =>
       simp only [List.replicate, inBounds_cons_cons] at h
       simp [List.replicate, ih h.2]
-      omega
+      lia
 
 theorem inBounds_replicate_zero (k : Nat) {n : Nat} (hn : 0 < n) :
     InBounds (List.replicate k 0) (List.replicate k n) := by
@@ -163,7 +163,7 @@ theorem flatIndex_lt {s : Shape} {i : List Nat} (h : InBounds i s) : flatIndex s
       have h₂ : (a + 1) * size s ≤ n * size s := Nat.mul_le_mul_right _ h.1
       simp only [flatIndex_cons_cons, size_cons]
       rw [Nat.succ_mul] at h₂
-      omega
+      lia
 
 /-- The multi-index at position `k` in the row-major enumeration of the valid multi-indices of
 `s`. -/
@@ -179,7 +179,7 @@ def unflattenIndex : Shape → Nat → List Nat
 @[simp] theorem length_unflattenIndex (s : Shape) (k : Nat) : (unflattenIndex s k).length = s.length := by
   induction s generalizing k <;> simp_all
 
-theorem size_pos_of_lt {s : Shape} {k : Nat} (h : k < size s) : 0 < size s := by omega
+theorem size_pos_of_lt {s : Shape} {k : Nat} (h : k < size s) : 0 < size s := by lia
 
 theorem inBounds_unflattenIndex {s : Shape} {k : Nat} (h : k < size s) :
     InBounds (unflattenIndex s k) s := by
@@ -208,7 +208,7 @@ theorem unflattenIndex_flatIndex {s : Shape} {i : List Nat} (h : InBounds i s) :
     | nil => simp at h
     | cons a i =>
       have hi : flatIndex s i < size s := flatIndex_lt h.2
-      have hs : 0 < size s := by omega
+      have hs : 0 < size s := by lia
       simp only [flatIndex_cons_cons, unflattenIndex_cons, List.cons.injEq]
       constructor
       · rw [Nat.add_comm, Nat.add_mul_div_right _ _ hs, Nat.div_eq_of_lt hi, Nat.zero_add]

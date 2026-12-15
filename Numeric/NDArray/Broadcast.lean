@@ -92,7 +92,7 @@ def padLeft (s : Shape) (n : Nat) : Shape := List.replicate (n - s.length) 1 ++ 
 
 @[simp] theorem length_padLeft (s : Shape) (n : Nat) : (padLeft s n).length = max n s.length := by
   simp [padLeft]
-  omega
+  lia
 
 theorem broadcastsTo_iff_padLeft {s r : Shape} :
     BroadcastsTo s r ↔ s.length ≤ r.length ∧ BroadcastCompat (padLeft s r.length) r := by
@@ -100,7 +100,7 @@ theorem broadcastsTo_iff_padLeft {s r : Shape} :
   have hkr : r.length - s.length ≤ r.length := Nat.sub_le _ _
   generalize r.length - s.length = k at *
   have hsplit := List.take_append_drop k r
-  have hlen : (r.take k).length = k := by simp; omega
+  have hlen : (r.take k).length = k := by simp; lia
   constructor
   · rintro ⟨hl, h⟩
     refine ⟨hl, ?_⟩
@@ -112,7 +112,7 @@ theorem broadcastsTo_iff_padLeft {s r : Shape} :
   · rintro ⟨hl, h⟩
     refine ⟨hl, ?_⟩
     rw [← hsplit] at h
-    exact h.append_right (by simp; omega)
+    exact h.append_right (by simp; lia)
 
 theorem broadcastsTo_refl (s : Shape) : BroadcastsTo s s := by
   simp [BroadcastsTo, broadcastCompat_refl]
@@ -141,7 +141,7 @@ theorem broadcastCombine_spec : {s t r : Shape} → broadcastCombine s t = some 
         subst h
         have := broadcastCombine_spec hst
         refine ⟨⟨Or.inl rfl, this.1⟩, ⟨?_, this.2⟩⟩
-        omega
+        lia
     · split at h
       · rename_i hab ha
         cases hst : broadcastCombine s t with
@@ -167,7 +167,7 @@ theorem broadcastCombine_isSome : {s t r : Shape} → BroadcastCompat s r → Br
     · simpa using ih
     · split
       · simpa using ih
-      · omega
+      · lia
   | [], [], _ :: _, _, h => by simp at h
   | [], _ :: _, [], _, h => by simp at h
   | [], _ :: _, _ :: _, h, _ => by simp at h
@@ -183,13 +183,13 @@ theorem broadcastsTo_of_broadcastShapes {s t r : Shape} (h : broadcastShapes s t
     BroadcastsTo s r ∧ BroadcastsTo t r := by
   have hc := broadcastCombine_spec h
   have hl : r.length = max s.length t.length := by
-    rw [← hc.1.length_eq, length_padLeft]; omega
+    rw [← hc.1.length_eq, length_padLeft]; lia
   rw [broadcastsTo_iff_padLeft, broadcastsTo_iff_padLeft, hl]
-  exact ⟨⟨by omega, hc.1⟩, ⟨by omega, hc.2⟩⟩
+  exact ⟨⟨by lia, hc.1⟩, ⟨by lia, hc.2⟩⟩
 
 theorem length_of_broadcastShapes {s t r : Shape} (h : broadcastShapes s t = some r) :
     r.length = max s.length t.length := by
-  rw [← (broadcastCombine_spec h).1.length_eq, length_padLeft]; omega
+  rw [← (broadcastCombine_spec h).1.length_eq, length_padLeft]; lia
 
 /-- Two shapes broadcast together exactly when some shape is a broadcast of both. -/
 theorem isSome_broadcastShapes_iff {s t : Shape} :
@@ -200,19 +200,19 @@ theorem isSome_broadcastShapes_iff {s t : Shape} :
     exact ⟨r, broadcastsTo_of_broadcastShapes hr⟩
   · rintro ⟨r, hs, ht⟩
     rw [broadcastsTo_iff_padLeft] at hs ht
-    obtain ⟨k, hk⟩ : ∃ k, r.length = k + max s.length t.length := ⟨r.length - max s.length t.length, by omega⟩
+    obtain ⟨k, hk⟩ : ∃ k, r.length = k + max s.length t.length := ⟨r.length - max s.length t.length, by lia⟩
     have hpad : ∀ u : Shape, u.length ≤ max s.length t.length →
         padLeft u r.length = List.replicate k 1 ++ padLeft u (max s.length t.length) := by
       intro u hu
       rw [padLeft, padLeft, ← List.append_assoc, List.replicate_append_replicate, hk]
       congr 2
-      omega
+      lia
     have hsplit := List.take_append_drop k r
-    have hlk : (List.replicate k 1).length = (r.take k).length := by simp; omega
+    have hlk : (List.replicate k 1).length = (r.take k).length := by simp; lia
     have hs' := hs.2
     have ht' := ht.2
-    rw [hpad s (by omega)] at hs'
-    rw [hpad t (by omega)] at ht'
+    rw [hpad s (by lia)] at hs'
+    rw [hpad t (by lia)] at ht'
     rw [← hsplit] at hs' ht'
     exact broadcastCombine_isSome (hs'.append_right hlk) (ht'.append_right hlk)
 
@@ -258,7 +258,7 @@ theorem inBounds_broadcastIndexAux : {s r : Shape} → {j : List Nat} → Broadc
   | a :: s, b :: r, j :: js, hc, hj => by
     refine ⟨?_, inBounds_broadcastIndexAux hc.2 hj.2⟩
     split
-    · omega
+    · lia
     · rcases hc.1 with h | h
       · exact h ▸ hj.1
       · contradiction
@@ -279,7 +279,7 @@ theorem broadcastIndexAux_self : {s : Shape} → {j : List Nat} → InBounds j s
   | a :: s, j :: js, hj => by
     simp only [broadcastIndexAux, broadcastIndexAux_self hj.2, List.cons.injEq, and_true]
     split
-    · have := hj.1; omega
+    · have := hj.1; lia
     · rfl
 
 theorem broadcastIndex_self {s : Shape} {j : List Nat} (hj : InBounds j s) :

@@ -30,9 +30,9 @@ theorem normalizeAxis_lt {ndim : Nat} {axis : Int} {k : Nat} (h : normalizeAxis 
     k < ndim := by
   unfold normalizeAxis at h
   split at h
-  · cases h; omega
+  · cases h; lia
   · split at h
-    · cases h; omega
+    · cases h; lia
     · cases h
 
 /-- `IsPermutation p n`: the list `p` has length `n` and contains each of `0, …, n - 1`. -/
@@ -84,19 +84,17 @@ theorem getElem_reshape (a : NDArray α) (s : Shape) (h : s.size = a.shape.size)
   rw [getElem_eq_toArray, getElem_eq_toArray]
   simp only [toArray_reshape, shape_reshape, flatIndex_unflattenIndex hk]
 
-/-- Fills in the axis given as `-1`, if any, in a shape given as in the array API. -/
+/-- Fills in the unknown axis, if any, of a shape given as in the array API: the axis given as `-1`.
+As NumPy does, any negative length marks the unknown axis. -/
 def inferShape (size : Nat) (s : List Int) : Option Shape :=
-  let known := s.filter (· ≠ -1)
-  if known.any (· < 0) then none
-  else
-    let knownSize := (known.map Int.toNat).prod
-    match s.count (-1) with
-    | 0 => some (s.map Int.toNat)
-    | 1 =>
-      if knownSize ≠ 0 ∧ size % knownSize = 0 then
-        some (s.map fun d => if d = -1 then size / knownSize else d.toNat)
-      else none
-    | _ => none
+  let knownSize := ((s.filter (0 ≤ ·)).map Int.toNat).prod
+  match s.countP (· < 0) with
+  | 0 => some (s.map Int.toNat)
+  | 1 =>
+    if knownSize ≠ 0 ∧ size % knownSize = 0 then
+      some (s.map fun d => if d < 0 then size / knownSize else d.toNat)
+    else none
+  | _ => none
 
 /-- Gives `a` the shape `s`, in which one axis may be `-1`, to be inferred from the number of entries.
 Returns `none` if the number of entries does not match. -/
@@ -161,9 +159,9 @@ def transpose (a : NDArray α) : NDArray α :=
 def swapLastTwo (n : Nat) : List Nat := List.range (n - 2) ++ [n - 1, n - 2]
 
 theorem isPermutation_swapLastTwo {n : Nat} (hn : 2 ≤ n) : IsPermutation (swapLastTwo n) n := by
-  refine ⟨by simp [swapLastTwo]; omega, fun m hm => ?_⟩
+  refine ⟨by simp [swapLastTwo]; lia, fun m hm => ?_⟩
   simp only [swapLastTwo, List.mem_append, List.mem_range, List.mem_cons, List.not_mem_nil, or_false]
-  omega
+  lia
 
 /-- Transposes the last two axes, as the array API's `matrix_transpose`. -/
 def matrixTranspose (a : NDArray α) (h : 2 ≤ a.ndim) : NDArray α :=
@@ -184,16 +182,16 @@ theorem inBounds_eraseIdx {s : Shape} {k : Nat} (hk : k ≤ s.length) {j : List 
   rw [inBounds_iff] at hj ⊢
   obtain ⟨hl, hlt⟩ := hj
   have hlen : (s.insertIdx k 1).length = s.length + 1 := List.length_insertIdx_of_le_length hk 1
-  have hk' : k < j.length := by omega
-  refine ⟨by rw [List.length_eraseIdx_of_lt hk']; omega, ?_⟩
+  have hk' : k < j.length := by lia
+  refine ⟨by rw [List.length_eraseIdx_of_lt hk']; lia, ?_⟩
   intro m hm
   rw [List.length_eraseIdx_of_lt hk'] at hm
   rw [List.getElem_eraseIdx]
   split
-  · have := hlt m (by omega)
-    rwa [List.getElem_insertIdx_of_lt (by omega)] at this
-  · have := hlt (m + 1) (by omega)
-    rwa [List.getElem_insertIdx_of_gt (by omega)] at this
+  · have := hlt m (by lia)
+    rwa [List.getElem_insertIdx_of_lt (by lia)] at this
+  · have := hlt (m + 1) (by lia)
+    rwa [List.getElem_insertIdx_of_gt (by lia)] at this
 
 /-- Inserts an axis of length `1` at position `k`. -/
 def expandDims (a : NDArray α) (k : Nat) (hk : k ≤ a.ndim) : NDArray α :=

@@ -277,6 +277,18 @@ theorem foldl_eq {δ : Type v} (f : δ → α → δ) (init : δ) (a : NDArray �
     a.foldl f init = a.toArray.foldl f init :=
   Storage.foldl_eq f init a.buf
 
+/-- Folds `f` over the entries after the first one, in row-major order, starting from the first one;
+returns `init` if there is no entry. This is the order of NumPy's reductions without an initial
+value. -/
+@[inline] def foldFirst (f : α → α → α) (init : α) (a : NDArray α) : α :=
+  Storage.foldFirst f init a.buf
+
+theorem foldFirst_eq (f : α → α → α) (init : α) (a : NDArray α) :
+    a.foldFirst f init = match a.toList with
+      | [] => init
+      | x :: xs => xs.foldl f x :=
+  Storage.foldFirst_eq f init a.buf
+
 end NDArray
 
 end Numeric

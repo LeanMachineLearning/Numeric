@@ -11,3 +11,9 @@ relaxedAutoImplicit = false
 
 [[lean_lib]]
 name = "Numeric"
+
+# Runs one operation on `.npy` files, for the differential tests against NumPy in `python/`.
+[[lean_exe]]
+name = "numeric-cli"
+srcDir = "scripts"
+root = "NumericCli"
