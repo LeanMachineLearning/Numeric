@@ -417,14 +417,107 @@ theorem inBounds_tileSource {s : Shape} {reps : List Nat} {j : List Nat}
   have := h.drop (reps.length - s.length)
   simpa [padLeft, tileSource] using this
 
+/-- The view of `tile`: the repetitions `rs` and the lengths `ns` of the axes of the padded input,
+interleaved. Splitting each axis of length `n * r` of the result into the axes `r, n` keeps the
+row-major order, and along the view the entries are an affine gather of the input. -/
+@[expose] def tileView : Shape → Shape → Shape
+  | r :: rs, n :: ns => r :: n :: tileView rs ns
+  | _, _ => []
+
+/-- The strides of the view of `tile`: `0` along the repetitions, the strides `cs` of the padded
+input along its axes. -/
+@[expose] def tileStrides : Shape → List Int → List Int
+  | _ :: rs, c :: cs => 0 :: c :: tileStrides rs cs
+  | _, _ => []
+
+/-- The coordinates along the input axes of a multi-index of the view of `tile`. -/
+@[expose] def tileViewSource : List Nat → List Nat
+  | _ :: i :: js => i :: tileViewSource js
+  | _ => []
+
+theorem length_tileView : (rs ns : Shape) → rs.length = ns.length →
+    (tileView rs ns).length = 2 * rs.length
+  | [], [], _ => rfl
+  | _ :: rs, _ :: ns, h => by
+    simp only [tileView, List.length_cons, length_tileView rs ns (by simpa using h)]
+    lia
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+
+theorem length_tileStrides : (rs : Shape) → (cs : List Int) → rs.length = cs.length →
+    (tileStrides rs cs).length = 2 * rs.length
+  | [], [], _ => rfl
+  | _ :: rs, _ :: cs, h => by
+    simp only [tileStrides, List.length_cons, length_tileStrides rs cs (by simpa using h)]
+    lia
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+
+theorem inBounds_tileViewSource : {rs ns : Shape} → {j : List Nat} → rs.length = ns.length →
+    InBounds j (tileView rs ns) → InBounds (tileViewSource j) ns
+  | _ :: rs, _ :: ns, _ :: i :: js, hl, h =>
+    ⟨h.2.1, inBounds_tileViewSource (rs := rs) (by simpa using hl) h.2.2⟩
+  | [], [], [], _, _ => trivial
+  | [], _ :: _, _, hl, _ => by simp at hl
+  | _ :: _, [], _, hl, _ => by simp at hl
+  | _ :: _, _ :: _, [], _, h => h.elim
+  | _ :: _, _ :: _, [_], _, h => h.2.elim
+  | [], [], _ :: _, _, h => h.elim
+
+/-- The affine map of the view of `tile` reads the padded input at the coordinates along its axes. -/
+theorem dot_tileStrides : {rs ns : Shape} → {j : List Nat} → {cs : List Int} →
+    InBounds j (tileView rs ns) → dot j (tileStrides rs cs) = dot (tileViewSource j) cs
+  | _ :: rs, _ :: ns, _ :: i :: js, _ :: cs, h => by
+    simp only [tileStrides, tileViewSource, dot_cons_cons, Int.mul_zero, Int.zero_add]
+    rw [dot_tileStrides (rs := rs) (ns := ns) h.2.2]
+  | _ :: _, _ :: _, _ :: _ :: _, [], _ => by simp [tileStrides, tileViewSource]
+  | [], _, [], _, _ => by simp [tileStrides, tileViewSource]
+  | [], _, _ :: _, _, h => h.elim
+  | _ :: _, [], [], _, _ => by simp [tileViewSource]
+  | _ :: _, [], _ :: _, _, h => h.elim
+  | _ :: _, _ :: _, [], _, h => h.elim
+  | _ :: _, _ :: _, [_], _, h => h.2.elim
+
+theorem size_replicate_one (k : Nat) : size (List.replicate k 1) = 1 := by
+  induction k with
+  | zero => rfl
+  | succ k ih => simp [List.replicate_succ, ih]
+
+theorem size_padLeft (s : Shape) (k : Nat) : (padLeft s k).size = s.size := by
+  simp [padLeft, size_append, size_replicate_one]
+
+theorem size_tileView : (rs ns : Shape) → rs.length = ns.length →
+    size (tileView rs ns) = size (List.zipWith (· * ·) ns rs)
+  | [], [], _ => rfl
+  | r :: rs, n :: ns, h => by
+    simp only [tileView, List.zipWith_cons_cons, size_cons, size_tileView rs ns (by simpa using h)]
+    rw [← Nat.mul_assoc, Nat.mul_comm r n]
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+
+theorem tile_affineValid {α : Type u} [Storage α] (a : NDArray α) (reps : List Nat) :
+    a.AffineValid (tileView (padLeft reps a.shape.length) (padLeft a.shape reps.length)) 0
+      (tileStrides (padLeft reps a.shape.length) (cstrides (padLeft a.shape reps.length))) := by
+  intro j hj
+  rw [dot_tileStrides hj, ← flatIndex_eq_dot]
+  have := flatIndex_lt (inBounds_tileViewSource (by simp; lia) hj)
+  rw [size_padLeft] at this
+  lia
+
 namespace NDArray
 
 variable {α : Type u} [Storage α]
 
 /-- Repeats `a` `reps[k]` times along each axis `k`, as NumPy's `tile`: the shape of `a` and `reps`
-are first padded on the left with `1`s to the same length. -/
+are first padded on the left with `1`s to the same length. This is an affine gather to the view
+`tileView` of the result, computed row by row, followed by a reshape. -/
 def tile (a : NDArray α) (reps : List Nat) : NDArray α :=
-  a.gather (tileShape a.shape reps) (tileSource a.shape reps) fun _ hj => inBounds_tileSource hj
+  (a.gatherAffine (tileView (padLeft reps a.shape.length) (padLeft a.shape reps.length)) 0
+    (tileStrides (padLeft reps a.shape.length) (cstrides (padLeft a.shape reps.length)))
+    (by rw [length_tileStrides _ _ (by simp; lia), length_tileView _ _ (by simp; lia)])
+    (tile_affineValid a reps)).reshape (tileShape a.shape reps) (by
+      rw [shape_gatherAffine, size_tileView _ _ (by simp; lia)]
+      rfl)
 
 /-- `tile` with repetitions given as integers, as NumPy. Returns `none` where NumPy raises: for a
 negative repetition along an axis of nonzero length, or of an array with entries. NumPy accepts

@@ -359,6 +359,65 @@ theorem stack_unstack (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) :
 
 end NDArray
 
+/-- The multi-index of the view of `tile` at the multi-index `j` of the result: each coordinate
+`x` along an axis of length `n * r` is split into `x / n` and `x % n`. -/
+def tileSplit : Shape → List Nat → List Nat
+  | n :: ns, x :: js => x / n :: x % n :: tileSplit ns js
+  | _, _ => []
+
+theorem tileSplit_spec : {ns rs : Shape} → {j : List Nat} → ns.length = rs.length →
+    InBounds j (List.zipWith (· * ·) ns rs) →
+    InBounds (tileSplit ns j) (tileView rs ns) ∧
+      flatIndex (tileView rs ns) (tileSplit ns j) = flatIndex (List.zipWith (· * ·) ns rs) j
+  | n :: ns, r :: rs, x :: js, hl, hj => by
+    have hx : x < n * r := hj.1
+    have hn : 0 < n := Nat.pos_of_ne_zero (by rintro rfl; simp at hx)
+    obtain ⟨ih1, ih2⟩ := tileSplit_spec (ns := ns) (rs := rs) (by simpa using hl) hj.2
+    refine ⟨⟨(Nat.div_lt_iff_lt_mul hn).2 (by rw [Nat.mul_comm]; exact hx), Nat.mod_lt _ hn, ih1⟩, ?_⟩
+    have hsz := size_tileView rs ns (by simp at hl; lia)
+    simp only [tileSplit, tileView, List.zipWith_cons_cons, flatIndex_cons_cons, size_cons, ih2, hsz]
+    rw [← Nat.mul_assoc, Nat.mul_comm (x / n) n, ← Nat.add_assoc, ← Nat.add_mul, Nat.div_add_mod]
+  | [], [], [], _, _ => ⟨trivial, rfl⟩
+  | [], _ :: _, _, hl, _ => by simp at hl
+  | _ :: _, [], _, hl, _ => by simp at hl
+  | _ :: _, _ :: _, [], _, hj => hj.elim
+  | [], [], _ :: _, _, hj => hj.elim
+
+theorem tileViewSource_tileSplit : (ns : Shape) → (j : List Nat) → j.length = ns.length →
+    tileViewSource (tileSplit ns j) = List.zipWith (· % ·) j ns
+  | n :: ns, x :: js, h => by
+    simp [tileSplit, tileViewSource, tileViewSource_tileSplit ns js (by simpa using h)]
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+
+theorem zipWith_mod_replicate_one : (j : List Nat) →
+    List.zipWith (· % ·) j (List.replicate j.length 1) = List.replicate j.length 0
+  | [] => rfl
+  | x :: j => by simp [List.replicate_succ, zipWith_mod_replicate_one j, Nat.mod_one]
+
+theorem flatIndex_replicate_zero (k : Nat) :
+    flatIndex (List.replicate k 1) (List.replicate k 0) = 0 := by
+  induction k with
+  | zero => rfl
+  | succ k ih => simp [List.replicate_succ, ih]
+
+theorem flatIndex_tileSource {s : Shape} {reps : List Nat} {j : List Nat}
+    (hj : j.length = max reps.length s.length) :
+    flatIndex (padLeft s reps.length) (List.zipWith (· % ·) j (padLeft s reps.length)) =
+      flatIndex s (tileSource s reps j) := by
+  unfold tileSource padLeft
+  generalize hk : reps.length - s.length = k
+  have hjk : (j.take k).length = k := by simp; lia
+  have e : List.zipWith (· % ·) j (List.replicate k 1 ++ s) =
+      List.replicate k 0 ++ List.zipWith (· % ·) (j.drop k) s := by
+    conv => lhs; rw [← List.take_append_drop k j]
+    rw [List.zipWith_append (by simp; lia)]
+    have e1 : List.replicate k 1 = List.replicate (j.take k).length 1 := by rw [hjk]
+    rw [e1, zipWith_mod_replicate_one, hjk]
+  rw [e, List.drop_left' (by simp), flatIndex_append (by simp), flatIndex_replicate_zero]
+  simp
+
 namespace NDArray
 
 variable {α : Type u} [Storage α]
@@ -368,8 +427,20 @@ variable {α : Type u} [Storage α]
 
 @[simp] theorem getElem_tile (a : NDArray α) (reps : List Nat) (j : List Nat)
     (hj : InBounds j (a.tile reps).shape) :
-    (a.tile reps)[j] = a[tileSource a.shape reps j]'(inBounds_tileSource (by simpa using hj)) :=
-  getElem_gather a _ _ _ j hj
+    (a.tile reps)[j] = a[tileSource a.shape reps j]'(inBounds_tileSource (by simpa using hj)) := by
+  have hj' : InBounds j (tileShape a.shape reps) := hj
+  have hl : (padLeft a.shape reps.length).length = (padLeft reps a.shape.length).length := by
+    simp; lia
+  obtain ⟨hin, hflat⟩ := tileSplit_spec hl hj'
+  refine (getElem_reshape _ _ _ j _).trans ?_
+  rw [getElem_gatherAffine, getElem_eq_toArray]
+  congr 1
+  rw [shape_gatherAffine, show tileShape a.shape reps = List.zipWith (· * ·)
+    (padLeft a.shape reps.length) (padLeft reps a.shape.length) from rfl, ← hflat,
+    unflattenIndex_flatIndex hin, dot_tileStrides hin,
+    tileViewSource_tileSplit _ _ (by rw [hj'.length_eq]; simp [tileShape]; lia), ← flatIndex_eq_dot,
+    flatIndex_tileSource (by rw [hj'.length_eq]; simp [tileShape]; lia)]
+  lia
 
 /-- `tile?` succeeds on nonnegative repetitions. -/
 theorem tile?_eq {a : NDArray α} {reps : List Int} (h : ∀ r ∈ reps, 0 ≤ r) :
