@@ -125,15 +125,22 @@ universe u
 
 variable {α : Type u} [Storage α]
 
-/-- Appends to `acc` the `len` entries of `src` from position `start` on. -/
+/-- Appends to `acc` the `len` entries of `src` from position `start` on. A single entry is pushed
+directly, without entering a loop. -/
 @[inline] def appendSlice (acc src : Buf α) (start len : Nat) (h : start + len ≤ size src) : Buf α :=
-  ufold len (fun l hl acc => push acc (get src (start + l) (by lia))) acc
+  if hl : len = 1 then push acc (get src start (by lia))
+  else ufold len (fun l hl acc => push acc (get src (start + l) (by lia))) acc
 
 theorem toArray_appendSlice (acc src : Buf α) (start len : Nat) (h : start + len ≤ size src) :
     toArray (appendSlice acc src start len h) = toArray acc ++
       Array.ofFn (fun l : Fin len => (toArray src)[start + l.val]'(by rw [← size_eq]; lia)) := by
-  simp only [appendSlice, ufold_eq_fold, get_eq']
-  exact toArray_fold_push' len _ acc
+  unfold appendSlice
+  split
+  · rename_i h1
+    subst h1
+    simp [Array.ofFn_succ]
+  · simp only [ufold_eq_fold, get_eq']
+    exact toArray_fold_push' len _ acc
 
 theorem dep_congr {β : Type u} {n K : Nat} (A : (q : Nat) → q < n → (r : Nat) → r < K → β)
     {q q' r r' : Nat} (hq : q < n) (hq' : q' < n) (hr : r < K) (hr' : r' < K) (h₁ : q = q')
@@ -179,8 +186,9 @@ is a contiguous block of a slab, at the offset `off i`, computed once per row. -
 @[inline] def gather3 (src : Buf α) (P M B S : Nat) (hS : P * S ≤ size src)
     (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) : Buf α :=
   ufold P (fun p hp acc =>
+    let base := p * S
     ufold M (fun i hi acc =>
-      appendSlice acc src (p * S + (off i hi).1) B (slab_bound hS hp (off i hi).2)) acc)
+      appendSlice acc src (base + (off i hi).1) B (slab_bound hS hp (off i hi).2)) acc)
     (empty (P * (M * B)))
 
 theorem toArray_gather3 (src : Buf α) (P M B S : Nat) (hS : P * S ≤ size src)

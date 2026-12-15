@@ -120,7 +120,9 @@ theorem getElem_toArray_gatherMid (a : NDArray α) (t : Shape) (P M B S : Nat)
 @[simp] theorem shape_gatherAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (mid t : Shape)
     (ht : t = a.shape.take k ++ (mid ++ a.shape.drop (k + 1)))
     (σ : (i : Nat) → i < mid.size → {x : Nat // x < a.shape[k]'hk}) :
-    (a.gatherAxis k hk mid t ht σ).shape = t := by rfl
+    (a.gatherAxis k hk mid t ht σ).shape = t := by
+  unfold gatherAxis gatherAxisAux
+  split <;> rfl
 
 /-- The entry of `gatherAxis` at `j₁ ++ j₂ ++ j₃` is the entry of `a` at
 `j₁ ++ σ (flatIndex mid j₂) :: j₃`. -/
@@ -147,8 +149,12 @@ theorem getElem_gatherAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length) 
     exact flatIndex_parts (by rw [h1.length_eq]) h2.length_eq
   simp only [hflat, flatIndex_take_cons_drop hk (h1.length_eq.trans hk')]
   unfold gatherAxis gatherAxisAux
-  rw [getElem_toArray_gatherMid _ _ _ _ _ _ _ _ _ (flatIndex_lt h1) (gatherAxis_mid_lt ht hk hj')
-    (flatIndex_lt h3)]
+  split
+  · rw [getElem_toArray_gatherMid _ _ _ _ _ _ _ _ _ (flatIndex_lt h1) (gatherAxis_mid_lt ht hk hj')
+      (flatIndex_lt h3)]
+  · rw [getElem_toArray_gatherMid _ _ _ _ _ _ _ _ _ (flatIndex_lt h1) (gatherAxis_mid_lt ht hk hj')
+      (flatIndex_lt h3)]
+    simp only [Array.getElem_ofFn]
 
 @[simp] theorem shape_reshape (a : NDArray α) (s : Shape) (h : s.size = a.shape.size) :
     (a.reshape s h).shape = s := by rfl

@@ -308,12 +308,14 @@ theorem stack?_eq {a : NDArray α} {rest : List (NDArray α)} {axis : Int} {k : 
   · contradiction
 
 @[simp] theorem shape_select (a : NDArray α) (axis k : Nat) (hk : k < a.shape.getD axis 0) :
-    (a.select axis k hk).shape = a.shape.eraseIdx axis := by rfl
+    (a.select axis k hk).shape = a.shape.eraseIdx axis := by
+  unfold select
+  exact shape_gatherAxis ..
 
 @[simp] theorem getElem_select (a : NDArray α) (axis k : Nat) (hk : k < a.shape.getD axis 0)
     (j : List Nat) (hj : InBounds j (a.select axis k hk).shape) :
     (a.select axis k hk)[j] = a[j.insertIdx axis k]'(select_inBounds hk (by simpa using hj)) := by
-  have hj' : InBounds j (a.shape.eraseIdx axis) := hj
+  have hj' : InBounds j (a.shape.eraseIdx axis) := by simpa using hj
   have hax := select_axis_lt hk
   have hl : axis ≤ j.length := by
     rw [hj'.length_eq, List.length_eraseIdx_of_lt hax]; lia
@@ -578,7 +580,8 @@ variable {α : Type u} [Storage α]
   dsimp only
   split
   · rfl
-  · rfl
+  · unfold rollAxisBy
+    exact shape_gatherAxis ..
 
 theorem rollAxis_inBounds {a : NDArray α} {k : Nat} (hk : k < a.shape.length) {j : List Nat}
     (hj : InBounds j a.shape) {x : Nat} (hx : x < a.shape[k]'hk) : InBounds (j.set k x) a.shape := by

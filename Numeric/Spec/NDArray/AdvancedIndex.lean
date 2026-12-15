@@ -39,7 +39,9 @@ variable {α : Type u} [Storage α]
 
 @[simp] theorem shape_take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
     (h : IndicesIn ind (a.shape.getD axis 0)) :
-    (a.take ind axis hax h).shape = takeShape a.shape ind.shape axis := by rfl
+    (a.take ind axis hax h).shape = takeShape a.shape ind.shape axis := by
+  unfold take takeBy
+  exact shape_gatherAxis ..
 
 theorem getElem_take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
     (h : IndicesIn ind (a.shape.getD axis 0)) (j : List Nat) (hj : InBounds j (a.take ind axis hax h).shape) :
