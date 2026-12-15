@@ -26,7 +26,7 @@ their code needs, are in `Numeric.NDArray.Search`.
 public section
 
 
-universe u
+universe u v
 
 namespace Numeric
 
@@ -123,11 +123,26 @@ variable (le : α → α → Bool) (x1 x2 : NDArray α) (right : Bool)
 
 @[simp] theorem shape_searchsortedBy : (searchsortedBy le x1 x2 right).shape = x2.shape := by rfl
 
+theorem bisect_congr {α : Type u} {xs : Array α} {q : α → Bool} {lo hi hi' : Nat} (h : hi = hi')
+    (hh : hi ≤ xs.size) (hh' : hi' ≤ xs.size) : bisect xs q lo hi hh = bisect xs q lo hi' hh' := by
+  subst h; rfl
+
+theorem bisectBuf_eq {α : Type u} [Storage α] (b : Storage.Buf α) (q : α → Bool) (lo hi : Nat)
+    (hhi : hi ≤ Storage.size b) :
+    Storage.bisectBuf b q lo hi hhi =
+      bisect (Storage.toArray b) q lo hi (by rw [← Storage.size_eq]; exact hhi) := by
+  fun_induction Storage.bisectBuf b q lo hi hhi with
+  | case1 lo hi hhi h hq ih => rw [bisect]; simp_all
+  | case2 lo hi hhi h hq ih => rw [bisect]; simp_all
+  | case3 lo hi hhi h => rw [bisect]; simp only [h, ↓reduceDIte]
+
 theorem getElem_searchsortedBy (j : List Nat) (hj : InBounds j (searchsortedBy le x1 x2 right).shape) :
     (searchsortedBy le x1 x2 right)[j] =
       bisect x1.toArray (fun e => if right then le e x2[j] else !le x2[j] e) 0 x1.toArray.size
-        (Nat.le_refl _) :=
-  getElem_map _ x2 j hj
+        (Nat.le_refl _) := by
+  refine (getElem_map _ x2 j hj).trans ?_
+  cases right <;> simp only [Bool.false_eq_true, ↓reduceIte, bisectBuf_eq] <;>
+    exact bisect_congr (Storage.size_eq x1.buf) _ _
 
 /-- When the entries of `x1` are sorted for a transitive comparison `le`, the entry of
 `searchsortedBy` at `j` is the number of entries of `x1` below `x2[j]` (those `e` with
@@ -181,9 +196,78 @@ theorem pairwise_nonzeroIndicesBy (p : α → Bool) (a : NDArray α) :
 @[simp] theorem length_nonzeroBy (p : α → Bool) (a : NDArray α) : (nonzeroBy p a).length = a.ndim := by
   simp [nonzeroBy]
 
+theorem toList_positions (p : α → Bool) (b : Storage.Buf α) :
+    (Storage.positions p b).toList =
+      ((Storage.toArray b).toList.zipIdx.filter (p ·.1)).map (·.2) := by
+  unfold Storage.positions
+  rw [ufold_eq_fold]
+  have hs := Storage.size_eq b
+  refine fold_induction (n := Storage.size b) _ #[]
+    (fun k (acc : Array Nat) => acc.toList =
+      (((Storage.toArray b).toList.zipIdx.take k).filter (p ·.1)).map (·.2)) (by simp) ?_ |>.trans ?_
+  · intro k hk acc ih
+    have hk' : k < (Storage.toArray b).toList.zipIdx.length := by simp; lia
+    rw [List.take_add_one, List.getElem?_eq_getElem hk', Option.toList_some, List.filter_append,
+      List.map_append, ← ih]
+    simp only [List.getElem_zipIdx, Storage.get_eq', Array.getElem_toList]
+    split <;> simp_all
+  · rw [List.take_of_length_le (by simp; lia)]
+
+/-- The coordinate along axis `d` of the multi-index of position `k` in the row-major order of `s`. -/
+theorem getD_unflattenIndex : {s : Shape} → {d k : Nat} → d < s.length → k < Shape.size s →
+    (unflattenIndex s k).getD d 0 = k / Shape.size (s.drop (d + 1)) % s.getD d 0
+  | n :: s, 0, k, _, hk => by
+    have hs : 0 < Shape.size s := by
+      rcases Nat.eq_zero_or_pos (Shape.size s) with h | h
+      · simp [h] at hk
+      · exact h
+    simp only [unflattenIndex_cons, List.getD_cons_zero, List.drop_succ_cons, List.drop_zero,
+      List.getD_cons_zero]
+    rw [Nat.mod_eq_of_lt ((Nat.div_lt_iff_lt_mul hs).2 (by simpa [size_cons] using hk))]
+  | n :: s, d + 1, k, hd, hk => by
+    have hs : 0 < Shape.size s := by
+      rcases Nat.eq_zero_or_pos (Shape.size s) with h | h
+      · simp [h] at hk
+      · exact h
+    have hd' : d < s.length := by simpa using hd
+    simp only [unflattenIndex_cons, List.getD_cons_succ, List.drop_succ_cons]
+    rw [getD_unflattenIndex hd' (Nat.mod_lt _ hs)]
+    conv => lhs; rw [size_eq_lanes hd', Nat.mul_comm, Nat.mod_mul_right_div_self, Nat.mod_mul_left_mod]
+
+theorem ofArrayLoop_eq (s : Shape) (xs : Array α) (h : xs.size = s.size) :
+    ofArrayLoop s xs h = ofArray s xs h := by
+  rw [ext_iff']
+  refine ⟨rfl, ?_⟩
+  rw [toArray_ofArray]
+  simp [ofArrayLoop, toArray]
+
+theorem ofArrayMap_eq {β : Type v} (f : β → α) (xs : Array β) :
+    ofArrayMap f xs = ofArrayLoop [(xs.map f).size] (xs.map f) (by simp) := by
+  rw [ext_iff']
+  refine ⟨by simp [ofArrayMap, ofArrayLoop], ?_⟩
+  simp only [ofArrayMap, ofArrayLoop, toArray, Storage.toArray_ofFn]
+  apply Array.ext (by simp)
+  intro i h1 h2
+  simp
+
 theorem getElem_nonzeroBy (p : α → Bool) (a : NDArray α) (d : Nat) (hd : d < (nonzeroBy p a).length) :
     (nonzeroBy p a)[d] = ofList1 ((nonzeroIndicesBy p a).map (·.getD d 0)) := by
-  simp [nonzeroBy]
+  have hd' : d < a.shape.length := by simpa [nonzeroBy, ndim] using hd
+  simp only [nonzeroBy, List.getElem_map, List.getElem_range, ofList1, ofArrayMap_eq, ofArrayLoop_eq,
+    ofArray1]
+  have e : ((Storage.positions p a.buf).map fun k =>
+      k / Shape.size (a.shape.drop (d + 1)) % a.shape.getD d 0) =
+      ((nonzeroIndicesBy p a).map (·.getD d 0)).toArray := by
+    apply Array.toList_inj.1
+    rw [Array.toList_map, toList_positions, List.toList_toArray, nonzeroIndicesBy, List.map_map,
+      List.map_map]
+    apply List.map_congr_left
+    intro x hx
+    have hx' := (List.mem_zipIdx' (List.mem_filter.1 hx).1).1
+    have hx'' : x.2 < Shape.size a.shape := by
+      have := a.size_toArray; simp only [toArray] at this; simpa [this] using hx'
+    simp only [Function.comp, getD_unflattenIndex hd' hx'']
+  simp only [e]
 
 theorem nonzero?_eq [Truthy α] {a : NDArray α} (h : a.ndim ≠ 0) : a.nonzero? = some a.nonzero := by
   simp [nonzero?, h]

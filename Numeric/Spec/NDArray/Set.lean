@@ -310,10 +310,23 @@ variable {α : Type u} [Storage α]
 @[simp] theorem shape_isinBy (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : Bool) :
     (isinBy eq x1 x2 invert).shape = x1.shape := by rfl
 
+theorem anyFrom_eq (b : Storage.Buf α) (f : α → Bool) (i : Nat) :
+    Storage.anyFrom b f i = ((Storage.toArray b).toList.drop i).any f := by
+  fun_induction Storage.anyFrom b f i with
+  | case1 i h ih =>
+    have h' : i < (Storage.toArray b).toList.length := by simpa [← Storage.size_eq] using h
+    rw [ih, List.drop_eq_getElem_cons h', List.any_cons]
+    simp
+  | case2 i h =>
+    rw [List.drop_eq_nil_of_le (by simp [← Storage.size_eq]; lia)]
+    rfl
+
 theorem getElem_isinBy (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : Bool) (j : List Nat)
     (hj : InBounds j (isinBy eq x1 x2 invert).shape) :
-    (isinBy eq x1 x2 invert)[j] = (x2.toList.any (eq x1[j] ·) != invert) :=
-  getElem_map _ x1 j hj
+    (isinBy eq x1 x2 invert)[j] = (x2.toList.any (eq x1[j] ·) != invert) := by
+  refine (getElem_map _ x1 j hj).trans ?_
+  simp only [anyFrom_eq, List.drop_zero]
+  rfl
 
 /-- The entry of `isinBy eq x1 x2` at `j` is true exactly when some entry of `x2` is related to the
 entry of `x1` at `j`. -/

@@ -255,18 +255,29 @@ end NDArray
 
 /-! ### `isin` -/
 
+namespace Storage
+
+variable {α : Type u} [Storage α]
+
+/-- Whether `f` holds for some entry of `b` at a position from `i` on, read in place. -/
+@[specialize] def anyFrom (b : Buf α) (f : α → Bool) (i : Nat) : Bool :=
+  if h : i < size b then f (get b i h) || anyFrom b f (i + 1) else false
+termination_by size b - i
+
+end Storage
+
 namespace NDArray
 
 variable {α : Type u} [Storage α]
 
 /-- Whether each entry of `x1` is related by `eq` to some entry of `x2`, or, if `invert`, to none. -/
-def isinBy (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : Bool := false) : NDArray Bool :=
-  let xs := x2.toList
-  x1.map fun x => xs.any (eq x ·) != invert
+@[specialize] def isinBy (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : Bool := false) :
+    NDArray Bool :=
+  x1.map fun x => Storage.anyFrom x2.buf (eq x ·) 0 != invert
 
 /-- `isin` as in the array API, with `==`: for floats, NaN is in no array, and `0.0` is in an array
 containing `-0.0`, as in NumPy. -/
-def isin [BEq α] (x1 x2 : NDArray α) (invert : Bool := false) : NDArray Bool :=
+@[specialize] def isin [BEq α] (x1 x2 : NDArray α) (invert : Bool := false) : NDArray Bool :=
   isinBy (· == ·) x1 x2 invert
 
 end NDArray
