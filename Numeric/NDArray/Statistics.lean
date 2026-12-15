@@ -40,6 +40,15 @@ matters for floating-point numbers:
   whose coordinate is below `j[k]` (or at most `j[k]` without `includeInitial`), from the first
   one; the empty fold is `0` (or `1`). This is NumPy's order: the cumulative sum of `[-0.0]` is
   `[-0.0]`.
+
+## Computation
+
+`max`, `min`, `mean` and `var` use the kernels of `Numeric.NDArray.Reduce` when the reduced axes are
+consecutive (`reduceFoldFirst`, `reduceFold`, `reduceBlockWith`), and the divisions are made in
+place (`mapInPlace`). `argmax` and `argmin` scan contiguous fibers with `Storage.argRange` when the
+reduced axes are the last ones. The cumulative folds scan the columns of the blocks of rows in place
+(`Storage.scanBlock`), keeping the running value in a register along a contiguous axis
+(`Storage.scanLoop`).
 -/
 
 public section

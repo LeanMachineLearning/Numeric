@@ -24,6 +24,18 @@ result.
 
 `sum`, `prod`, `max`, `min`, `all` and `any` are reductions, with the array API's arguments `axis` and
 `keepdims`.
+
+## Computation
+
+Folds over the fibers (`reduceFold`, `reduceFoldFirst`) do not build the fibers. When the reduced
+axes are consecutive (`blockMask`), the entries of `a` form `outer` blocks of `n` slices of `inner`
+entries, and `Storage.reduceBlock` computes the result in place in an output buffer, reading the
+buffer of `a` in order: along the last axes (`inner = 1`) each fiber is contiguous and folded by a
+`USize` loop over its positions (`Storage.foldRange`); otherwise the slices of a block are added to
+the block of the output four at a time (`Storage.accumRow4`), then one at a time
+(`Storage.accumRow`). Every output entry sees the same operations, in the same order, as the fold
+of its fiber (`toArray_reduceBlock`, `getElem_reduceBlockWith`). Other masks fold each fiber with
+`foldAffine`.
 -/
 
 public section
