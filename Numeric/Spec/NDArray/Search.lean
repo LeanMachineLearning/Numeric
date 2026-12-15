@@ -204,7 +204,8 @@ theorem toList_positions (p : α → Bool) (b : Storage.Buf α) :
   have hs := Storage.size_eq b
   refine fold_induction (n := Storage.size b) _ #[]
     (fun k (acc : Array Nat) => acc.toList =
-      (((Storage.toArray b).toList.zipIdx.take k).filter (p ·.1)).map (·.2)) (by simp) ?_ |>.trans ?_
+      (((Storage.toArray b).toList.zipIdx.take k).filter (p ·.1)).map (·.2)) (by simp) ?_
+    |>.trans ?_
   · intro k hk acc ih
     have hk' : k < (Storage.toArray b).toList.zipIdx.length := by simp; lia
     rw [List.take_add_one, List.getElem?_eq_getElem hk', Option.toList_some, List.filter_append,
@@ -213,7 +214,8 @@ theorem toList_positions (p : α → Bool) (b : Storage.Buf α) :
     split <;> simp_all
   · rw [List.take_of_length_le (by simp; lia)]
 
-/-- The coordinate along axis `d` of the multi-index of position `k` in the row-major order of `s`. -/
+/-- The coordinate along axis `d` of the multi-index of position `k` in the row-major order of `s`.
+-/
 theorem getD_unflattenIndex : {s : Shape} → {d k : Nat} → d < s.length → k < Shape.size s →
     (unflattenIndex s k).getD d 0 = k / Shape.size (s.drop (d + 1)) % s.getD d 0
   | n :: s, 0, k, _, hk => by
@@ -232,7 +234,8 @@ theorem getD_unflattenIndex : {s : Shape} → {d k : Nat} → d < s.length → k
     have hd' : d < s.length := by simpa using hd
     simp only [unflattenIndex_cons, List.getD_cons_succ, List.drop_succ_cons]
     rw [getD_unflattenIndex hd' (Nat.mod_lt _ hs)]
-    conv => lhs; rw [size_eq_lanes hd', Nat.mul_comm, Nat.mod_mul_right_div_self, Nat.mod_mul_left_mod]
+    conv =>
+      lhs; rw [size_eq_lanes hd', Nat.mul_comm, Nat.mod_mul_right_div_self, Nat.mod_mul_left_mod]
 
 theorem ofArrayLoop_eq (s : Shape) (xs : Array α) (h : xs.size = s.size) :
     ofArrayLoop s xs h = ofArray s xs h := by
@@ -253,7 +256,8 @@ theorem ofArrayMap_eq {β : Type v} (f : β → α) (xs : Array β) :
 theorem getElem_nonzeroBy (p : α → Bool) (a : NDArray α) (d : Nat) (hd : d < (nonzeroBy p a).length) :
     (nonzeroBy p a)[d] = ofList1 ((nonzeroIndicesBy p a).map (·.getD d 0)) := by
   have hd' : d < a.shape.length := by simpa [nonzeroBy, ndim] using hd
-  simp only [nonzeroBy, List.getElem_map, List.getElem_range, ofList1, ofArrayMap_eq, ofArrayLoop_eq,
+  simp only [nonzeroBy, List.getElem_map, List.getElem_range, ofList1, ofArrayMap_eq,
+    ofArrayLoop_eq,
     ofArray1]
   have e : ((Storage.positions p a.buf).map fun k =>
       k / Shape.size (a.shape.drop (d + 1)) % a.shape.getD d 0) =

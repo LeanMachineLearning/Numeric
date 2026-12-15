@@ -196,9 +196,9 @@ end Unique
 
 /-! ### Unique values of a buffer
 
-`Storage.uniqueBuf` computes the four results of `unique_all` from a stable argsort of the entries
-(`Storage.argsortLanes`), walking the sorted entries from the last one to the first as `runs` does (a
-`foldr`), with the runs stored last run first; a final pass puts them in order. -/
+`Storage.uniqueBuf` computes the four results of `unique_all` from a stable argsort of the
+entries (`Storage.argsortLanes`), walking the sorted entries from the last one to the first as
+`runs` does (a `foldr`), with the runs stored last run first; a final pass puts them in order. -/
 
 namespace Storage
 
@@ -208,9 +208,9 @@ variable {α : Type u} [Storage α]
 @[inline] def setD (b : Buf α) (i : Nat) (x : α) : Buf α :=
   if h : i < size b then set b i x h else b
 
-/-- The state of the walk of `uniqueBuf`: the runs found so far, last run first (their first entries,
-the positions of these entries, and their lengths), and for each position of the array processed so far,
-the number of its run counted from the last run. -/
+/-- The state of the walk of `uniqueBuf`: the runs found so far, last run first (their first
+entries, the positions of these entries, and their lengths), and for each position of the array
+processed so far, the number of its run counted from the last run. -/
 structure RunState (α : Type u) [Storage α] where
   /-- The first entry of each run. -/
   vals : Buf α
@@ -253,8 +253,9 @@ theorem size_inv_runStep (b : Buf α) (x0 : α) (perm : Array Nat) (k : Nat) (st
       ⟨runStep b x0 perm (perm.size - 1 - j) st.1, by rw [size_inv_runStep, st.2]⟩)
     ⟨⟨empty perm.size, #[], #[], Array.replicate perm.size 0⟩, by simp⟩
 
-/-- The results of `unique_all` on a buffer of `n` entries: the unique values, the positions of their
-first occurrences, the number of the unique value of each entry, and their numbers of occurrences. -/
+/-- The results of `unique_all` on a buffer of `n` entries: the unique values, the positions of
+their first occurrences, the number of the unique value of each entry, and their numbers of
+occurrences. -/
 structure UniqueBuf (α : Type u) [Storage α] (n : Nat) where
   /-- The unique values. -/
   values : Buf α
@@ -301,13 +302,13 @@ joins the run after it if it is `==` to the next entry, or starts a new run. -/
   else
     { vals := push vals x, cnts := cnts.push 1 }
 
-/-- The walk of `uniqueValuesBuf` over the sorted buffer `s`, from its last position to its first. -/
+/-- The walk of `uniqueValuesBuf` over the sorted buffer `s`, from its last position. -/
 @[inline] def walkVals (s : Buf α) (x0 : α) : ValState α :=
   ufold (size s) (fun j _ st => valStep s x0 (size s - 1 - j) st) ⟨empty (size s), #[]⟩
 
 /-- The unique values and their numbers of occurrences, for the stable sort by `le`
-(`uniqueValuesList`, `uniqueCountsList`): the entries are sorted (`sortLanes`), then split into runs.
-Unlike `uniqueBuf`, the positions of the entries are not needed. -/
+(`uniqueValuesList`, `uniqueCountsList`): the entries are sorted (`sortLanes`), then split into
+runs. Unlike `uniqueBuf`, the positions of the entries are not needed. -/
 @[specialize] def uniqueValuesBuf (le : α → α → Bool) (b : Buf α) : Buf α × Array Nat :=
   if h : size b = 0 then (empty 0, #[])
   else

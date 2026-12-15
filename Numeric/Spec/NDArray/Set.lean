@@ -293,7 +293,8 @@ theorem runs_map {γ : Type v} (r' : γ → γ → Bool) (f : β → γ) (h : �
     | (y, g) :: gs =>
       rw [hr] at ih
       cases hxy : r x y
-      · rw [List.map_cons, runs_cons_of_not_rel ih (by rw [← h]; exact hxy), runs_cons_of_not_rel hr hxy]
+      · rw [List.map_cons, runs_cons_of_not_rel ih (by rw [← h]; exact hxy),
+          runs_cons_of_not_rel hr hxy]
         rfl
       · rw [List.map_cons, runs_cons_of_rel ih (by rw [← h]; exact hxy), runs_cons_of_rel hr hxy]
         rfl
@@ -357,7 +358,8 @@ theorem inv_step {β : Type v} (perm inv : Array Nat) (k t : Nat) (rs rs' : List
     (hshift : ∀ m, k < m → m < perm.size →
       rs'.length - 1 - (runNumbers rs')[m - k]! = rs.length - 1 - (runNumbers rs)[m - (k + 1)]!) :
     ∀ m, k ≤ m → m < perm.size →
-      (inv.setIfInBounds perm[k] t)[perm[m]!]? = some (rs'.length - 1 - (runNumbers rs')[m - k]!) := by
+      (inv.setIfInBounds perm[k] t)[perm[m]!]? =
+        some (rs'.length - 1 - (runNumbers rs')[m - k]!) := by
   intro m hkm hm
   rcases Nat.lt_or_eq_of_le hkm with hkm | rfl
   · rw [getElem!_pos perm m hm, Array.getElem?_setIfInBounds_ne (hne m hkm hm).symm,
@@ -366,7 +368,8 @@ theorem inv_step {β : Type v} (perm inv : Array Nat) (k t : Nat) (rs rs' : List
 
 /-- The invariant of the walk of `uniqueBuf` once the entries at the sorted positions `k, …` are
 processed: `rs` are their runs, stored last run first. -/
-def WalkInv (perm : Array Nat) (k : Nat) (rs : List ((α × Nat) × List (α × Nat))) (st : RunState α) :
+def WalkInv (perm : Array Nat) (k : Nat) (rs : List ((α × Nat) × List (α × Nat)))
+    (st : RunState α) :
     Prop :=
   (toArray st.vals).toList = (rs.map (·.1.1)).reverse ∧
   st.idxs.toList = (rs.map (·.1.2)).reverse ∧
@@ -393,7 +396,8 @@ theorem walkInv_runStep (le : α → α → Bool) (b : Buf α) (x0 : α) (perm :
     rw [Array.getElem?_eq_getElem hm, List.getElem?_eq_getElem (by lia)] at this
     simpa using this
   have hsm : ∀ m (hm : m < perm.size),
-      ∃ h : perm[m] < l.length, getD b perm[m] x0 = l[perm[m]] ∧ l[perm[m]] = (se[m]'(by lia)).1 := by
+      ∃ h : perm[m] < l.length,
+        getD b perm[m] x0 = l[perm[m]] ∧ l[perm[m]] = (se[m]'(by lia)).1 := by
     intro m hm
     obtain ⟨h1, h2⟩ := mem_sortedEntries le l (by rw [hse]; exact List.getElem_mem (by lia) :
       se[m]'(by lia) ∈ sortedEntries le l)
@@ -624,8 +628,8 @@ theorem uniqueBuf_spec (le : α → α → Bool) (b : Buf α) :
     generalize walkRuns b (get b 0 (by lia)) (argsortLanes le 1 (size b) 1 b hb1) = st at hW ⊢
     exact uniqueBuf_finish le l (get b 0 (by lia)) _ st.1 st.2 hperm (by rw [hpsize, hn]) hW
 
-/-- The invariant of the walk of `uniqueValuesBuf`: `rs` are the runs of the entries processed so far,
-stored last run first. -/
+/-- The invariant of the walk of `uniqueValuesBuf`: `rs` are the runs of the entries processed so
+far, stored last run first. -/
 def ValInv (rs : List (α × List α)) (st : ValState α) : Prop :=
   (toArray st.vals).toList = (rs.map (·.1)).reverse ∧
   st.cnts.toList = (rs.map (·.2.length + 1)).reverse
@@ -639,16 +643,20 @@ theorem valInv_valStep (s : Buf α) (x0 : α) (k : Nat) (hk : k < size s) (st : 
     rw [getD_eq, Array.getElem?_eq_getElem (by lia)]
     simp
   have hll : (toArray s).toList.length = size s := by simp [hs]
-  have hdrop : (toArray s).toList.drop k = (toArray s).toList[k]'(by lia) :: (toArray s).toList.drop (k + 1) := List.drop_eq_getElem_cons (by lia)
+  have hdrop : (toArray s).toList.drop k =
+      (toArray s).toList[k]'(by lia) :: (toArray s).toList.drop (k + 1) :=
+    List.drop_eq_getElem_cons (by lia)
   obtain ⟨hv, hc⟩ := h
   obtain ⟨vals, cnts⟩ := st
   simp only at hv hc
   simp only [valStep, hget k hk, hdrop]
   by_cases hk1 : k + 1 < size s
-  · have hdrop1 : (toArray s).toList.drop (k + 1) = (toArray s).toList[k + 1]'(by lia) :: (toArray s).toList.drop (k + 2) :=
+  · have hdrop1 : (toArray s).toList.drop (k + 1) =
+        (toArray s).toList[k + 1]'(by lia) :: (toArray s).toList.drop (k + 2) :=
       List.drop_eq_getElem_cons (by lia)
     rw [hdrop1] at hv hc ⊢
-    obtain ⟨g, gs, hrs⟩ := runs_cons_eq (· == ·) ((toArray s).toList[k + 1]'(by lia)) ((toArray s).toList.drop (k + 2))
+    obtain ⟨g, gs, hrs⟩ := runs_cons_eq (· == ·) ((toArray s).toList[k + 1]'(by lia))
+      ((toArray s).toList.drop (k + 2))
     rw [hrs] at hv hc
     simp only [List.map_cons, List.reverse_cons] at hv hc
     have hcs : cnts.size = gs.length + 1 := by
@@ -680,7 +688,8 @@ theorem walkVals_spec (s : Buf α) (x0 : α) :
   have hs := size_eq s
   unfold walkVals
   rw [ufold_eq_fold]
-  have key := fold_induction (n := size s) (fun j _ (st : ValState α) => valStep s x0 (size s - 1 - j) st)
+  have key := fold_induction (n := size s)
+    (fun j _ (st : ValState α) => valStep s x0 (size s - 1 - j) st)
     ⟨empty (size s), #[]⟩
     (fun j st => ValInv (runs (· == ·) ((toArray s).toList.drop (size s - j))) st) ?_ ?_
   · simpa using key
@@ -708,7 +717,8 @@ theorem uniqueValuesBuf_spec (le : α → α → Bool) (b : Buf α) :
     dsimp only
     have hsb := size_eq b
     have hb1 : size b = 1 * size b * 1 := by simp
-    have hsorted : (toArray (sortLanes le 1 (size b) 1 b hb1)).toList = (toArray b).toList.mergeSort le := by
+    have hsorted :
+        (toArray (sortLanes le 1 (size b) 1 b hb1)).toList = (toArray b).toList.mergeSort le := by
       have := laneA_sortLanes le 1 (size b) 1 b hb1 (q := 0) (r := 0) (by lia) (by lia)
       rw [laneA_flat _ (by rw [← size_eq, size_sortLanes]), laneA_flat _ hsb.symm] at this
       exact this

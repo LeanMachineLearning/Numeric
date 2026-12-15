@@ -39,13 +39,12 @@ are transitive (they are implemented in C), so `LawfulSortOrder`, which provides
 the theorems (`pairwise_lane_sort`, `sublist_lane_argsort`), has instances for the integer types and
 `Bool` only.
 
-The code does not build lists: `Storage.sortLanes` gathers the lanes one after the other in a work
-buffer, runs on each of them the merge sort of `List.mergeSort` (the same splits and merges, in place,
-with scratch space after the lanes: `Storage.sortSeg`), and scatters them back. Since it makes the
-same comparisons as `List.mergeSort`, it gives the same result for every comparison, transitive or
-not (`Storage.laneA_sortLanes`); `Storage.argsortLanes` sorts the positions of each lane in the same
-way (`Storage.laneA_argsortLanes`).
--/
+The code does not build lists: `Storage.sortLanes` gathers the lanes one after the other in a
+work buffer, runs on each of them the merge sort of `List.mergeSort` (the same splits and merges,
+in place, with scratch space after the lanes: `Storage.sortSeg`), and scatters them back. Since
+it makes the same comparisons as `List.mergeSort`, it gives the same result for every comparison,
+transitive or not (`Storage.laneA_sortLanes`); `Storage.argsortLanes` sorts the positions of each
+lane in the same way (`Storage.laneA_argsortLanes`). -/
 
 public section
 
@@ -167,7 +166,8 @@ end Lists
 `List.mergeSort`, run on the positions `lo, …, lo + n - 1` of a buffer (`Storage.sortSeg`): the same
 splits (the first half has `(n + 1) / 2` entries) and the same merges, so that the result is that of
 `List.mergeSort` for every comparison, transitive or not. The merges run in place: the first half is
-copied to scratch positions of the same buffer, then merged with the second half into the segment. -/
+copied to scratch positions of the same buffer, then merged with the second half into the segment.
+-/
 
 namespace Storage
 
@@ -207,8 +207,8 @@ termination_by stop - src
 
 /-- The merge of `List.merge`, in place in a buffer of size `sz`: merges the entries at positions
 `pl, …, el - 1` (the first run, in scratch space) and `pr, …, er - 1` (the second run) into the
-positions from `po` on, taking the entry of the first run when `le` holds. The output never overtakes
-the second run: `po + (el - pl) = pr`. -/
+positions from `po` on, taking the entry of the first run when `le` holds. The output never
+overtakes the second run: `po + (el - pl) = pr`. -/
 @[specialize] def mergeGo (le : α → α → Bool) (sz el er : Nat) (hel : el ≤ sz) (her : er ≤ sz)
     (pl pr po : Nat) (hpo : po + (el - pl) = pr) (hpl : pl ≤ el) (hpr : pr ≤ er) (b : Buf α)
     (hb : size b = sz) : {c : Buf α // size c = sz} :=
@@ -248,9 +248,9 @@ termination_by (el - pl) + (er - pr)
       by simp only [size_set, hb]⟩
   else ⟨b, hb⟩
 
-/-- The first position `p` from `i` on, below `e`, such that `le b[p] y` fails, or `e` if there is none.
-In a merge whose second run starts with `y`, the entries of the first run before `p` come first, in
-place. -/
+/-- The first position `p` from `i` on, below `e`, such that `le b[p] y` fails, or `e` if there
+is none. In a merge whose second run starts with `y`, the entries of the first run before `p`
+come first, in place. -/
 @[specialize] def scanLe (le : α → α → Bool) (b : Buf α) (y : α) (e : Nat) (he : e ≤ size b)
     (i : Nat) : Nat :=
   if h : i < e then
@@ -305,15 +305,16 @@ that come before the first entry `y` of the second half (`scanLe`) stay in place
   mergeFrom le s sz lo n (scanLe le c y (lo + (n + 1) / 2) (by rw [hc]; exact hb0.1) lo) h4 hn hsn
     hp.1 hp.2 c hc
 
-/-- `List.mergeSort` on the positions `lo, …, lo + n - 1` of a buffer of size `sz`, for `n ≥ 4`, with
-the scratch positions `s, …, s + (n + 1) / 2 - 1` after the segment. -/
+/-- `List.mergeSort` on the positions `lo, …, lo + n - 1` of a buffer of size `sz`, for `n ≥ 4`,
+with the scratch positions `s, …, s + (n + 1) / 2 - 1` after the segment. -/
 @[specialize] def sortSeg (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
     (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) : {c : Buf α // size c = sz} :=
   let m := (n + 1) / 2
   have hm := sortSeg_halves h4
   have hb' := sortSeg_bounds (Nat.le_of_lt hm.2.2.1) hn hsn
   let c1 : {c : Buf α // size c = sz} :=
-    if h : 4 ≤ m then sortSeg le s sz lo m h hb'.1 (Nat.le_trans (Nat.add_le_add_left hm.2.2.2.2.1 _) hsn) b hb
+    if h : 4 ≤ m then
+      sortSeg le s sz lo m h hb'.1 (Nat.le_trans (Nat.add_le_add_left hm.2.2.2.2.1 _) hsn) b hb
     else sortSmall le sz lo m hb'.2.2.2.2.2.2.2.2 b hb
   let c2 : {c : Buf α // size c = sz} :=
     if h : 4 ≤ n - m then
@@ -333,8 +334,8 @@ positions `s, …, s + (n + 1) / 2 - 1` after the segment. -/
   if h : 4 ≤ n then sortSeg le s sz lo n h hn hsn b hb
   else sortSmall le sz lo n (by lia) b hb
 
-/-- Sorts the segments of positions `p * L, …, p * L + L - 1` of a buffer of size `sz`, for `p < cnt`,
-segment `p` for the comparison `le (p * L)`, with the scratch positions from `s` on. -/
+/-- Sorts the segments of positions `p * L, …, p * L + L - 1` of a buffer of size `sz`, for
+`p < cnt`, segment `p` for the comparison `le (p * L)`, with the scratch positions from `s` on. -/
 @[inline] def sortSegs (le : Nat → α → α → Bool) (s sz cnt L : Nat) (hs : cnt * L ≤ s)
     (hsz : s + (L + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) : {c : Buf α // size c = sz} :=
   ufold cnt (fun p hp c => sortSeg' (le (p * L)) s sz (p * L) L
@@ -386,15 +387,16 @@ after the other, the buffer of `outer * L * inner` entries whose entry `k` of la
     (fun base r hr => get w (base.1 + r * L) (base.2 r hr))
 
 theorem sortLanes_bounds {outer L inner N : Nat} (hN : N = outer * L * inner) :
-    outer * inner * L ≤ N ∧ N + (L + 1) / 2 ≤ N + (L + 1) / 2 ∧ outer * inner * L ≤ N + (L + 1) / 2 := by
+    outer * inner * L ≤ N ∧ N + (L + 1) / 2 ≤ N + (L + 1) / 2 ∧
+      outer * inner * L ≤ N + (L + 1) / 2 := by
   subst hN
   have : outer * inner * L = outer * L * inner := Nat.mul_right_comm _ _ _
   lia
 
-/-- Sorts every lane of a buffer of `outer * L * inner` entries (lane `(q, r)` is made of the entries
-at `lanePos L inner q r k` for `k < L`) with `List.mergeSort` for the comparison `le`. The lanes are
-gathered one after the other in a work buffer, with scratch space after them (when `inner = 1` the
-lanes are already one after the other), sorted there, and scattered back. -/
+/-- Sorts every lane of a buffer of `outer * L * inner` entries (lane `(q, r)` is made of the
+entries at `lanePos L inner q r k` for `k < L`) with `List.mergeSort` for the comparison `le`.
+The lanes are gathered one after the other in a work buffer, with scratch space after them (when
+`inner = 1` the lanes are already one after the other), sorted there, and scattered back. -/
 @[specialize] def sortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
     (hb : size b = outer * L * inner) : Buf α :=
   if h0 : size b = 0 then b
@@ -420,7 +422,8 @@ lanes are already one after the other), sorted there, and scattered back. -/
     let x0 := get b 0 (by lia)
     have hB := sortLanes_bounds hb
     let v : Buf α := if inner = 1 then b else gatherLanes outer L inner b hb
-    let w : Buf Nat := pushN (ofFn2 (outer * inner) L (fun _ _ => ()) (fun _ k _ => k)) 0 ((L + 1) / 2)
+    let w : Buf Nat :=
+      pushN (ofFn2 (outer * inner) L (fun _ _ => ()) (fun _ k _ => k)) 0 ((L + 1) / 2)
     let w := sortSegs (fun o i j => le (getD v (o + i) x0) (getD v (o + j) x0))
       (size b) (size b + (L + 1) / 2) (outer * inner) L hB.1 (Nat.le_refl _) w
       (by rw [size_pushN, size_ofFn2', hb, Nat.mul_right_comm])
@@ -522,7 +525,8 @@ def mapLanes (f : List α → List β) (hf : ∀ l, (f l).length = l.length) (a 
 
 /-- Sorts every lane of `a` along `axis` with the stable merge sort for the comparison `le`
 (`List.mergeSort`, run on buffers by `Storage.sortLanes`). -/
-@[specialize] def sortBy (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) : NDArray α :=
+@[specialize]
+def sortBy (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) : NDArray α :=
   have h := size_eq_lanes (s := a.shape) hax
   ⟨a.shape, Storage.sortLanes le (Shape.size (a.shape.take axis)) (a.shape.getD axis 0)
       (Shape.size (a.shape.drop (axis + 1))) a.buf (by rw [a.size_buf, h]),
@@ -530,7 +534,8 @@ def mapLanes (f : List α → List β) (hf : ∀ l, (f l).length = l.length) (a 
 
 /-- The positions of the entries of every lane of `a` along `axis`, in the order in which a stable
 sort by `le` puts them (`argsortList`, run on buffers by `Storage.argsortLanes`). -/
-@[specialize] def argsortBy (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) : NDArray Nat :=
+@[specialize]
+def argsortBy (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) : NDArray Nat :=
   have h := size_eq_lanes (s := a.shape) hax
   ⟨a.shape, Storage.argsortLanes le (Shape.size (a.shape.take axis)) (a.shape.getD axis 0)
       (Shape.size (a.shape.drop (axis + 1))) a.buf (by rw [a.size_buf, h]),
@@ -551,20 +556,23 @@ variable {α : Type u} [Storage α] [SortOrder α]
 /-- Sorts every lane of `a` along `axis`, in NumPy's ascending order, or descending order if
 `descending`. The sort is stable: entries that compare as equal keep their order, also in
 descending sorts, as in NumPy. For floats, NaNs come last in both orders. -/
-@[specialize] def sort (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) (descending : Bool := false) :
+@[specialize]
+def sort (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) (descending : Bool := false) :
     NDArray α :=
   if descending then a.sortBy SortOrder.ge axis hax else a.sortBy SortOrder.le axis hax
 
 /-- The positions of the entries of every lane of `a` along `axis` in the order of `sort`, as NumPy's
 `argsort` (whose result has the data type `int64`). -/
-@[specialize] def argsort (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) (descending : Bool := false) :
+@[specialize]
+def argsort (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) (descending : Bool := false) :
     NDArray Nat :=
   if descending then a.argsortBy SortOrder.ge axis hax else a.argsortBy SortOrder.le axis hax
 
 /-- `sort` as in NumPy: along `axis`, possibly negative, or of the flattened array if `axis` is
 `none`. Returns `none` for an axis out of range, in particular for 0-dimensional arrays. The sort is
 always stable, which the array API allows when `stable` is `false`. -/
-@[specialize] def sort? (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false)
+@[specialize]
+def sort? (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false)
     (_stable : Bool := true) : Option (NDArray α) :=
   match axis with
   | none => some (a.flatten.sort 0 (by simp [flatten, ndim]) descending)
@@ -576,7 +584,8 @@ always stable, which the array API allows when `stable` is `false`. -/
 /-- `argsort` as in NumPy: along `axis`, possibly negative, or of the flattened array if `axis` is
 `none`. Returns `none` for an axis out of range. As NumPy, a 0-dimensional array is treated as a
 1-dimensional array with one entry. -/
-@[specialize] def argsort? (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false)
+@[specialize]
+def argsort? (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false)
     (_stable : Bool := true) : Option (NDArray Nat) :=
   match axis with
   | none => some (a.flatten.argsort 0 (by simp [flatten, ndim]) descending)
@@ -591,11 +600,13 @@ always stable, which the array API allows when `stable` is `false`. -/
       | some k => some (a.argsort k (normalizeAxis_lt h) descending)
 
 /-- `sort` as in NumPy. Panics for an axis out of range. -/
-@[specialize] def sort! (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false) : NDArray α :=
+@[specialize]
+def sort! (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false) : NDArray α :=
   getOrPanic (a.sort? axis descending) "sort: axis out of range"
 
 /-- `argsort` as in NumPy. Panics for an axis out of range. -/
-@[specialize] def argsort! (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false) :
+@[specialize]
+def argsort! (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false) :
     NDArray Nat :=
   getOrPanic (a.argsort? axis descending) "argsort: axis out of range"
 

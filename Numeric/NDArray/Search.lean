@@ -65,10 +65,12 @@ termination_by hi - lo
 end Bisect
 
 /-- `bisect` on the entries of a buffer, read in place. -/
-@[specialize] def Storage.bisectBuf {α : Type u} [Storage α] (b : Storage.Buf α) (q : α → Bool) (lo hi : Nat)
+@[specialize]
+def Storage.bisectBuf {α : Type u} [Storage α] (b : Storage.Buf α) (q : α → Bool) (lo hi : Nat)
     (hhi : hi ≤ Storage.size b) : Nat :=
   if h : lo < hi then
-    if q (Storage.get b ((lo + hi) / 2) (by lia)) then Storage.bisectBuf b q ((lo + hi) / 2 + 1) hi hhi
+    if q (Storage.get b ((lo + hi) / 2) (by lia)) then
+      Storage.bisectBuf b q ((lo + hi) / 2 + 1) hi hhi
     else Storage.bisectBuf b q lo ((lo + hi) / 2) (by lia)
   else lo
 termination_by hi - lo
@@ -93,15 +95,18 @@ not be NumPy's (NumPy's bisection starts from the result for the previous entry 
 variable (le : α → α → Bool) (x1 x2 : NDArray α) (right : Bool)
 
 /-- `searchsorted` in NumPy's ascending order, in which NaNs come last. -/
-@[specialize] def searchsorted [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : NDArray Nat :=
+@[specialize]
+def searchsorted [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : NDArray Nat :=
   searchsortedBy SortOrder.le x1 x2 right
 
 /-- `searchsorted` as in the array API: `x1` must be 1-dimensional, as NumPy requires. -/
-@[specialize] def searchsorted? [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : Option (NDArray Nat) :=
+@[specialize]
+def searchsorted? [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : Option (NDArray Nat) :=
   if x1.ndim = 1 then some (searchsorted x1 x2 right) else none
 
 /-- `searchsorted` as in NumPy. Panics unless `x1` is 1-dimensional. -/
-@[specialize] def searchsorted! [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : NDArray Nat :=
+@[specialize]
+def searchsorted! [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : NDArray Nat :=
   getOrPanic (searchsorted? x1 x2 right) "searchsorted: x1 must be 1-dimensional"
 
 end NDArray
@@ -175,9 +180,9 @@ theorem mem_nonzeroIndicesBy (p : α → Bool) (a : NDArray α) {i : List Nat} :
 @[inline] def ofArrayMap {β : Type v} (f : β → α) (xs : Array β) : NDArray α :=
   ⟨[xs.size], Storage.ofFn xs.size fun i => f xs[i], by simp⟩
 
-/-- For each axis `d`, the 1-dimensional array of the coordinates along `d` of the entries of `a` for
-which `p` holds, in row-major order. The positions of these entries are computed once; the coordinate
-along `d` of position `k` is `k / size (a.shape.drop (d + 1)) % a.shape[d]`. -/
+/-- For each axis `d`, the 1-dimensional array of the coordinates along `d` of the entries of `a`
+for which `p` holds, in row-major order. The positions of these entries are computed once; the
+coordinate along `d` of position `k` is `k / size (a.shape.drop (d + 1)) % a.shape[d]`. -/
 @[specialize] def nonzeroBy (p : α → Bool) (a : NDArray α) : List (NDArray Nat) :=
   let pos := Storage.positions p a.buf
   (List.range a.ndim).map fun d =>
@@ -194,7 +199,8 @@ along `d` of position `k` is `k / size (a.shape.drop (d + 1)) % a.shape[d]`. -/
   if a.ndim = 0 then none else some a.nonzero
 
 /-- The number of entries for which `p` holds along the axes where the mask `m` is `true`. -/
-@[specialize] def countNonzeroBy (p : α → Bool) (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+@[specialize]
+def countNonzeroBy (p : α → Bool) (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
     (keepdims : Bool := false) : NDArray Nat :=
   a.reduceFold (fun c x => if p x then c + 1 else c) 0 m hm keepdims
 
