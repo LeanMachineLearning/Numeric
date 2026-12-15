@@ -31,6 +31,7 @@ def main():
     m = x.reshape(r, r)
     v = np.arange(r, dtype=np.float64)
     mm = np.arange(10000, dtype=np.float64).reshape(100, 100)
+    idx = (np.arange(r) * 7919) % r
     numpy = {
         "elementwise add": lambda: (x + x).sum(),
         "multiply by a scalar": lambda: (x * 2).sum(),
@@ -41,6 +42,16 @@ def main():
         "sum of all entries": lambda: m.sum(),
         "slice [::2] (copy)": lambda: m[::2].copy().sum(),
         "matmul 100x100": lambda: (mm @ mm).sum(),
+        "exp": lambda: np.exp(x).sum(),
+        "mean along axis 1": lambda: m.mean(axis=1).sum(),
+        "max along axis 0": lambda: m.max(axis=0).sum(),
+        "cumulative sum along axis 1": lambda: np.cumulative_sum(m, axis=1).sum(),
+        "where (matrix > row)": lambda: np.where(m > v, m, v).sum(),
+        "flip along axis 0": lambda: np.flip(m, axis=0).copy().sum(),
+        "roll along axis 1": lambda: np.roll(m, 3, axis=1).sum(),
+        "concat along axis 0": lambda: np.concat([m, m], axis=0).sum(),
+        "take 1000 rows": lambda: np.take(m, idx, axis=0).sum(),
+        "sort along axis 1": lambda: np.sort(m, axis=1).sum(),
     }
     out = subprocess.run([BENCH, str(n)], capture_output=True, text=True, check=True).stdout
     print(f"| Operation ({r}×{r} or {r * r} entries, float64) | Numeric (ms) | NumPy {np.__version__} (ms) | ratio |")

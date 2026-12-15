@@ -39,6 +39,7 @@ def main (args : List String) : IO Unit := do
   let m := (x.reshape? [r, r]).get!
   let v := iota r
   let mm := ((iota 10000).reshape? [100, 100]).get!
+  let idx : NDArray Int := NDArray.ofFn [r] fun i _ => (((i.headD 0) * 7919) % r : Nat)
   let reps := 5
   time "elementwise add" reps fun _ => (x + x).foldl (· + ·) 0
   time "multiply by a scalar" reps fun _ => (x * 2).foldl (· + ·) 0
@@ -49,3 +50,14 @@ def main (args : List String) : IO Unit := do
   time "sum of all entries" reps fun _ => m.sum.foldl (· + ·) 0
   time "slice [::2] (copy)" reps fun _ => (m.index! [.slice { step := some 2 }]).foldl (· + ·) 0
   time "matmul 100x100" reps fun _ => (mm.matmul mm).foldl (· + ·) 0
+  time "exp" reps fun _ => x.exp.foldl (· + ·) 0
+  time "mean along axis 1" reps fun _ => (m.mean (some [1])).foldl (· + ·) 0
+  time "max along axis 0" reps fun _ => (m.max (some [0])).foldl (· + ·) 0
+  time "cumulative sum along axis 1" reps fun _ => ((m.cumulativeSum? (some 1)).getD m).foldl (· + ·) 0
+  time "where (matrix > row)" reps fun _ =>
+    (NDArray.«where» (m.greater v) m v).foldl (· + ·) 0
+  time "flip along axis 0" reps fun _ => (m.flip! (some [0])).foldl (· + ·) 0
+  time "roll along axis 1" reps fun _ => (m.roll! [3] (some [1])).foldl (· + ·) 0
+  time "concat along axis 0" reps fun _ => (NDArray.concat! [m, m] (some 0)).foldl (· + ·) 0
+  time "take 1000 rows" reps fun _ => (m.take! idx (some 0)).foldl (· + ·) 0
+  time "sort along axis 1" reps fun _ => (m.sort! (some 1)).foldl (· + ·) 0
