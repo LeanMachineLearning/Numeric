@@ -23,3 +23,11 @@ def v : NDArray Float := NDArray.ofArray [3] #[10, 20, 30] rfl
 #guard ((a.reshape? [3, -1]).map (·.shape)) == some [3, 2]
 #guard a[[1, 2]]! == 6
 #guard a[[2, 0]]? == none
+
+-- The indexing syntax.
+#guard (a⟦1⟧).toList == [4, 5, 6]
+#guard (a⟦-1, ::-1⟧).toList == [6, 5, 4]
+#guard (a⟦:, 1:⟧).toList == [2, 3, 5, 6]
+#guard (a⟦..., 0⟧).toList == [1, 4]
+#guard (a⟦newaxis, :, 0:3:2⟧).shape == [1, 2, 2]
+#guard (a⟦0, 1⟧).shape == []

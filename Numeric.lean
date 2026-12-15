@@ -16,6 +16,7 @@ public import Numeric.NDArray.Index
 public import Numeric.DType
 public import Numeric.IO.Npy
 public import Numeric.Format
+public import Numeric.Notation
 
 /-!
 # Numeric
