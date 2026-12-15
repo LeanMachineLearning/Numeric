@@ -194,20 +194,20 @@ along `d` of position `k` is `k / size (a.shape.drop (d + 1)) % a.shape[d]`. -/
   if a.ndim = 0 then none else some a.nonzero
 
 /-- The number of entries for which `p` holds along the axes where the mask `m` is `true`. -/
-def countNonzeroBy (p : α → Bool) (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+@[specialize] def countNonzeroBy (p : α → Bool) (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
     (keepdims : Bool := false) : NDArray Nat :=
-  a.reduce (fun f => f.foldl (fun c x => if p x then c + 1 else c) 0) m hm keepdims
+  a.reduceFold (fun c x => if p x then c + 1 else c) 0 m hm keepdims
 
 /-- `count_nonzero` as in the array API: the number of nonzero entries along the axes `axis` (all of
 them if `none`). Returns `none` for an axis out of range or repeated. -/
-def countNonzero? [Truthy α] (a : NDArray α) (axis : Option (List Int) := none)
+@[specialize] def countNonzero? [Truthy α] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : Option (NDArray Nat) :=
   match h : axisMask a.ndim axis with
   | some m => some (a.countNonzeroBy Truthy.isNonzero m (length_axisMask h) keepdims)
   | none => none
 
 /-- `count_nonzero` as in the array API. Panics for an axis out of range or repeated. -/
-def countNonzero! [Truthy α] (a : NDArray α) (axis : Option (List Int) := none)
+@[specialize] def countNonzero! [Truthy α] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : NDArray Nat :=
   getOrPanic (a.countNonzero? axis keepdims) "count_nonzero: invalid axes"
 

@@ -284,8 +284,8 @@ theorem foldl_count_eq {β : Type u} (p : β → Bool) (l : List β) (n : Nat) :
 
 @[simp] theorem shape_countNonzeroBy (p : α → Bool) (a : NDArray α) (m : List Bool)
     (hm : m.length = a.ndim) (keepdims : Bool) :
-    (a.countNonzeroBy p m hm keepdims).shape = reduceShape m a.shape keepdims :=
-  shape_reduce ..
+    (a.countNonzeroBy p m hm keepdims).shape = reduceShape m a.shape keepdims := by
+  rw [countNonzeroBy, reduceFold_eq, shape_reduce]
 
 /-- The entry of `countNonzeroBy` at `j` is the number of entries of the fiber of `j` for which `p`
 holds. -/
@@ -294,7 +294,11 @@ theorem getElem_countNonzeroBy (p : α → Bool) (a : NDArray α) (m : List Bool
     (a.countNonzeroBy p m hm keepdims)[j] =
       (a.fiber m hm (reduceKept m keepdims j)
         (inBounds_reduceKept (by rwa [shape_countNonzeroBy] at hj))).toList.countP p := by
-  refine (getElem_reduce _ a m hm keepdims j hj).trans ?_
+  have e : a.countNonzeroBy p m hm keepdims =
+      a.reduce (·.foldl (fun c x => if p x then c + 1 else c) 0) m hm keepdims := by
+    rw [countNonzeroBy, reduceFold_eq]
+  rw [getElem_congr_coll e]
+  refine (getElem_reduce _ a m hm keepdims j _).trans ?_
   rw [foldl_eq, ← Array.foldl_toList, foldl_count_eq, Nat.zero_add]
   rfl
 
