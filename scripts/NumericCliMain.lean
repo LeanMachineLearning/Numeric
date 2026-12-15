@@ -1,6 +1,8 @@
 import NumericCli.Common
 import NumericCli.Core
 import NumericCli.DType
+import NumericCli.Elementwise
+import NumericCli.Statistics
 
 /-!
 # `numeric-cli`
@@ -23,7 +25,7 @@ open Numeric NumericCli
 
 /-- All the operations of `numeric-cli`. -/
 def allOps : List Op :=
-  Core.ops ++ DTypeOps.ops
+  Core.ops ++ DTypeOps.ops ++ Elementwise.ops ++ Statistics.ops
 
 def main (args : List String) : IO UInt32 := do
   match args with
