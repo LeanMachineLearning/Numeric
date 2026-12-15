@@ -318,6 +318,9 @@ theorem bcastPos_eq_add (base step l : Nat) : bcastPos base step l = base + l * 
     · subst_vars; simp
     · rfl
 
+@[simp] theorem bcastPos_zero (base step : Nat) : bcastPos base step 0 = base := by
+  simp [bcastPos_eq_add]
+
 theorem bcastPos_bcastRowBase {s r : Shape} (h : s.length ≤ r.length) (hr : r ≠ []) (q l : Nat) :
     bcastPos (bcastRowBase s r q) (bcastStep s r) l =
       flatIndex s (broadcastIndex s (unflattenIndex r.dropLast q ++ [l])) := by
@@ -450,6 +453,18 @@ in the buffer of `a` when it is not shared. -/
   let sb := bcastStep b.shape r
   let rd := r.dropLast
   let stb := bcastRowStrides b.shape r
+  if h0 : sb = 0 ∧ 0 < r.getLast hr then
+    -- `b` is constant along each row: read its entry once per row.
+    { shape := r
+      buf := Storage.mapRowsSame (Shape.size r.dropLast) (r.getLast hr)
+        (fun q hq => Storage.get b.buf (rowBase rd stb q) (by
+          have := bcastPos_lt hb hr hq h0.2
+          rw [bcastPos_zero] at this
+          rw [b.size_buf]; exact this))
+        (fun y _ _ x => f x y)
+        a.buf (by rw [a.size_buf, har, size_eq_size_dropLast_mul hr])
+      size_buf := by rw [Storage.size_mapRowsSame, a.size_buf, har] }
+  else
   { shape := r
     buf := Storage.mapRowsSame (Shape.size r.dropLast) (r.getLast hr)
       (fun q hq => (⟨rowBase rd stb q, fun _ hl => b.size_buf ▸ bcastPos_lt hb hr hq hl⟩ :
@@ -465,6 +480,18 @@ in the buffer of `b` when it is not shared. -/
   let sa := bcastStep a.shape r
   let rd := r.dropLast
   let sta := bcastRowStrides a.shape r
+  if h0 : sa = 0 ∧ 0 < r.getLast hr then
+    -- `a` is constant along each row: read its entry once per row.
+    { shape := r
+      buf := Storage.mapRowsSame (Shape.size r.dropLast) (r.getLast hr)
+        (fun q hq => Storage.get a.buf (rowBase rd sta q) (by
+          have := bcastPos_lt ha hr hq h0.2
+          rw [bcastPos_zero] at this
+          rw [a.size_buf]; exact this))
+        (fun x _ _ y => f x y)
+        b.buf (by rw [b.size_buf, hbr, size_eq_size_dropLast_mul hr])
+      size_buf := by rw [Storage.size_mapRowsSame, b.size_buf, hbr] }
+  else
   { shape := r
     buf := Storage.mapRowsSame (Shape.size r.dropLast) (r.getLast hr)
       (fun q hq => (⟨rowBase rd sta q, fun _ hl => a.size_buf ▸ bcastPos_lt ha hr hq hl⟩ :

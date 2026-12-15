@@ -248,7 +248,9 @@ theorem zipWith?_eq_none (f : α → β → γ) (a : NDArray α) (b : NDArray β
 @[simp] theorem shape_zipWithIntoLeft (f : α → β → α) (a : NDArray α) (b : NDArray β) (r : Shape)
     (har : a.shape = r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) :
     (zipWithIntoLeft f a b r har hb hr).shape = r := by
-  rfl
+  unfold zipWithIntoLeft
+  dsimp only
+  split <;> rfl
 
 theorem getElem_zipWithIntoLeft (f : α → β → α) (a : NDArray α) (b : NDArray β) (r : Shape)
     (har : a.shape = r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) (j : List Nat)
@@ -258,16 +260,26 @@ theorem getElem_zipWithIntoLeft (f : α → β → α) (a : NDArray α) (b : NDA
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex hb (by simpa using hj))) := by
   have hj' : InBounds j r := by simpa using hj
   rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b)]
-  simp only [toArray, zipWithIntoLeft, Storage.toArray_mapRowsSame, Array.getElem_mapFinIdx,
-    Storage.mapRowsEntry, Storage.get_eq']
-  congr 1
-  · exact getElem_congr_idx (by rw [har])
-  · exact getElem_congr_idx (bcastPos_flatIndex hb.1 hr hj')
+  have hpos := bcastPos_flatIndex hb.1 hr hj'
+  by_cases h0 : bcastStep b.shape r = 0 ∧ 0 < r.getLast hr
+  · simp only [toArray, zipWithIntoLeft, h0, and_self, ↓reduceDIte, Storage.toArray_mapRowsSame,
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+    rw [h0.1, bcastPos_eq_add, Nat.mul_zero, Nat.add_zero] at hpos
+    congr 1
+    · exact getElem_congr_idx (by rw [har])
+    · exact getElem_congr_idx hpos
+  · simp only [toArray, zipWithIntoLeft, h0, ↓reduceDIte, Storage.toArray_mapRowsSame,
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+    congr 1
+    · exact getElem_congr_idx (by rw [har])
+    · exact getElem_congr_idx hpos
 
 @[simp] theorem shape_zipWithIntoRight (f : α → β → β) (a : NDArray α) (b : NDArray β) (r : Shape)
     (ha : BroadcastsTo a.shape r) (hbr : b.shape = r) (hr : r ≠ []) :
     (zipWithIntoRight f a b r ha hbr hr).shape = r := by
-  rfl
+  unfold zipWithIntoRight
+  dsimp only
+  split <;> rfl
 
 theorem getElem_zipWithIntoRight (f : α → β → β) (a : NDArray α) (b : NDArray β) (r : Shape)
     (ha : BroadcastsTo a.shape r) (hbr : b.shape = r) (hr : r ≠ []) (j : List Nat)
@@ -277,11 +289,19 @@ theorem getElem_zipWithIntoRight (f : α → β → β) (a : NDArray α) (b : ND
         (b[j]'(by rw [hbr]; simpa using hj)) := by
   have hj' : InBounds j r := by simpa using hj
   rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b)]
-  simp only [toArray, zipWithIntoRight, Storage.toArray_mapRowsSame, Array.getElem_mapFinIdx,
-    Storage.mapRowsEntry, Storage.get_eq']
-  congr 1
-  · exact getElem_congr_idx (bcastPos_flatIndex ha.1 hr hj')
-  · exact getElem_congr_idx (by rw [hbr])
+  have hpos := bcastPos_flatIndex ha.1 hr hj'
+  by_cases h0 : bcastStep a.shape r = 0 ∧ 0 < r.getLast hr
+  · simp only [toArray, zipWithIntoRight, h0, and_self, ↓reduceDIte, Storage.toArray_mapRowsSame,
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+    rw [h0.1, bcastPos_eq_add, Nat.mul_zero, Nat.add_zero] at hpos
+    congr 1
+    · exact getElem_congr_idx hpos
+    · exact getElem_congr_idx (by rw [hbr])
+  · simp only [toArray, zipWithIntoRight, h0, ↓reduceDIte, Storage.toArray_mapRowsSame,
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+    congr 1
+    · exact getElem_congr_idx hpos
+    · exact getElem_congr_idx (by rw [hbr])
 
 theorem zipWithSame_eq (f : α → α → α) (a b : NDArray α) (r : Shape)
     (h : broadcastShapes a.shape b.shape = some r) : zipWithSame f a b r h = zipWith f a b r h := by
