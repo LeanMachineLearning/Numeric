@@ -173,6 +173,14 @@ def searchsorted [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : N
 def searchsorted? [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : Option (NDArray Nat) :=
   if x1.ndim = 1 then some (searchsorted x1 x2 right) else none
 
+theorem searchsorted?_eq [SortOrder α] {x1 : NDArray α} (h : x1.ndim = 1) (x2 : NDArray α)
+    (right : Bool) : searchsorted? x1 x2 right = some (searchsorted x1 x2 right) := by
+  simp [searchsorted?, h]
+
+/-- `searchsorted` as in NumPy. Panics unless `x1` is 1-dimensional. -/
+def searchsorted! [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : NDArray Nat :=
+  getOrPanic (searchsorted? x1 x2 right) "searchsorted: x1 must be 1-dimensional"
+
 end NDArray
 
 /-! ### Truth values -/
@@ -270,6 +278,9 @@ def nonzero [Truthy α] (a : NDArray α) : List (NDArray Nat) := nonzeroBy Truth
 def nonzero? [Truthy α] (a : NDArray α) : Option (List (NDArray Nat)) :=
   if a.ndim = 0 then none else some a.nonzero
 
+theorem nonzero?_eq [Truthy α] {a : NDArray α} (h : a.ndim ≠ 0) : a.nonzero? = some a.nonzero := by
+  simp [nonzero?, h]
+
 /-! ### `count_nonzero` -/
 
 theorem foldl_count_eq {β : Type u} (p : β → Bool) (l : List β) (n : Nat) :
@@ -308,6 +319,21 @@ def countNonzero? [Truthy α] (a : NDArray α) (axis : Option (List Int) := none
   match h : axisMask a.ndim axis with
   | some m => some (a.countNonzeroBy Truthy.isNonzero m (length_axisMask h) keepdims)
   | none => none
+
+/-- `countNonzero?` succeeds on valid axes. -/
+theorem countNonzero?_eq [Truthy α] {a : NDArray α} {axis : Option (List Int)} {m : List Bool}
+    (hm : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    a.countNonzero? axis keepdims =
+      some (a.countNonzeroBy Truthy.isNonzero m (length_axisMask hm) keepdims) := by
+  simp only [countNonzero?]
+  split
+  · rename_i m' h; rw [hm] at h; cases h; rfl
+  · rename_i h; rw [hm] at h; cases h
+
+/-- `count_nonzero` as in the array API. Panics for an axis out of range or repeated. -/
+def countNonzero! [Truthy α] (a : NDArray α) (axis : Option (List Int) := none)
+    (keepdims : Bool := false) : NDArray Nat :=
+  getOrPanic (a.countNonzero? axis keepdims) "count_nonzero: invalid axes"
 
 end NDArray
 

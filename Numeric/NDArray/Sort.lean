@@ -483,6 +483,37 @@ def argsort? (a : NDArray α) (axis : Option Int := some (-1)) (descending : Boo
       | none => none
       | some k => some (a.argsort k (normalizeAxis_lt h) descending)
 
+theorem sort?_none (a : NDArray α) (descending stable : Bool) :
+    a.sort? none descending stable = some (a.flatten.sort 0 (by simp [flatten, ndim]) descending) :=
+  rfl
+
+/-- `sort?` succeeds along a valid axis. -/
+theorem sort?_eq {a : NDArray α} {ax : Int} {k : Nat} (hk : normalizeAxis a.ndim ax = some k)
+    (descending stable : Bool) :
+    a.sort? (some ax) descending stable = some (a.sort k (normalizeAxis_lt hk) descending) := by
+  simp only [sort?]
+  split
+  · rename_i h; rw [hk] at h; cases h
+  · rename_i k' h; rw [hk] at h; cases h; rfl
+
+/-- `argsort?` succeeds along a valid axis of an array with axes. -/
+theorem argsort?_eq {a : NDArray α} {ax : Int} {k : Nat} (hnd : a.ndim ≠ 0)
+    (hk : normalizeAxis a.ndim ax = some k) (descending stable : Bool) :
+    a.argsort? (some ax) descending stable = some (a.argsort k (normalizeAxis_lt hk) descending) := by
+  simp only [argsort?, hnd, ↓reduceIte]
+  split
+  · rename_i h; rw [hk] at h; cases h
+  · rename_i k' h; rw [hk] at h; cases h; rfl
+
+/-- `sort` as in NumPy. Panics for an axis out of range. -/
+def sort! (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false) : NDArray α :=
+  getOrPanic (a.sort? axis descending) "sort: axis out of range"
+
+/-- `argsort` as in NumPy. Panics for an axis out of range. -/
+def argsort! (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false) :
+    NDArray Nat :=
+  getOrPanic (a.argsort? axis descending) "argsort: axis out of range"
+
 end NDArray
 
 end Numeric

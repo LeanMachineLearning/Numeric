@@ -149,6 +149,16 @@ def take? (a : NDArray α) (ind : NDArray Int) (axis : Option Int) : Option (NDA
       else none
     else none
 
+/-- `take?` succeeds along a valid axis of an array with axes, with valid indices. -/
+theorem take?_eq {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} (hnd : a.ndim ≠ 0)
+    (hk : normalizeAxis a.ndim ax = some k) (h : IndicesIn ind (a.shape.getD k 0)) :
+    a.take? ind (some ax) = some (a.take ind k (normalizeAxis_lt hk) h) := by
+  simp only [take?, hnd, ↓reduceIte, hk, normalizeAxis_lt hk, ↓reduceDIte, h]
+
+/-- `take` as in NumPy. Panics where NumPy raises. -/
+def take! (a : NDArray α) (ind : NDArray Int) (axis : Option Int := none) : NDArray α :=
+  getOrPanic (a.take? ind axis) "take: invalid axis or index"
+
 /-- Integer-array indexing along one axis, `a[:, …, :, ind]` with `axis` full slices first: the
 entries of `take`, but NumPy checks every index. Returns `none` for an axis out of range or an index
 out of range. -/
@@ -156,6 +166,10 @@ def indexArray? (a : NDArray α) (ind : NDArray Int) (axis : Nat) : Option (NDAr
   if hk : axis < a.ndim then
     if h : IndicesIn ind (a.shape.getD axis 0) then some (a.take ind axis hk h) else none
   else none
+
+theorem indexArray?_eq {a : NDArray α} {ind : NDArray Int} {axis : Nat} (hk : axis < a.ndim)
+    (h : IndicesIn ind (a.shape.getD axis 0)) : a.indexArray? ind axis = some (a.take ind axis hk h) := by
+  simp only [indexArray?, hk, h, ↓reduceDIte]
 
 /-! ### `take_along_axis` -/
 
@@ -263,6 +277,26 @@ def takeAlongAxis? (a : NDArray α) (ind : NDArray Int) (axis : Option Int) : Op
         else none
     else none
 
+/-- `takeAlongAxis?` succeeds along a valid axis, with shapes that broadcast and valid indices. -/
+theorem takeAlongAxis?_eq {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} {r : Shape}
+    (hnd : a.ndim = ind.ndim) (hk : normalizeAxis a.ndim ax = some k)
+    (hr : broadcastCombine (a.shape.set k 1) (ind.shape.set k 1) = some r)
+    (h : IndicesIn ind (a.shape.getD k 0)) :
+    a.takeAlongAxis? ind (some ax) = some (a.takeAlongAxis ind k r (broadcastCombine_spec hr).1
+      (broadcastCombine_spec hr).2 (normalizeAxis_lt hk) h) := by
+  have hlt : k < a.ndim := normalizeAxis_lt hk
+  simp only [takeAlongAxis?, eq_true hnd, ↓reduceIte, hk, Option.map_some, hlt, ↓reduceDIte]
+  split
+  · rename_i h'; rw [hr] at h'; cases h'
+  · rename_i r' h'
+    rw [hr] at h'
+    cases h'
+    simp only [h, ↓reduceDIte]
+
+/-- `take_along_axis` as in NumPy. Panics where NumPy raises. -/
+def takeAlongAxis! (a : NDArray α) (ind : NDArray Int) (axis : Option Int := some (-1)) : NDArray α :=
+  getOrPanic (a.takeAlongAxis? ind axis) "take_along_axis: invalid axis, shapes or index"
+
 /-! ### Boolean masks -/
 
 theorem maskIndex_inBounds {a : NDArray α} {mask : NDArray Bool}
@@ -314,6 +348,14 @@ def maskIndex? (a : NDArray α) (mask : NDArray Bool) : Option (NDArray α) :=
       (List.zip (a.shape.take mask.ndim) mask.shape).all fun (n, m) => n == m || m == 0 then
     some (emptyWithShape (0 :: a.shape.drop mask.ndim) (by simp))
   else none
+
+theorem maskIndex?_eq {a : NDArray α} {mask : NDArray Bool} (h : a.shape.take mask.ndim = mask.shape) :
+    a.maskIndex? mask = some (a.maskIndex mask h) := by
+  simp only [maskIndex?, h, ↓reduceDIte]
+
+/-- Boolean-mask indexing `a[mask]` as in NumPy. Panics where NumPy raises. -/
+def maskIndex! (a : NDArray α) (mask : NDArray Bool) : NDArray α :=
+  getOrPanic (a.maskIndex? mask) "boolean index does not match the array"
 
 end NDArray
 

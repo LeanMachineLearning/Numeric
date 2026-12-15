@@ -31,6 +31,13 @@ namespace Numeric
 
 open Shape
 
+/-- The value of `x`, or a panic with the message `msg` if it is `none`: the `!` versions of the
+operations. -/
+@[inline] def getOrPanic {β : Type u} [Inhabited β] (x : Option β) (msg : String) : β :=
+  match x with
+  | some b => b
+  | none => panic! msg
+
 /-! ### Multi-indices -/
 
 theorem InBounds.getD_lt {i : List Nat} {s : Shape} (h : InBounds i s) {k : Nat} (hk : k < s.length) :
@@ -273,9 +280,7 @@ theorem concat?_none_eq {as : List (NDArray α)} (h : as ≠ []) :
 
 /-- Concatenation as in the array API. Panics where NumPy raises. -/
 def concat! (as : List (NDArray α)) (axis : Option Int := some 0) : NDArray α :=
-  match concat? as axis with
-  | some b => b
-  | none => panic! "concat: invalid arrays or axis"
+  getOrPanic (concat? as axis) "concat: invalid arrays or axis"
 
 /-! ### Stacking -/
 
@@ -310,6 +315,12 @@ def stack (as : List (NDArray α)) (s : Shape) (hs : ∀ a ∈ as, a.shape = s) 
         rw [hs _ (List.getElem_mem _)]; exact stack_inBounds hj) := by
   simp [stack]
 
+theorem stack_axis_le {a : NDArray α} {axis : Int} {k : Nat}
+    (hk : normalizeAxis (a.ndim + 1) axis = some k) : k ≤ a.shape.length := by
+  have := normalizeAxis_lt hk
+  simp only [ndim] at this
+  lia
+
 /-- Stacking as in the array API: along a new axis `axis`, possibly negative, counted in the result.
 Returns `none` where NumPy raises: for an empty list, arrays of different shapes or an axis out of
 range. -/
@@ -320,14 +331,23 @@ def stack? (as : List (NDArray α)) (axis : Int) : Option (NDArray α) :=
     if hs : ∀ b ∈ a :: rest, b.shape = a.shape then
       match hk : normalizeAxis (a.ndim + 1) axis with
       | none => none
-      | some k => some (stack (a :: rest) a.shape hs k (by have := normalizeAxis_lt hk; simp [ndim] at this; lia))
+      | some k => some (stack (a :: rest) a.shape hs k (stack_axis_le hk))
     else none
+
+/-- `stack?` succeeds on arrays of the same shape with a valid axis. -/
+theorem stack?_eq {a : NDArray α} {rest : List (NDArray α)} {axis : Int} {k : Nat}
+    (hs : ∀ b ∈ a :: rest, b.shape = a.shape) (hk : normalizeAxis (a.ndim + 1) axis = some k) :
+    stack? (a :: rest) axis = some (stack (a :: rest) a.shape hs k (stack_axis_le hk)) := by
+  simp only [stack?]
+  split
+  · split
+    · rename_i h; rw [hk] at h; cases h
+    · rename_i k' h; rw [hk] at h; cases h; rfl
+  · contradiction
 
 /-- Stacking as in the array API. Panics where NumPy raises. -/
 def stack! (as : List (NDArray α)) (axis : Int := 0) : NDArray α :=
-  match stack? as axis with
-  | some b => b
-  | none => panic! "stack: invalid arrays or axis"
+  getOrPanic (stack? as axis) "stack: invalid arrays or axis"
 
 /-! ### Selecting along an axis, and unstacking -/
 
@@ -370,6 +390,14 @@ def unstack (a : NDArray α) (axis : Nat) : List (NDArray α) :=
 range, in particular for 0-dimensional arrays, as NumPy. -/
 def unstack? (a : NDArray α) (axis : Int) : Option (List (NDArray α)) :=
   (normalizeAxis a.ndim axis).map a.unstack
+
+theorem unstack?_eq {a : NDArray α} {axis : Int} {k : Nat} (hk : normalizeAxis a.ndim axis = some k) :
+    a.unstack? axis = some (a.unstack k) := by
+  simp [unstack?, hk]
+
+/-- `unstack` as in the array API. Panics where NumPy raises. -/
+def unstack! (a : NDArray α) (axis : Int := 0) : List (NDArray α) :=
+  getOrPanic (a.unstack? axis) "unstack: axis out of range"
 
 end NDArray
 
@@ -433,6 +461,27 @@ def tile? (a : NDArray α) (reps : List Int) : Option (NDArray α) :=
   if axes.any fun (n, neg) => neg && (n != 0 || a.shape.size != 0) then none
   else some (a.tile (reps.map Int.toNat))
 
+/-- `tile?` succeeds on nonnegative repetitions. -/
+theorem tile?_eq {a : NDArray α} {reps : List Int} (h : ∀ r ∈ reps, 0 ≤ r) :
+    a.tile? reps = some (a.tile (reps.map Int.toNat)) := by
+  have hany : ((List.zip (padLeft a.shape reps.length)
+      (List.replicate (a.shape.length - reps.length) false ++ reps.map fun k => decide (k < 0))).any
+        fun (n, neg) => neg && (n != 0 || a.shape.size != 0)) = false := by
+    rw [List.any_eq_false]
+    rintro ⟨n, neg⟩ hp
+    have hneg := (List.of_mem_zip hp).2
+    simp only [List.mem_append, List.mem_replicate, List.mem_map] at hneg
+    rcases hneg with ⟨-, rfl⟩ | ⟨r, hr, rfl⟩
+    · simp
+    · have := h r hr
+      simp only [Bool.and_eq_true, decide_eq_true_eq, not_and]
+      intro; lia
+  simp only [tile?, hany, Bool.false_eq_true, ↓reduceIte]
+
+/-- `tile` with integer repetitions, as NumPy. Panics where NumPy raises. -/
+def tile! (a : NDArray α) (reps : List Int) : NDArray α :=
+  getOrPanic (a.tile? reps) "tile: negative repetitions"
+
 end NDArray
 
 /-! ### Repeating entries -/
@@ -494,6 +543,34 @@ def repeat? (a : NDArray α) (repeats : List Int) (axis : Option Int) : Option (
       some (b.repeat k (reps.map Int.toNat) h)
     else none
 
+/-- `repeat?` succeeds along a valid axis of an array with axes, with one nonnegative repetition per
+position along the axis. -/
+theorem repeat?_eq {a : NDArray α} {repeats : List Int} {ax : Int} {k : Nat} (hnd : a.ndim ≠ 0)
+    (hk : normalizeAxis a.ndim ax = some k) (hpos : ∀ r ∈ repeats, 0 ≤ r)
+    (hlen : (repeats.map Int.toNat).length = a.shape.getD k 0) :
+    a.repeat? repeats (some ax) = some (a.repeat k (repeats.map Int.toNat) hlen) := by
+  have hreps : (if repeats.length = 1 then List.replicate (a.shape.getD k 0) (repeats.headD 0)
+      else repeats) = repeats := by
+    split
+    · rename_i h1
+      match repeats, h1 with
+      | [r], _ =>
+        simp only [List.map_cons, List.map_nil, List.length_cons, List.length_nil] at hlen
+        rw [← hlen]; rfl
+    · rfl
+  have hany : (repeats.any fun x => decide (x < 0)) = false := by
+    rw [List.any_eq_false]
+    intro x hx
+    have := hpos x hx
+    simp only [decide_eq_true_eq]
+    lia
+  simp only [repeat?, hnd, ↓reduceIte, hk, Option.map_some, hreps, hany, Bool.false_eq_true, hlen,
+    ↓reduceDIte]
+
+/-- `repeat` as in the array API. Panics where NumPy raises. -/
+def repeat! (a : NDArray α) (repeats : List Int) (axis : Option Int := none) : NDArray α :=
+  getOrPanic (a.repeat? repeats axis) "repeat: invalid repetitions or axis"
+
 end NDArray
 
 /-! ### Removing axes of length one -/
@@ -545,6 +622,24 @@ def squeeze? (a : NDArray α) (axis : Option (List Int)) : Option (NDArray α) :
         · cases hmask; simp [ndim]
         · exact length_axisMask hmask) h1)
     else none
+
+/-- `squeeze?` succeeds on valid axes of length `1`. -/
+theorem squeeze?_eq {a : NDArray α} {axes : List Int} {m : List Bool}
+    (hm : axisMask a.ndim (some axes) = some m) (h1 : ∀ n ∈ reducedShape m a.shape, n = 1) :
+    a.squeeze? (some axes) = some (a.squeeze m (length_axisMask hm) h1) := by
+  simp only [squeeze?]
+  split
+  · rename_i h; rw [hm] at h; cases h
+  · rename_i m' h
+    rw [hm] at h
+    cases h
+    split
+    · rfl
+    · contradiction
+
+/-- `squeeze` as in NumPy. Panics where NumPy raises. -/
+def squeeze! (a : NDArray α) (axis : Option (List Int) := none) : NDArray α :=
+  getOrPanic (a.squeeze? axis) "squeeze: invalid axes"
 
 end NDArray
 
@@ -605,6 +700,14 @@ def flip (a : NDArray α) (m : List Bool) : NDArray α :=
 `none`. Returns `none` for an axis out of range or repeated, as NumPy. -/
 def flip? (a : NDArray α) (axis : Option (List Int)) : Option (NDArray α) :=
   (axisMask a.ndim axis).map a.flip
+
+theorem flip?_eq {a : NDArray α} {axis : Option (List Int)} {m : List Bool}
+    (hm : axisMask a.ndim axis = some m) : a.flip? axis = some (a.flip m) := by
+  simp [flip?, hm]
+
+/-- `flip` as in the array API. Panics where NumPy raises. -/
+def flip! (a : NDArray α) (axis : Option (List Int) := none) : NDArray α :=
+  getOrPanic (a.flip? axis) "flip: invalid axes"
 
 end NDArray
 
@@ -693,6 +796,19 @@ def roll? (a : NDArray α) (shift : List Int) (axis : Option (List Int)) : Optio
       | none => none
       | some pairs => if a.ndim = 0 then none else some (a.roll (rollShifts a.ndim pairs))
 
+theorem roll?_none (a : NDArray α) (shift : List Int) : a.roll? shift none = some (a.rollFlat shift.sum) :=
+  rfl
+
+/-- `roll?` succeeds on valid axes with one shift each. -/
+theorem roll?_eq {a : NDArray α} {shift axes : List Int} {ks : List Nat} (hnd : a.ndim ≠ 0)
+    (hks : axes.mapM (normalizeAxis a.ndim) = some ks) (hlen : shift.length = ks.length) :
+    a.roll? shift (some axes) = some (a.roll (rollShifts a.ndim (shift.zip ks))) := by
+  simp only [roll?, hks, hlen, ↓reduceIte, hnd]
+
+/-- `roll` as in NumPy. Panics where NumPy raises. -/
+def roll! (a : NDArray α) (shift : List Int) (axis : Option (List Int) := none) : NDArray α :=
+  getOrPanic (a.roll? shift axis) "roll: invalid shift or axes"
+
 /-! ### Moving axes -/
 
 /-- The permutation of `n` axes that moves the axes `src` to the positions `dst`, keeping the other
@@ -712,6 +828,18 @@ def moveaxes? (a : NDArray α) (source destination : List Int) : Option (NDArray
     if src.Nodup ∧ dst.Nodup ∧ src.length = dst.length then a.permuteDims? (moveaxesPerm a.ndim src dst)
     else none
   | _, _ => none
+
+/-- On valid axes, `moveaxes?` is `permuteDims?` with the permutation of NumPy's `moveaxis`. -/
+theorem moveaxes?_eq {a : NDArray α} {source destination : List Int} {src dst : List Nat}
+    (hs : source.mapM (normalizeAxis a.ndim) = some src)
+    (hd : destination.mapM (normalizeAxis a.ndim) = some dst)
+    (h : src.Nodup ∧ dst.Nodup ∧ src.length = dst.length) :
+    a.moveaxes? source destination = a.permuteDims? (moveaxesPerm a.ndim src dst) := by
+  simp only [moveaxes?, hs, hd, h, and_self, ↓reduceIte]
+
+/-- `moveaxis` as in the array API. Panics where NumPy raises. -/
+def moveaxes! (a : NDArray α) (source destination : List Int) : NDArray α :=
+  getOrPanic (a.moveaxes? source destination) "moveaxis: invalid axes"
 
 end NDArray
 
