@@ -95,10 +95,27 @@ theorem foldAffine_eq {β : Type v} (a : NDArray α) (t : Shape) (o : Int) (st :
     rw [foldl_eq]
     unfold gatherAffine
     simp only [ht, ↓reduceDIte]
-    unfold NDArray.toArray
-    rw [Storage.toArray_ofFn2]
-    exact Storage.fold_rows_eq_foldl_ofFn op _ _ (affineRow a t o st hst h ht)
-      (fun r l hl => Storage.get a.buf (r.val.at l) (r.property l hl)) init
+    rw [toArray_gatherAffineRows]
+    unfold foldAffineRows
+    simp only [ufold_eq_fold]
+    rw [Storage.fold_rows_eq_foldl_ofFn op _ _ (affineRowOf a t o st h _ _ _ _ _ _ _)
+      (fun r l hl => Storage.get a.buf (r.val.at l) (r.property l hl)) init]
+    congr 1
+    · apply Array.ext (by simp)
+      intro k h₁ h₂
+      simp only [Array.getElem_ofFn, Storage.get_eq']
+      show (Storage.toArray a.buf)[_]'_ = (Storage.toArray a.buf)[_]'_
+      congr 1
+      simp only [affineRowOf]
+      have hk : k < Shape.size t.dropLast * t.getLast ht := by simpa using h₁
+      have hrow := (st_split hst ht ▸ h).row (eq_dropLast_append_getLast ht) rfl (by simp [hst])
+        (Storage.div_lt_of_lt_mul' hk) (Storage.mod_lt_of_lt_mul' hk)
+      have h0 := (st_split hst ht ▸ h).row (eq_dropLast_append_getLast ht) rfl (by simp [hst])
+        (Storage.div_lt_of_lt_mul' hk) (Nat.lt_of_le_of_lt (Nat.zero_le _) (Storage.mod_lt_of_lt_mul' hk))
+      have h0' : 0 ≤ o + dot (unflattenIndex t.dropLast (k / t.getLast ht)) st.dropLast := by
+        have := h0.1; lia
+      rw [RowPos.at_ofInt, rowPosNat_eq h0' hrow.1]
+    · simp
 
 end NDArray
 
