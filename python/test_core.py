@@ -100,7 +100,48 @@ def matmul_inputs(draw):
 @given(matmul_inputs())
 def test_matmul(ab):
     a, b = ab
-    check("matmul", [a, b], [], lambda: np.matmul(a, b))
+    check("matmul", [a, b], [], lambda: np.matmul(a, b), signed_zeros=False)
+
+
+@st.composite
+def tensordot_inputs(draw):
+    n = draw(st.integers(0, 3))
+    cs = draw(hnp.array_shapes(min_dims=n, max_dims=n, min_side=0, max_side=3)) if n else ()
+    free1 = draw(hnp.array_shapes(min_dims=0, max_dims=2, min_side=0, max_side=3))
+    free2 = draw(hnp.array_shapes(min_dims=0, max_dims=2, min_side=0, max_side=3))
+    s, t = free1 + cs, cs + free2
+    if draw(st.integers(0, 4)) == 0:
+        t = draw(SHAPES)  # possibly mismatched
+    dtype = draw(st.sampled_from([np.float64, np.int64]))
+    elems = st.integers(-50, 50).map(float) if dtype == np.float64 else st.integers(-50, 50)
+    return draw(arrays(dtype, s, elems)), draw(arrays(dtype, t, elems)), n
+
+
+@given(tensordot_inputs())
+def test_tensordot(abn):
+    a, b, n = abn
+    check("tensordot", [a, b], [str(n)], lambda: np.tensordot(a, b, axes=n), signed_zeros=False)
+
+
+@st.composite
+def vecdot_inputs(draw):
+    bs = draw(hnp.mutually_broadcastable_shapes(num_shapes=2, max_dims=3, max_side=3))
+    n = draw(st.integers(0, 4))
+    s, t = list(bs.input_shapes[0]), list(bs.input_shapes[1])
+    # Insert the contracted axis at the same position from the end.
+    pos = draw(st.integers(0, min(len(s), len(t))))
+    s.insert(len(s) - pos, n)
+    t.insert(len(t) - pos, n if draw(st.integers(0, 5)) else n + 1)
+    axis = -pos - 1
+    dtype = draw(st.sampled_from([np.float64, np.int64]))
+    elems = st.integers(-50, 50).map(float) if dtype == np.float64 else st.integers(-50, 50)
+    return draw(arrays(dtype, tuple(s), elems)), draw(arrays(dtype, tuple(t), elems)), axis
+
+
+@given(vecdot_inputs())
+def test_vecdot(abx):
+    a, b, axis = abx
+    check("vecdot", [a, b], [str(axis)], lambda: np.vecdot(a, b, axis=axis), signed_zeros=False)
 
 
 # --- Manipulation --------------------------------------------------------------------------------

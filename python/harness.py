@@ -32,10 +32,12 @@ def run_lean(op, inputs, args=()):
         return np.load(out)
 
 
-def assert_same(got, expected):
+def assert_same(got, expected, signed_zeros=True):
     """Same dtype, shape and entries. Floats are compared bit for bit, except that any NaN matches
-    any NaN: this distinguishes -0.0 from 0.0."""
+    any NaN: this distinguishes -0.0 from 0.0, unless `signed_zeros` is false."""
     expected = np.asarray(expected)
+    if not signed_zeros and got.dtype.kind == "f":
+        got, expected = got + 0.0, expected + 0.0
     assert got.dtype == expected.dtype, (got.dtype, expected.dtype)
     assert got.shape == expected.shape, (got.shape, expected.shape)
     if got.dtype.kind == "f":
@@ -47,16 +49,17 @@ def assert_same(got, expected):
         assert np.array_equal(got, expected), (got, expected)
 
 
-def check(op, inputs, args, numpy_fn):
+def check(op, inputs, args, numpy_fn, signed_zeros=True):
     """Runs the operation in NumPy and in Numeric. If NumPy raises, Numeric must reject the
-    operation; otherwise both results must be the same."""
+    operation; otherwise both results must be the same. With `signed_zeros=False`, zeros are compared
+    up to sign: NumPy's sums of products (BLAS) do not fix the sign of a zero result."""
     try:
         expected = numpy_fn()
     except (ValueError, IndexError, TypeError, np.exceptions.AxisError):
         with pytest.raises(Rejected):
             run_lean(op, inputs, args)
         return
-    assert_same(run_lean(op, inputs, args), expected)
+    assert_same(run_lean(op, inputs, args), expected, signed_zeros)
 
 
 def axes_arg(axes):

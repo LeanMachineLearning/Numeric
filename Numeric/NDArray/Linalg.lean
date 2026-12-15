@@ -362,6 +362,155 @@ def matmul [Add α] [Mul α] [Zero α] (a b : NDArray α) : NDArray α :=
   | some c => c
   | none => panic! s!"matmul: shapes {a.shape} and {b.shape} do not fit"
 
+/-! ### Tensor contractions -/
+
+theorem unflattenIndex_append {s t : Shape} {I T : Nat} (hI : I < s.size) (hT : T < t.size) :
+    unflattenIndex (s ++ t) (I * t.size + T) = unflattenIndex s I ++ unflattenIndex t T := by
+  apply flatIndex_injective (s := s ++ t)
+  · exact inBounds_unflattenIndex (by
+      rw [size_append]
+      have : (I + 1) * t.size ≤ s.size * t.size := Nat.mul_le_mul_right _ hI
+      rw [Nat.succ_mul] at this
+      lia)
+  · exact inBounds_append (inBounds_unflattenIndex hI) (inBounds_unflattenIndex hT)
+  · rw [flatIndex_unflattenIndex (by
+      rw [size_append]
+      have : (I + 1) * t.size ≤ s.size * t.size := Nat.mul_le_mul_right _ hI
+      rw [Nat.succ_mul] at this
+      lia)]
+    rw [flatIndex_append (by simp), flatIndex_unflattenIndex hI, flatIndex_unflattenIndex hT]
+
+/-- The shape of the free axes of the first factor of `tensordot`. -/
+def tdFree1 (a : NDArray α) (n : Nat) : Shape := a.shape.take (a.ndim - n)
+
+/-- The contracted shape of `tensordot`. -/
+def tdContracted (b : NDArray α) (n : Nat) : Shape := b.shape.take n
+
+/-- The shape of the free axes of the second factor of `tensordot`. -/
+def tdFree2 (b : NDArray α) (n : Nat) : Shape := b.shape.drop n
+
+theorem tdShape_left (a b : NDArray α) (n : Nat) (h : a.shape.drop (a.ndim - n) = b.shape.take n) :
+    a.shape = tdFree1 a n ++ tdContracted b n := by
+  rw [tdFree1, tdContracted, ← h, List.take_append_drop]
+
+theorem tdShape_right (b : NDArray α) (n : Nat) : b.shape = tdContracted b n ++ tdFree2 b n :=
+  (List.take_append_drop n b.shape).symm
+
+/-- The first factor of `tensordot`, as a matrix: free coordinates by contracted coordinates. -/
+def tdLeft (a b : NDArray α) (n : Nat) (h : a.shape.drop (a.ndim - n) = b.shape.take n) :
+    NDArray α :=
+  a.reshape [Shape.size (tdFree1 a n), Shape.size (tdContracted b n)]
+    (by rw [tdShape_left a b n h, size_append]; simp)
+
+/-- The second factor of `tensordot`, as a matrix: contracted coordinates by free coordinates. -/
+def tdRight (b : NDArray α) (n : Nat) : NDArray α :=
+  b.reshape [Shape.size (tdContracted b n), Shape.size (tdFree2 b n)]
+    (by rw [tdShape_right b n, size_append]; simp)
+
+theorem shape_tdLeft (a b : NDArray α) (n : Nat) (h : a.shape.drop (a.ndim - n) = b.shape.take n) :
+    (tdLeft a b n h).shape = [] ++ [Shape.size (tdFree1 a n), Shape.size (tdContracted b n)] := rfl
+
+theorem shape_tdRight (b : NDArray α) (n : Nat) :
+    (tdRight b n).shape = [] ++ [Shape.size (tdContracted b n), Shape.size (tdFree2 b n)] := rfl
+
+/-- `tensordot` when the contracted axes fit: a matrix product of the reshaped factors. -/
+def tensordotCore [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat)
+    (h : a.shape.drop (a.ndim - n) = b.shape.take n) : NDArray α :=
+  (matmulCore (tdLeft a b n h) (tdRight b n) [] [] [] _ _ _ (shape_tdLeft a b n h)
+    (shape_tdRight b n) (broadcastShapes_self [])).reshape (tdFree1 a n ++ tdFree2 b n)
+    (by rw [shape_matmulCore, size_append]; simp)
+
+theorem inBounds_tdLeftIndex {a b : NDArray α} {n : Nat}
+    (h : a.shape.drop (a.ndim - n) = b.shape.take n) {i : List Nat} (hi : InBounds i (tdFree1 a n))
+    {t : Nat} (ht : t < Shape.size (tdContracted b n)) :
+    InBounds (i ++ unflattenIndex (tdContracted b n) t) a.shape := by
+  rw [tdShape_left a b n h]
+  exact inBounds_append hi (inBounds_unflattenIndex ht)
+
+theorem inBounds_tdRightIndex {b : NDArray α} {n : Nat} {j : List Nat}
+    (hj : InBounds j (tdFree2 b n)) {t : Nat} (ht : t < Shape.size (tdContracted b n)) :
+    InBounds (unflattenIndex (tdContracted b n) t ++ j) b.shape := by
+  rw [tdShape_right b n]
+  exact inBounds_append (inBounds_unflattenIndex ht) hj
+
+theorem unflattenIndex_pair {M N I J : Nat} (hJ : J < N) : unflattenIndex [M, N] (I * N + J) = [I, J] := by
+  have hN : 0 < N := by lia
+  simp [unflattenIndex_cons, Nat.add_comm (I * N), Nat.add_mul_div_right _ _ hN, Nat.div_eq_of_lt hJ,
+    Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hJ]
+
+/-- The entry of `tensordot` at `i ++ j` is the sum, in the row-major order of the contracted
+multi-indices `k`, of `a[i ++ k] * b[k ++ j]`, accumulated from `0`. -/
+theorem getElem_tensordotCore [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat)
+    (h : a.shape.drop (a.ndim - n) = b.shape.take n) {i j : List Nat} (hi : InBounds i (tdFree1 a n))
+    (hj : InBounds j (tdFree2 b n)) (hij : InBounds (i ++ j) (tensordotCore a b n h).shape) :
+    (tensordotCore a b n h)[i ++ j] =
+      Fin.foldl (Shape.size (tdContracted b n)) (fun acc t =>
+        acc + a[i ++ unflattenIndex (tdContracted b n) t]'(inBounds_tdLeftIndex h hi t.isLt) *
+          b[unflattenIndex (tdContracted b n) t ++ j]'(inBounds_tdRightIndex hj t.isLt)) 0 := by
+  have hI := flatIndex_lt hi
+  have hJ := flatIndex_lt hj
+  refine (getElem_reshape (matmulCore (tdLeft a b n h) (tdRight b n) [] [] [] _ _ _
+    (shape_tdLeft a b n h) (shape_tdRight b n) (broadcastShapes_self [])) (tdFree1 a n ++ tdFree2 b n)
+    _ (i ++ j) hij).trans ?_
+  have hidx : unflattenIndex (matmulCore (tdLeft a b n h) (tdRight b n) [] [] [] _ _ _
+      (shape_tdLeft a b n h) (shape_tdRight b n) (broadcastShapes_self [])).shape
+      (flatIndex (tdFree1 a n ++ tdFree2 b n) (i ++ j)) = [flatIndex (tdFree1 a n) i, flatIndex (tdFree2 b n) j] := by
+    rw [shape_matmulCore, flatIndex_append hi.length_eq, List.nil_append]
+    exact unflattenIndex_pair hJ
+  rw [getElem_congr hidx]
+  rw [getElem_matmulCore_matrix]
+  congr 1
+  funext acc t
+  congr 2
+  · unfold tdLeft
+    rw [getElem_reshape]
+    apply getElem_congr
+    simp only [flatIndex_cons_cons, size_cons, size_nil, Nat.mul_one, flatIndex_nil_left,
+      Nat.add_zero]
+    conv => lhs; rw [tdShape_left a b n h]
+    rw [unflattenIndex_append hI t.isLt, unflattenIndex_flatIndex hi]
+  · unfold tdRight
+    rw [getElem_reshape]
+    apply getElem_congr
+    simp only [flatIndex_cons_cons, size_cons, size_nil, Nat.mul_one, flatIndex_nil_left,
+      Nat.add_zero]
+    conv => lhs; rw [tdShape_right b n]
+    rw [unflattenIndex_append t.isLt hJ, unflattenIndex_flatIndex hj]
+
+/-- `tensordot a b n`: contracts the last `n` axes of `a` with the first `n` axes of `b`, which must
+have the same lengths. The entry at `i ++ j` (free coordinates of `a`, then of `b`) is the sum of
+`a[i ++ k] * b[k ++ j]` over the contracted multi-indices `k`, in row-major order, accumulated from
+`0` (`getElem_tensordot`). It runs as a matrix product. Returns `none` if the axes do not fit. -/
+def tensordot? [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat) : Option (NDArray α) :=
+  if h : a.shape.drop (a.ndim - n) = b.shape.take n then
+    some (tensordotCore a b n h)
+  else none
+
+/-- The array API's `tensordot` with an integer `axes`. Panics if the axes do not fit. -/
+def tensordot [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat := 2) : NDArray α :=
+  match a.tensordot? b n with
+  | some c => c
+  | none => panic! s!"tensordot: shapes {a.shape} and {b.shape} do not fit for {n} axes"
+
+/-- The array API's `vecdot` for real entries: the sum of the products of the entries of `a` and `b`
+along `axis` (the last one by default), whose lengths must agree, the other axes broadcasting
+together. It runs as a batched matrix product of rows by columns. -/
+def vecdot? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axis : Int := -1) : Option (NDArray α) :=
+  match normalizeAxis a.ndim axis, normalizeAxis b.ndim axis with
+  | some ka, some kb =>
+    -- Move the contracted axis to the end, as a row of `a` and a column of `b`.
+    match a.moveaxis? ka (a.ndim - 1), b.moveaxis? kb (b.ndim - 1) with
+    | some a', some b' =>
+      match a'.expandDims? (a'.ndim - 1), b'.expandDims? b'.ndim with
+      | some a'', some b'' =>
+        match a''.matmulND? b'' with
+        -- Remove the two axes of length one of the product.
+        | some c => c.reshape? ((c.shape.take (c.ndim - 2)).map Int.ofNat)
+        | none => none
+      | _, _ => none
+    | _, _ => none
+  | _, _ => none
+
 end NDArray
 
 end Numeric

@@ -174,6 +174,18 @@ theorem flatIndex_lt {s : Shape} {i : List Nat} (h : InBounds i s) : flatIndex s
       rw [Nat.succ_mul] at h₂
       lia
 
+/-- The row-major position in `s ++ t` of the multi-index `i ++ j`. -/
+theorem flatIndex_append {s t : Shape} {i j : List Nat} (h : i.length = s.length) :
+    flatIndex (s ++ t) (i ++ j) = flatIndex s i * size t + flatIndex t j := by
+  induction s generalizing i with
+  | nil => cases i <;> simp_all
+  | cons n s ih =>
+    cases i with
+    | nil => simp at h
+    | cons x i =>
+      simp only [List.cons_append, flatIndex_cons_cons, ih (by simpa using h), size_append]
+      rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+
 /-- The multi-index at position `k` in the row-major enumeration of the valid multi-indices of
 `s`. -/
 def unflattenIndex : Shape → Nat → List Nat

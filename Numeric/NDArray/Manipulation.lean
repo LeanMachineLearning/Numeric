@@ -309,6 +309,10 @@ theorem dot_eraseIdx : ∀ (k : Nat) (j : List Nat) (cs : List Int), k ≤ cs.le
       rw [flatIndex_eq_dot, Int.zero_add,
         dot_eraseIdx _ _ _ (by simpa [ndim] using hk) (by simpa using hl)]
 
+/-- Inserts an axis of length `1` at position `k`, if `k ≤ a.ndim`. -/
+def expandDims? (a : NDArray α) (k : Nat) : Option (NDArray α) :=
+  if hk : k ≤ a.ndim then some (a.expandDims k hk) else none
+
 @[simp] theorem shape_expandDims (a : NDArray α) (k : Nat) (hk : k ≤ a.ndim) :
     (a.expandDims k hk).shape = a.shape.insertIdx k 1 := by
   simp [expandDims]

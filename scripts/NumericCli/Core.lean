@@ -56,6 +56,24 @@ def ops : List Op := [
       | some c => write out c
       | none => reject s!"shapes {x.shape} and {y.shape} do not fit"
     | _, _ => reject "expected two inputs"⟩,
+  ⟨"tensordot", 2, fun out ins args => match ins, args with
+    | [a, b], [n] => withNum2 a b fun x y =>
+      match n.toNat? with
+      | none => reject s!"bad number of axes {n}"
+      | some n =>
+        match x.tensordot? y n with
+        | some c => write out c
+        | none => reject s!"shapes {x.shape} and {y.shape} do not fit for {n} axes"
+    | _, _ => reject "expected two inputs and the number of axes"⟩,
+  ⟨"vecdot", 2, fun out ins args => match ins, args with
+    | [a, b], [axis] => withNum2 a b fun x y =>
+      match axis.toInt? with
+      | none => reject s!"bad axis {axis}"
+      | some axis =>
+        match x.vecdot? y axis with
+        | some c => write out c
+        | none => reject s!"shapes {x.shape} and {y.shape} do not fit along axis {axis}"
+    | _, _ => reject "expected two inputs and an axis"⟩,
   unary "reshape" fun x args => match args with
     | [out, dims] => do
       let some dims := parseInts dims | reject s!"bad shape {dims}"
