@@ -221,7 +221,7 @@ theorem getElem_reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
   have hj' : InBounds j (reduceShape m a.shape keepdims) := by rwa [shape_reduce] at hj
   by_cases h : (m.all id && !keepdims) = true
   · have e : a.reduce φ m hm keepdims = scalar (φ a) := by
-      unfold reduce; rw [if_pos h]
+      unfold reduce; simp only [h, ↓reduceIte]
     rw [getElem_of_eq e, getElem_scalar]
     simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at h
     have hk : reduceKept m keepdims j = [] := by
@@ -231,7 +231,7 @@ theorem getElem_reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
     rw [fiber_congr a m hm hk, fiber_all_true a m hm h.1]
   · have e : a.reduce φ m hm keepdims = ofFn (reduceShape m a.shape keepdims) fun j hj =>
         φ (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj)) := by
-      unfold reduce; rw [if_neg h]
+      unfold reduce; simp only [h, Bool.false_eq_true, ↓reduceIte]
     rw [getElem_of_eq e, getElem_ofFn]
 
 /-- The array API's reductions: reduces with `φ` the axes `axis` (all of them if `none`), with

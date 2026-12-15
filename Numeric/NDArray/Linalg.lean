@@ -118,41 +118,107 @@ theorem getElem_matmulCore_matrix [Add α] [Mul α] [Zero α] (a b : NDArray α)
   rw [getElem_matmulCore]
   rfl
 
-/-- The array API's `matmul`, or `none` if the shapes do not fit. -/
-def matmul? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
-  -- Promote 1-dimensional arguments to matrices.
-  let a' : Option (NDArray α) := match a.shape with
-    | [n] => a.reshape? [1, (n : Int)]
-    | _ => some a
-  let b' : Option (NDArray α) := match b.shape with
-    | [n] => b.reshape? [(n : Int), 1]
-    | _ => some b
-  match a', b' with
-  | some a', some b' =>
-    if ha2 : 2 ≤ a'.ndim ∧ 2 ≤ b'.ndim then
-      let A := a'.shape.take (a'.ndim - 2)
-      let B := b'.shape.take (b'.ndim - 2)
-      let p := a'.shape.getD (a'.ndim - 2) 0
-      let n := a'.shape.getD (a'.ndim - 1) 0
-      let n' := b'.shape.getD (b'.ndim - 2) 0
-      let q := b'.shape.getD (b'.ndim - 1) 0
-      if hn : n = n' then
-        match hbatch : broadcastShapes A B with
-        | none => none
-        | some batch =>
-          have ha : a'.shape = A ++ [p, n] := eq_take_append_pair a'.shape ha2.1
-          have hb : b'.shape = B ++ [n, q] := by
-            rw [hn]; exact eq_take_append_pair b'.shape ha2.2
-          let c := matmulCore a' b' A B batch p n q ha hb hbatch
-          -- Remove the axes added by the promotion.
-          match a.shape, b.shape with
-          | [_], [_] => c.reshape? []
-          | [_], _ => c.reshape? ((batch ++ [q]).map Int.ofNat)
-          | _, [_] => c.reshape? ((batch ++ [p]).map Int.ofNat)
-          | _, _ => some c
-      else none
+/-- Splits a shape with at least two axes into its batch shape and its last two axes. -/
+def splitLast2? : Shape → Option (Shape × Nat × Nat)
+  | [p, n] => some ([], p, n)
+  | x :: y :: z :: rest => (splitLast2? (y :: z :: rest)).map fun (A, p, n) => (x :: A, p, n)
+  | _ => none
+
+theorem eq_of_splitLast2? : {s A : Shape} → {p n : Nat} → splitLast2? s = some (A, p, n) →
+    s = A ++ [p, n]
+  | [_, _], _, _, _, h => by simp [splitLast2?] at h; obtain ⟨rfl, rfl, rfl⟩ := h; rfl
+  | x :: y :: z :: rest, A, p, n, h => by
+    simp only [splitLast2?, Option.map_eq_some_iff, Prod.exists] at h
+    obtain ⟨A', p', n', h', hA⟩ := h
+    simp only [Prod.mk.injEq] at hA
+    obtain ⟨rfl, rfl, rfl⟩ := hA
+    rw [eq_of_splitLast2? h']
+    rfl
+  | [], _, _, _, h => by simp [splitLast2?] at h
+  | [_], _, _, _, h => by simp [splitLast2?] at h
+
+theorem splitLast2?_append : (A : Shape) → (p n : Nat) → splitLast2? (A ++ [p, n]) = some (A, p, n)
+  | [], _, _ => rfl
+  | [x], p, n => rfl
+  | x :: y :: A, p, n => by
+    have ih := splitLast2?_append (y :: A) p n
+    obtain ⟨z, rest, hzr⟩ : ∃ z rest, A ++ [p, n] = z :: rest := by
+      cases A with
+      | nil => exact ⟨p, [n], rfl⟩
+      | cons a A => exact ⟨a, A ++ [p, n], rfl⟩
+    simp only [List.cons_append, hzr] at ih ⊢
+    simp [splitLast2?, ih]
+
+/-- `matmul` of two arrays with at least two axes each, or `none` if the shapes do not fit. -/
+def matmulND? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
+  match ha : splitLast2? a.shape, hb : splitLast2? b.shape with
+  | some (A, p, n), some (B, n', q) =>
+    if hn : n' = n then
+      match hbatch : broadcastShapes A B with
+      | some batch =>
+        some (matmulCore a b A B batch p n q (eq_of_splitLast2? ha) (hn ▸ eq_of_splitLast2? hb) hbatch)
+      | none => none
     else none
   | _, _ => none
+
+/-- On stacks of matrices whose shapes fit, `matmulND?` is `matmulCore`. -/
+theorem matmulND?_eq [Add α] [Mul α] [Zero α] {a b : NDArray α} {A B batch : Shape} {p n q : Nat}
+    (ha : a.shape = A ++ [p, n]) (hb : b.shape = B ++ [n, q])
+    (hbatch : broadcastShapes A B = some batch) :
+    matmulND? a b = some (matmulCore a b A B batch p n q ha hb hbatch) := by
+  unfold matmulND?
+  split
+  · rename_i A' p' n' B' n'' q' ha' hb'
+    rw [ha, splitLast2?_append] at ha'
+    rw [hb, splitLast2?_append] at hb'
+    simp only [Option.some.injEq, Prod.mk.injEq] at ha' hb'
+    obtain ⟨rfl, rfl, rfl⟩ := ha'
+    obtain ⟨rfl, rfl, rfl⟩ := hb'
+    split
+    · split
+      · rename_i batch' hbatch'
+        rw [hbatch] at hbatch'
+        cases hbatch'
+        rfl
+      · rename_i hbatch'
+        rw [hbatch] at hbatch'
+        cases hbatch'
+    · rename_i hne
+      exact absurd rfl hne
+  · rename_i hne
+    exfalso
+    exact hne _ _ _ _ _ _ (by rw [ha, splitLast2?_append]) (by rw [hb, splitLast2?_append])
+
+/-- The array API's `matmul`, or `none` if the shapes do not fit. A 1-dimensional first argument is
+a row vector and a 1-dimensional second argument is a column vector; the corresponding axis is then
+removed from the result. -/
+def matmul? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
+  match a.shape, b.shape with
+  | [n], [n'] => do
+    let c ← matmulND? (← a.reshape? [1, (n : Int)]) (← b.reshape? [(n' : Int), 1])
+    c.reshape? []
+  | [n], _ => do
+    let c ← matmulND? (← a.reshape? [1, (n : Int)]) b
+    c.reshape? ((c.shape.eraseIdx (c.ndim - 2)).map Int.ofNat)
+  | _, [n'] => do
+    let c ← matmulND? a (← b.reshape? [(n' : Int), 1])
+    c.reshape? (c.shape.dropLast.map Int.ofNat)
+  | _, _ => matmulND? a b
+
+/-- `matmul?` of two arrays with at least two axes each is `matmulND?`. -/
+theorem matmul?_eq_matmulND? [Add α] [Mul α] [Zero α] {a b : NDArray α} (ha : 2 ≤ a.ndim)
+    (hb : 2 ≤ b.ndim) : matmul? a b = matmulND? a b := by
+  unfold matmul?
+  unfold ndim at ha hb
+  split <;> simp_all
+
+/-- On two matrices whose shapes fit, `matmul?` returns their product, whose entry at `[i, l]` is
+`a[i, 0] * b[0, l] + ⋯ + a[i, n-1] * b[n-1, l]` (`getElem_matmulCore_matrix`). -/
+theorem matmul?_matrix [Add α] [Mul α] [Zero α] {a b : NDArray α} {p n q : Nat}
+    (ha : a.shape = [p, n]) (hb : b.shape = [n, q]) :
+    matmul? a b = some (matmulCore a b [] [] [] p n q ha hb (broadcastShapes_self [])) := by
+  rw [matmul?_eq_matmulND? (by simp [ndim, ha]) (by simp [ndim, hb])]
+  exact matmulND?_eq ha hb _
 
 /-- The array API's `matmul`. Panics if the shapes do not fit. -/
 def matmul [Add α] [Mul α] [Zero α] (a b : NDArray α) : NDArray α :=
