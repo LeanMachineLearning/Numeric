@@ -13,6 +13,7 @@ public import Numeric.NDArray.Manipulation
 public import Numeric.NDArray.Reduce
 public import Numeric.NDArray.Linalg
 public import Numeric.NDArray.Index
+public import Numeric.NDArray.Join
 public import Numeric.DType
 public import Numeric.IO.Npy
 
