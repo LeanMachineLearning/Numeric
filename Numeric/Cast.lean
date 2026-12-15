@@ -336,6 +336,15 @@ def astype? (a : AnyNDArray) (dt : DType) : Except String AnyNDArray :=
   | some f => .ok ⟨dt, a.arr.map f⟩
   | none => .error s!"cannot cast {a.dtype} to {dt}: complex numbers cast only to complex types and bool"
 
+instance : Inhabited AnyNDArray := ⟨⟨.float64, default⟩⟩
+
+/-- The array with the entries of `a` cast to the data type `dt`, as NumPy's `a.astype(dt)`. Panics
+from a complex type to a real type other than `bool`. -/
+def astype! (a : AnyNDArray) (dt : DType) : AnyNDArray :=
+  match a.astype? dt with
+  | .ok b => b
+  | .error e => panic! e
+
 theorem astype?_eq_ok {a : AnyNDArray} {dt : DType} {f : a.dtype.type → dt.type}
     (h : DType.cast? a.dtype dt = some f) : a.astype? dt = .ok ⟨dt, a.arr.map f⟩ := by
   simp [astype?, h]

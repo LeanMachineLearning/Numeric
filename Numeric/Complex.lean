@@ -14,16 +14,17 @@ public import Numeric.Storage
 data types of the array API standard are `Complex64 := Complex Float32` (`complex64`) and
 `Complex128 := Complex Float` (`complex128`).
 
-The arithmetic is NumPy's, as computed by its loops on x86-64 CPUs with AVX2 and FMA, and on AArch64:
+The arithmetic is NumPy's, as computed by its SIMD loops on CPUs with fused multiply-add (x86-64
+with AVX2 and FMA3, AArch64), which arrays go through:
 
 * `+`, `-` and negation act on the real and the imaginary parts.
-* Multiplication uses fused multiply-adds: the product of `a + bi` and `c + di` is
-  `fma(a, c, -(b * d)) + fma(a, d, b * c) i` (`re_mul`, `im_mul`). Builds of NumPy without FMA
-  compute `(ac - bd) + (ad + bc) i`, which can differ in the last bit and in overflow.
+* The product of `a + bi` and `c + di` is `fma(a, c, -(b * d)) + fma(a, d, b * c) i` (`re_mul`,
+  `im_mul`). On CPUs without FMA, NumPy computes `(ac - bd) + (ad + bc) i`, which can differ in the
+  last bit, and in overflow.
 * Division is Smith's algorithm, with NumPy's handling of a zero divisor (`Complex.div`).
-* The absolute value is not C's `hypot`, which NumPy uses only in its scalar loop: NumPy's SIMD loop,
-  which every array goes through, computes `larger * sqrt(fma(r, r, 1))` with `r = smaller / larger`,
-  after sending infinite parts to `inf` and NaN parts to NaN (`Complex.abs`).
+* The absolute value is not C's `hypot`, which NumPy calls only in its scalar loop (for an output
+  that overlaps the input): it is `larger * sqrt(fma(r, r, 1))` with `r = smaller / larger`, after
+  sending infinite parts to `inf` and NaN parts to NaN (`Complex.abs`).
 
 The operations on the parts that this needs beyond `+ - * /` and the comparisons are those of the
 class `ComplexPart`, with instances for `Float` and `Float32`. The theorems of this file hold for any
