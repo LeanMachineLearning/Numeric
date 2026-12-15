@@ -183,15 +183,15 @@ As of 2026-12-15.
 
 | # | Status |
 |---|---|
-| M0 | Done. Both repositories and their CI; NumPy 2.5.5 pinned; `numeric-cli` and the hypothesis harness (`python/`), run in CI; `.npy` for all integer and float dtypes. |
+| M0 | Done. Both repositories and their CI; NumPy 2.5.5 pinned; `numeric-cli` and the hypothesis harness (`python/`), run in CI; `.npy` for all dtypes. |
 | M1 | Done. Shapes, the row-major bijection, `NDArray`, `ofFn`, extensionality, printing as NumPy's `str` and `repr`. |
 | M2 | Done. Broadcasting arithmetic, `reshape`, `permuteDims`, basic indexing, `sum`/`prod` with `axis` and `keepdims`, `matmul`, `.npy`; NumericTheory: vectors, matrices, `Finset.sum`, `Matrix.mul`, `Matrix.transpose`; benchmarks (`numeric-bench`, `python/bench.py`). |
-| M3 | Mostly done: full basic indexing and the indexing syntax, `expandDims`, `moveaxis`. `squeeze`, `flip` and `roll` are in progress with M6. |
-| M4 | In progress. |
-| M5 | `matmul` with promotion and batch broadcasting, `matrixTranspose`, and their Mathlib correspondence are done; `tensordot` and `vecdot` remain. |
-| M6 | In progress. |
-| M7 | In progress. |
-| M8 | Not started; first benchmark numbers below. |
+| M3 | Done with M6: full basic indexing and the indexing syntax `a⟦…⟧`, `expandDims`, `squeeze`, `flip`, `roll`, `moveaxis`. |
+| M4 | Done. The elementwise functions of the standard (`Numeric/NDArray/Elementwise.lean`, with the float functions core lacks in `Numeric/Scalar/`), `where`, `clip`, and `max`, `min`, `mean`, `var`, `std`, `argmax`, `argmin`, `cumulativeSum`, `cumulativeProd`. Open: `round` with `decimals`; promotion of mixed dtypes in elementwise functions. |
+| M5 | Done. `matmul` with promotion and batch broadcasting, `matrixTranspose`, `tensordot` (integer `axes`), `vecdot`; NumericTheory: `Matrix.mul` and `tensordot` as a finite sum. Open: `tensordot` with lists of axes. |
+| M6 | Joins (`concat`, `stack`, `unstack`, `tile`, `repeat`), sorting and searching are done; sets and advanced indexing are being merged. |
+| M7 | Done, except the proof that reading back a written `.npy` gives the array back: complex64 and complex128 (with NumPy's FMA multiplication, Smith division and `abs`), NumPy's promotion `resultType` and the standard's table `promote?` with their properties, `canCast`, `astype`, `finfo`, `iinfo`, arithmetic with promotion on `AnyNDArray`. |
+| M8 | Not started; first benchmark numbers below. Next: a non-allocating fold for reductions along axes, a faster `matmul` kernel, `ByteArray` storage for the narrow types. |
 
 ### Benchmarks
 
@@ -216,6 +216,16 @@ sums its result. Run `lake build numeric-bench && .venv/bin/python python/bench.
   `-0.0`.
 - NumPy's `reshape` treats any negative length as the unknown one, not only `-1`; Numeric does the
   same.
+- The sign of a zero sum of products in `matmul`, `tensordot` and `vecdot` depends on NumPy's BLAS
+  path; those tests compare zeros up to sign.
+- NumPy multiplies complex numbers with fused multiply-adds, divides them with Smith's algorithm,
+  and does not compute `abs` with `hypot`. Its promotion is neither a lattice nor associative.
+- `maximum` and `minimum` return their second argument on ties (`maximum(0., -0.)` is `-0.`), and
+  `cumsum([-0.])` is `[-0.]`.
+- Lean's `Float.toBits` and `Float.ofBits` canonicalize NaNs, so the sign of a NaN is lost: `signbit`
+  and `copysign` of a negative NaN differ from NumPy.
+- NumPy's float64 transcendental functions come from the C library, except `tanh`; its float32 `sin`,
+  `exp`, `log` and `tanh` use SIMD code. They are tested within 4 ULPs (8 for float32).
 
 ## Conventions
 
