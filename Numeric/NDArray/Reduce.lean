@@ -489,11 +489,6 @@ theorem keepdimsShape_blockMask : ∀ {p c d : Nat} {s : Shape}, p + c + d = s.l
   | 0, _ + 1, _, [], h => by simp at h
   | _ + 1, _, _, [], h => by simp at h
 
-@[simp] theorem size_replicate_one (c : Nat) : size (List.replicate c 1) = 1 := by
-  induction c with
-  | zero => rfl
-  | succ c ih => rw [List.replicate_succ, size_cons, ih]
-
 namespace NDArray
 
 variable {α : Type u} {β : Type v} [Storage α] [Storage β]

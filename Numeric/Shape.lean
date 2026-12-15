@@ -41,6 +41,12 @@ theorem size_append (s t : Shape) : size (s ++ t) = size s * size t := by
 
 end Shape
 
+open Shape in
+@[simp] theorem size_replicate_one (k : Nat) : size (List.replicate k 1) = 1 := by
+  induction k with
+  | zero => rfl
+  | succ k ih => rw [List.replicate_succ, size_cons, ih]
+
 /-- `InBounds i s`: the list `i` is a valid multi-index for the shape `s`, that is, it has one entry
 per axis of `s` and each entry is below the length of its axis. -/
 def InBounds : List Nat → Shape → Prop

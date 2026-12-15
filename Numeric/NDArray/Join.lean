@@ -499,11 +499,6 @@ theorem dot_tileStrides : {rs ns : Shape} → {j : List Nat} → {cs : List Int}
   | _ :: _, _ :: _, [], _, h => h.elim
   | _ :: _, _ :: _, [_], _, h => h.2.elim
 
-theorem size_replicate_one (k : Nat) : size (List.replicate k 1) = 1 := by
-  induction k with
-  | zero => rfl
-  | succ k ih => simp [List.replicate_succ, ih]
-
 theorem size_padLeft (s : Shape) (k : Nat) : (padLeft s k).size = s.size := by
   simp [padLeft, size_append, size_replicate_one]
 
