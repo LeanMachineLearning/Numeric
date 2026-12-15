@@ -857,6 +857,54 @@ theorem rollNat_lt {s n i : Nat} (hs : s < n) (hi : i < n) : rollNat s n i < n :
   unfold rollNat
   split <;> lia
 
+namespace Storage
+
+variable {α : Type u} [Storage α]
+
+/-- The `P` rows of `L` entries of `src`, each rolled by `s ≤ L` positions: row `p` is the last `s`
+entries of row `p` of `src`, then its first `L - s` entries, copied as two contiguous blocks. -/
+@[inline] def rollRows (src : Buf α) (P L s : Nat) (h : P * L ≤ size src) (hs : s ≤ L) : Buf α :=
+  ufold P (fun p hp acc =>
+    let base := p * L
+    appendSlice (appendSlice acc src (base + (L - s)) s (slab_bound h hp (by lia))) src base (L - s)
+      (by have := slab_bound (o := 0) (len := L) h hp (by lia); lia))
+    (empty (P * L))
+
+theorem toArray_rollRows (src : Buf α) (P L s : Nat) (h : P * L ≤ size src) (hs : s ≤ L) :
+    toArray (rollRows src P L s h hs) = Array.ofFn (fun k : Fin (P * L) =>
+      (toArray src)[k / L * L + rollNat s L (k % L)]'(by
+        rw [← size_eq]
+        have h1 := div_lt_of_lt_mul' k.isLt
+        have h2 := mod_lt_of_lt_mul' k.isLt
+        have := slab_bound (o := rollNat s L (k % L)) (len := 1) h h1 (by
+          unfold rollNat; split <;> lia)
+        lia)) := by
+  simp only [rollRows, ufold_eq_fold]
+  rw [toArray_fold_chunks (K := L) P _ (fun p hp m hm => (toArray src)[p * L + rollNat s L m]'(by
+      rw [← size_eq]
+      have := slab_bound (o := rollNat s L m) (len := 1) h hp (by unfold rollNat; split <;> lia)
+      lia))]
+  · simp
+  · intro p hp acc
+    rw [toArray_appendSlice, toArray_appendSlice, Array.append_assoc]
+    congr 1
+    apply Array.ext (by simp; lia)
+    intro m h₁ h₂
+    simp only [Array.getElem_ofFn]
+    by_cases hm : m < s
+    · rw [Array.getElem_append_left (by simpa using hm), Array.getElem_ofFn]
+      simp only [rollNat, hm, ↓reduceIte]
+      congr 1
+      lia
+    · rw [Array.getElem_append_right (by simp; lia), Array.getElem_ofFn]
+      simp only [rollNat, hm, ↓reduceIte, Array.size_ofFn]
+
+theorem size_rollRows (src : Buf α) (P L s : Nat) (h : P * L ≤ size src) (hs : s ≤ L) :
+    size (rollRows src P L s h hs) = P * L := by
+  rw [size_eq, toArray_rollRows, Array.size_ofFn]
+
+end Storage
+
 /-- The multi-index of the input of `rollFlat` at the multi-index `i` of the result: the position in
 row-major order is shifted back by `t`, modulo the number of entries. -/
 @[expose] def rollFlatIndex (s : Shape) (t : Int) (i : List Nat) : List Nat :=
@@ -870,15 +918,21 @@ namespace NDArray
 
 variable {α : Type u} [Storage α]
 
+/-- The `P` slabs of `L` entries of `a`, each rolled by `s ≤ L` positions in row-major order. -/
+def rollSlabs (a : NDArray α) (P L s : Nat) (h : P * L = a.shape.size) (hs : s ≤ L) : NDArray α where
+  shape := a.shape
+  buf := Storage.rollRows a.buf P L s (by rw [a.size_buf, h]; exact Nat.le_refl _) hs
+  size_buf := by rw [Storage.size_rollRows, h]
+
 /-- Rolls the axis `k` of `a`, of length `n`, by the shift `s < n`: the entry at `j` is the entry
-of `a` at `j` with its coordinate `i` along `k` replaced by `rollNat s n i`. -/
+of `a` at `j` with its coordinate `i` along `k` replaced by `rollNat s n i`. Each slab of the axes
+from `k` on is rolled by `s` times the number of entries of the axes after `k`, as two contiguous
+blocks. -/
 def rollAxisBy (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (n s : Nat) (hn : n = a.shape[k]'hk)
-    (hs : 0 < n → s < n) : NDArray α :=
-  a.gatherAxis k hk [n] a.shape (by rw [hn]; exact (take_append_getElem_cons_drop a.shape hk).symm)
-    fun i hi => ⟨rollNat s n i, by
-      have hi' : i < n := by simpa using hi
-      rw [← hn]
-      exact rollNat_lt (hs (by lia)) hi'⟩
+    (hs : s < n) : NDArray α :=
+  a.rollSlabs (Shape.size (a.shape.take k)) (n * Shape.size (a.shape.drop (k + 1)))
+    (s * Shape.size (a.shape.drop (k + 1))) (by rw [hn, size_take_mul_drop hk])
+    (Nat.mul_le_mul_right _ (Nat.le_of_lt hs))
 
 /-- Shifts the entries along the axis `k` by `t` positions, cyclically: the entry at `j` is the
 entry of `a` at `j` with its coordinate `i` along `k` replaced by `(i - t) mod n`. Returns `a` itself
@@ -886,7 +940,7 @@ when the shift is a multiple of the length `n` of the axis. -/
 def rollAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (t : Int) : NDArray α :=
   let n := a.shape[k]'hk
   let s := rollShift n t
-  if s = 0 then a else a.rollAxisBy k hk n s rfl fun hn => rollShift_lt hn t
+  if h : 0 < n ∧ s ≠ 0 then a.rollAxisBy k hk n s rfl (rollShift_lt h.1 t) else a
 
 /-- Rolls the axes `k, k + 1, …` of `a` by the shifts `ts`, one axis after the other. -/
 def rollFrom (a : NDArray α) : List Int → Nat → NDArray α
@@ -903,16 +957,14 @@ def roll (a : NDArray α) (shifts : List Int) : NDArray α :=
 
 /-- Shifts the `n` entries of `a` by `s < n` positions in row-major order, cyclically: the entry at
 row-major position `i` is the entry of `a` at `rollNat s n i`. -/
-def rollFlatBy (a : NDArray α) (n s : Nat) (hn : n = a.shape.size) (hs : 0 < n → s < n) :
-    NDArray α :=
-  a.gatherMid a.shape 1 n 1 n (by simp [hn]) (by simp [hn]) fun i hi =>
-    ⟨rollNat s n i, rollNat_lt (hs (by lia)) (by simpa using hi)⟩
+def rollFlatBy (a : NDArray α) (n s : Nat) (hn : n = a.shape.size) (hs : s < n) : NDArray α :=
+  a.rollSlabs 1 n s (by rw [Nat.one_mul, hn]) (Nat.le_of_lt hs)
 
 /-- Shifts the entries by `t` positions in row-major order, cyclically, keeping the shape: NumPy's
-`roll` with `axis=None`. -/
+`roll` with `axis=None`. This copies two contiguous blocks. -/
 def rollFlat (a : NDArray α) (t : Int) : NDArray α :=
   let n := a.shape.size
-  a.rollFlatBy n (rollShift n t) rfl fun hn => rollShift_lt hn t
+  if h : 0 < n then a.rollFlatBy n (rollShift n t) rfl (rollShift_lt h t) else a
 
 /-- The total shift of each of `ndim` axes, from pairs of a shift and an axis: shifts along the same
 axis add up, as in NumPy. -/

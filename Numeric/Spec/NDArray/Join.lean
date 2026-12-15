@@ -642,10 +642,51 @@ variable {α : Type u} [Storage α]
     (a.rollAxis k hk t).shape = a.shape := by
   unfold rollAxis
   dsimp only
-  split
-  · rfl
-  · unfold rollAxisBy
-    exact shape_gatherAxis ..
+  split <;> rfl
+
+@[simp] theorem shape_rollSlabs (a : NDArray α) (P L s : Nat) (h : P * L = a.shape.size)
+    (hs : s ≤ L) : (a.rollSlabs P L s h hs).shape = a.shape := by rfl
+
+theorem getElem_toArray_rollSlabs (a : NDArray α) (P L s : Nat) (h : P * L = a.shape.size)
+    (hs : s ≤ L) (k : Nat) (hk : k < (a.rollSlabs P L s h hs).toArray.size) :
+    (a.rollSlabs P L s h hs).toArray[k] = a.toArray[k / L * L + rollNat s L (k % L)]'(by
+      have hk' : k < P * L := by simpa [rollSlabs, h] using hk
+      rw [size_toArray, ← h]
+      have := slab_bound (o := rollNat s L (k % L)) (len := 1) (Nat.le_refl (P * L))
+        (Storage.div_lt_of_lt_mul' hk') (by
+          have := Storage.mod_lt_of_lt_mul' hk'
+          unfold rollNat; split <;> lia)
+      lia) := by
+  unfold rollSlabs
+  simp only [NDArray.toArray, Storage.toArray_rollRows, Array.getElem_ofFn]
+
+/-- A roll by `s * B` of entries read by blocks of `B` is a roll by `s` of the blocks. -/
+theorem rollNat_mul {s n x B b : Nat} (hs : s ≤ n) (hb : b < B) :
+    rollNat (s * B) (n * B) (x * B + b) = rollNat s n x * B + b := by
+  unfold rollNat
+  by_cases h : x < s
+  · have h1 : x * B + b < s * B := by
+      have := Nat.mul_le_mul_right B (Nat.succ_le_of_lt h)
+      rw [Nat.succ_mul] at this
+      generalize x * B = u at *
+      generalize s * B = v at *
+      lia
+    simp only [h1, h, ↓reduceIte]
+    rw [Nat.add_mul, Nat.sub_mul]
+    have := Nat.mul_le_mul_right B hs
+    generalize x * B = u at *
+    generalize s * B = v at *
+    generalize n * B = w at *
+    lia
+  · have h1 : ¬ x * B + b < s * B := by
+      have := Nat.mul_le_mul_right B (Nat.le_of_not_lt h)
+      lia
+    simp only [h1, h, ↓reduceIte]
+    rw [Nat.sub_mul]
+    have := Nat.mul_le_mul_right B (Nat.le_of_not_lt h)
+    generalize x * B = u at *
+    generalize s * B = v at *
+    lia
 
 theorem rollAxis_inBounds {a : NDArray α} {k : Nat} (hk : k < a.shape.length) {j : List Nat}
     (hj : InBounds j a.shape) {x : Nat} (hx : x < a.shape[k]'hk) : InBounds (j.set k x) a.shape := by
@@ -662,21 +703,41 @@ theorem getElem_rollAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (t
         have := hj'.getElem_lt k hl; lia) t) (hj'.getElem_lt k hl))) := by
   have hj' : InBounds j a.shape := by simpa using hj
   have hl : k < j.length := by rw [hj'.length_eq]; exact hk
-  by_cases h0 : rollShift (a.shape[k]'hk) t = 0
-  · have e : a.rollAxis k hk t = a := by unfold rollAxis; simp only [h0, ↓reduceIte]
-    rw [getElem_of_eq e]
-    refine getElem_congr ?_ _
-    simp only [h0, rollNat, Nat.not_lt_zero, ↓reduceIte, Nat.sub_zero, List.set_getElem_self]
+  have hjk : j[k] < a.shape[k] := hj'.getElem_lt k hl
+  by_cases h0 : 0 < a.shape[k]'hk ∧ rollShift (a.shape[k]'hk) t ≠ 0
   · have e : a.rollAxis k hk t = a.rollAxisBy k hk (a.shape[k]'hk) (rollShift (a.shape[k]'hk) t)
-        rfl fun hn => rollShift_lt hn t := by
-      unfold rollAxis; simp only [h0, ↓reduceIte]
-    rw [getElem_of_eq e]
+        rfl (rollShift_lt h0.1 t) := by
+      unfold rollAxis; simp only [h0, ne_eq, not_false_eq_true, and_self, ↓reduceDIte]
+    have hs := rollShift_lt h0.1 t
+    have hj2 : InBounds j (a.shape.set k a.shape[k]) := by rw [List.set_getElem_self]; exact hj'
+    have hb := hj2.take_drop_of_set hk
+    have hB := flatIndex_lt hb.2
+    have hsplit := flatIndex_eq_set hk hj'.length_eq
+    rw [getElem_of_eq e, getElem_eq_toArray, getElem_eq_toArray]
     unfold rollAxisBy
-    rw [getElem_gatherAxis]
+    rw [getElem_toArray_rollSlabs]
+    congr 1
+    have hr : j[k] * Shape.size (a.shape.drop (k + 1)) + flatIndex (a.shape.drop (k + 1)) (j.drop (k + 1)) <
+        a.shape[k] * Shape.size (a.shape.drop (k + 1)) := by
+      have := gatherAxis_off_bound (B := Shape.size (a.shape.drop (k + 1))) hjk
+      lia
+    have e1 : flatIndex a.shape j =
+        flatIndex (a.shape.take k) (j.take k) * (a.shape[k] * Shape.size (a.shape.drop (k + 1))) +
+          (j[k] * Shape.size (a.shape.drop (k + 1)) + flatIndex (a.shape.drop (k + 1)) (j.drop (k + 1))) := by
+      rw [hsplit, Nat.add_assoc]
+    simp only [shape_rollSlabs]
+    rw [e1, div_of_mul_add hr, mod_of_mul_add hr, rollNat_mul (Nat.le_of_lt hs) hB]
+    generalize rollNat (rollShift a.shape[k] t) a.shape[k] j[k] = x
+    conv => rhs; rw [← List.set_getElem_self (as := a.shape) hk]
+    rw [flatIndex_set_set hk hj'.length_eq, Nat.add_assoc]
+  · have e : a.rollAxis k hk t = a := by unfold rollAxis; simp only [h0, ↓reduceDIte]
+    rw [getElem_of_eq e]
     refine getElem_congr ?_ _
-    conv => rhs; rw [List.set_eq_take_append_cons_drop]
-    simp only [hl, ↓reduceIte, List.length_cons, List.length_nil, Nat.zero_add,
-      flatIndex_take_one_drop hl]
+    have h0' : rollShift (a.shape[k]'hk) t = 0 := by
+      by_cases hn : 0 < a.shape[k]'hk
+      · exact Classical.byContradiction fun h => h0 ⟨hn, h⟩
+      · lia
+    simp only [h0', rollNat, Nat.not_lt_zero, ↓reduceIte, Nat.sub_zero, List.set_getElem_self]
 
 theorem shape_rollFrom : (ts : List Int) → (k : Nat) → (a : NDArray α) → (a.rollFrom ts k).shape = a.shape
   | [], _, _ => rfl
@@ -744,23 +805,28 @@ theorem getElem_rollFrom : (ts : List Int) → (k : Nat) → (a : NDArray α) �
   rw [getElem_of_eq (show a.roll shifts = a.rollFrom shifts 0 from rfl), getElem_rollFrom]
   exact getElem_congr (by simp) _
 
-@[simp] theorem shape_rollFlat (a : NDArray α) (t : Int) : (a.rollFlat t).shape = a.shape := by rfl
+@[simp] theorem shape_rollFlat (a : NDArray α) (t : Int) : (a.rollFlat t).shape = a.shape := by
+  unfold rollFlat
+  dsimp only
+  split <;> rfl
 
 @[simp] theorem getElem_rollFlat (a : NDArray α) (t : Int) (j : List Nat)
     (hj : InBounds j (a.rollFlat t).shape) :
     (a.rollFlat t)[j] = a[rollFlatIndex a.shape t j]'(inBounds_rollFlatIndex (s := a.shape) (t := t) (by simpa using hj)) := by
-  have hj' : InBounds j a.shape := hj
+  have hj' : InBounds j a.shape := by simpa using hj
   have hk := flatIndex_lt hj'
-  rw [getElem_eq_toArray, getElem_eq_toArray]
-  have e1 : flatIndex (a.rollFlat t).shape j = (0 * a.shape.size + flatIndex a.shape j) * 1 + 0 := by
-    simp
-  have e2 : flatIndex a.shape (rollFlatIndex a.shape t j) =
-      0 * a.shape.size + rollNat (rollShift a.shape.size t) a.shape.size (flatIndex a.shape j) + 0 := by
-    rw [rollFlatIndex, flatIndex_unflattenIndex (roll_lt t hk), rollNat_rollShift t hk]
-    simp
-  simp only [e1, e2]
-  unfold rollFlat rollFlatBy
-  exact getElem_toArray_gatherMid _ _ _ _ _ _ _ _ _ (by lia) hk (by lia) _
+  have hn : 0 < a.shape.size := by lia
+  have e : a.rollFlat t = a.rollFlatBy a.shape.size (rollShift a.shape.size t) rfl
+      (rollShift_lt hn t) := by
+    unfold rollFlat; simp only [hn, ↓reduceDIte]
+  rw [getElem_of_eq e, getElem_eq_toArray, getElem_eq_toArray]
+  unfold rollFlatBy
+  rw [getElem_toArray_rollSlabs]
+  congr 1
+  simp only [shape_rollSlabs]
+  rw [Nat.div_eq_of_lt hk, Nat.mod_eq_of_lt hk, rollFlatIndex, flatIndex_unflattenIndex (roll_lt t hk),
+    rollNat_rollShift t hk]
+  simp
 
 theorem roll?_none (a : NDArray α) (shift : List Int) : a.roll? shift none = some (a.rollFlat shift.sum) := by rfl
 
