@@ -266,10 +266,19 @@ theorem RowSrc.bound {P : Nat} (x : RowSrc α P) {p : Nat} (hp : p < P) :
   | [] => acc
   | x :: xs => appendRows p hp (appendSlice acc x.buf (p * x.len) x.len (x.bound hp)) xs
 
-/-- The rows of the sources `srcs` side by side: row `p` of the result is row `p` of each source
-of `srcs`, in order. Each row of a source is copied as a contiguous block. -/
-@[inline] def concatRows (P : Nat) (srcs : List (RowSrc α P)) : Buf α :=
+/-- `concatRows`, by appending all the rows to an empty buffer. -/
+@[inline] def concatRowsPush (P : Nat) (srcs : List (RowSrc α P)) : Buf α :=
   ufold P (fun p hp acc => appendRows p hp acc srcs) (empty (P * (srcs.map (·.len)).sum))
+
+/-- The rows of the sources `srcs` side by side: row `p` of the result is row `p` of each source
+of `srcs`, in order. Each row of a source is copied as a contiguous block. With a single row and a
+first source that is a whole buffer, the result starts from that buffer (copied once, by the first
+push) and only the other sources are pushed. -/
+@[inline] def concatRows (P : Nat) (srcs : List (RowSrc α P)) : Buf α :=
+  match srcs with
+  | x :: xs => if h : P = 1 ∧ x.len = size x.buf then appendRows 0 (by lia) x.buf xs
+    else concatRowsPush P (x :: xs)
+  | [] => concatRowsPush P []
 
 theorem size_appendSlice (acc src : Buf α) (start len : Nat) (h : start + len ≤ size src) :
     size (appendSlice acc src start len h) = size acc + len := by
@@ -281,8 +290,8 @@ theorem size_appendRows {P : Nat} (p : Nat) (hp : p < P) : ∀ (acc : Buf α) (s
   | acc, x :: xs => by
     rw [appendRows, size_appendRows, size_appendSlice, List.map_cons, List.sum_cons, Nat.add_assoc]
 
-theorem size_concatRows (P : Nat) (srcs : List (RowSrc α P)) :
-    size (concatRows P srcs) = P * (srcs.map (·.len)).sum := by
+theorem size_concatRowsPush (P : Nat) (srcs : List (RowSrc α P)) :
+    size (concatRowsPush P srcs) = P * (srcs.map (·.len)).sum := by
   have key : ∀ (n : Nat) (hn : n ≤ P), size (Nat.fold n (fun p hp acc => appendRows p (by lia) acc srcs)
       (empty (P * (srcs.map (·.len)).sum) : Buf α)) = n * (srcs.map (·.len)).sum := by
     intro n
@@ -291,8 +300,21 @@ theorem size_concatRows (P : Nat) (srcs : List (RowSrc α P)) :
     | succ n ih =>
       intro hn
       rw [Nat.fold_succ, size_appendRows, ih (by lia), Nat.succ_mul]
-  simp only [concatRows, ufold_eq_fold]
+  simp only [concatRowsPush, ufold_eq_fold]
   exact key P (Nat.le_refl _)
+
+theorem size_concatRows (P : Nat) (srcs : List (RowSrc α P)) :
+    size (concatRows P srcs) = P * (srcs.map (·.len)).sum := by
+  unfold concatRows
+  split
+  · split
+    · rename_i x xs h
+      rw [size_appendRows, List.map_cons, List.sum_cons, ← h.2]
+      obtain ⟨hP, -⟩ := h
+      subst hP
+      simp
+    · exact size_concatRowsPush ..
+  · exact size_concatRowsPush ..
 
 /-- Builds `outer * L` entries row by row: row `q` is the `L` entries of `src` from position
 `start q` on, copied as a contiguous block. -/

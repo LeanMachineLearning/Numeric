@@ -58,15 +58,45 @@ theorem toArray_appendRows {P : Nat} (p : Nat) (hp : p < P) : ∀ (acc : Buf α)
     · rw [Array.getElem_append_right (by simp; lia), Array.getElem_ofFn]
       simp only [hr, ↓reduceDIte, Array.size_ofFn]
 
-theorem toArray_concatRows (P : Nat) (srcs : List (RowSrc α P)) :
-    toArray (concatRows P srcs) = Array.ofFn (fun k : Fin (P * (srcs.map (·.len)).sum) =>
+theorem toArray_concatRowsPush (P : Nat) (srcs : List (RowSrc α P)) :
+    toArray (concatRowsPush P srcs) = Array.ofFn (fun k : Fin (P * (srcs.map (·.len)).sum) =>
       rowEntry (k / (srcs.map (·.len)).sum) (div_lt_of_lt_mul' k.isLt) srcs
         (k % (srcs.map (·.len)).sum) (mod_lt_of_lt_mul' k.isLt)) := by
-  simp only [concatRows, ufold_eq_fold]
+  simp only [concatRowsPush, ufold_eq_fold]
   rw [toArray_fold_chunks P _ (fun p hp r hr => rowEntry p hp srcs r hr)]
   · simp
   · intro p hp acc
     exact toArray_appendRows p hp acc srcs
+
+theorem toArray_concatRows (P : Nat) (srcs : List (RowSrc α P)) :
+    toArray (concatRows P srcs) = Array.ofFn (fun k : Fin (P * (srcs.map (·.len)).sum) =>
+      rowEntry (k / (srcs.map (·.len)).sum) (div_lt_of_lt_mul' k.isLt) srcs
+        (k % (srcs.map (·.len)).sum) (mod_lt_of_lt_mul' k.isLt)) := by
+  unfold concatRows
+  split
+  · split
+    · rename_i x xs h
+      obtain ⟨rfl, hx⟩ := h
+      rw [toArray_appendRows]
+      apply Array.ext (by simp [size_eq] at hx ⊢; lia)
+      intro k h₁ h₂
+      have hk : k < ((x :: xs).map (·.len)).sum := by simpa using h₂
+      have e1 : k / ((x :: xs).map (·.len)).sum = 0 := Nat.div_eq_of_lt hk
+      have e2 : k % ((x :: xs).map (·.len)).sum = k := Nat.mod_eq_of_lt hk
+      simp only [Array.getElem_ofFn]
+      rw [dep_congr (fun p hp r hr => rowEntry p hp (x :: xs) r hr) _ (Nat.zero_lt_one) _ hk e1 e2]
+      simp only [rowEntry]
+      split
+      · rename_i hkx
+        rw [Array.getElem_append_left (by rw [← size_eq]; lia)]
+        simp
+      · rename_i hkx
+        rw [Array.getElem_append_right (by rw [← size_eq]; lia), Array.getElem_ofFn]
+        congr 1
+        rw [size_eq] at hx
+        lia
+    · exact toArray_concatRowsPush ..
+  · exact toArray_concatRowsPush ..
 
 /-- Entry `p * L + r` of `concatRows`, for rows of `L` entries, is entry `r` of row `p`. -/
 theorem getElem_toArray_concatRows (P : Nat) (srcs : List (RowSrc α P)) {p r : Nat} (hp : p < P)
