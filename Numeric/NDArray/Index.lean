@@ -6,6 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Manipulation
+public import Numeric.NDArray.Affine
 
 /-!
 # Basic indexing
@@ -201,6 +202,62 @@ theorem AxisSel.inBounds_source : {ops : List AxisSel} → {s : Shape} → {j : 
   | .range _ _ _ :: _, _ :: _, [], _, hj => by simp [outShape] at hj
   | .newaxis :: _, _, [], _, hj => by simp [outShape] at hj
 
+/-- The offset and the strides of the affine index map of a resolved index, for the row-major
+strides `cs` of the input. -/
+def AxisSel.affine : List AxisSel → List Int → Int × List Int
+  | [], _ => (0, [])
+  | .index i :: ops, c :: cs => ((i : Int) * c + (affine ops cs).1, (affine ops cs).2)
+  | .range start step _ :: ops, c :: cs =>
+    (start * c + (affine ops cs).1, step * c :: (affine ops cs).2)
+  | .newaxis :: ops, cs => ((affine ops cs).1, 0 :: (affine ops cs).2)
+  | _, _ => (0, [])
+
+theorem AxisSel.length_affine : {ops : List AxisSel} → {s : Shape} → {cs : List Int} →
+    Valid ops s → cs.length = s.length → (affine ops cs).2.length = (outShape ops).length
+  | [], [], [], _, _ => rfl
+  | .index _ :: ops, _ :: s, _ :: cs, hv, hl =>
+    length_affine (ops := ops) (s := s) (cs := cs) hv.2 (by simpa using hl)
+  | .range _ _ _ :: ops, _ :: s, _ :: cs, hv, hl => by
+    simp only [affine, outShape, List.length_cons]
+    rw [length_affine (ops := ops) (s := s) (cs := cs) hv.2 (by simpa using hl)]
+  | .newaxis :: ops, s, cs, hv, hl => by
+    simp only [affine, outShape, List.length_cons]
+    rw [length_affine (ops := ops) (s := s) (cs := cs) hv hl]
+  | [], [], _ :: _, _, hl => by simp at hl
+  | [], _ :: _, _, hv, _ => by simp [Valid] at hv
+  | .index _ :: _, [], _, hv, _ => by simp [Valid] at hv
+  | .range _ _ _ :: _, [], _, hv, _ => by simp [Valid] at hv
+  | .index _ :: _, _ :: _, [], _, hl => by simp at hl
+  | .range _ _ _ :: _, _ :: _, [], _, hl => by simp at hl
+
+/-- The affine certificate of a resolved index. -/
+theorem AxisSel.dot_source : {ops : List AxisSel} → {s : Shape} → {j : List Nat} → {cs : List Int} →
+    Valid ops s → InBounds j (outShape ops) → cs.length = s.length →
+    dot (source ops j) cs = (affine ops cs).1 + dot j (affine ops cs).2
+  | [], [], [], [], _, _, _ => by simp [source, affine]
+  | .index i :: ops, _ :: s, j, c :: cs, hv, hj, hl => by
+    simp only [source, affine, dot_cons_cons]
+    rw [dot_source (ops := ops) (s := s) (j := j) (cs := cs) hv.2 hj (by simpa using hl)]
+    lia
+  | .range start step len :: ops, _ :: s, x :: js, c :: cs, hv, hj, hl => by
+    simp only [source, affine, dot_cons_cons]
+    rw [dot_source (ops := ops) (s := s) (j := js) (cs := cs) hv.2 hj.2 (by simpa using hl)]
+    have hpos := (hv.1 x hj.1).1
+    rw [Int.toNat_of_nonneg hpos, Int.add_mul, Int.mul_assoc]
+    lia
+  | .newaxis :: ops, s, x :: js, cs, hv, hj, hl => by
+    simp only [source, affine, dot_cons_cons, Int.mul_zero, Int.zero_add]
+    exact dot_source (ops := ops) (s := s) (j := js) (cs := cs) hv hj.2 hl
+  | [], [], _ :: _, _, _, hj, _ => by simp [outShape] at hj
+  | [], [], [], _ :: _, _, _, hl => by simp at hl
+  | [], _ :: _, _, _, hv, _, _ => by simp [Valid] at hv
+  | .index _ :: _, [], _, _, hv, _, _ => by simp [Valid] at hv
+  | .range _ _ _ :: _, [], _, _, hv, _, _ => by simp [Valid] at hv
+  | .index _ :: _, _ :: _, _, [], _, _, hl => by simp at hl
+  | .range _ _ _ :: _, _ :: _, _, [], _, _, hl => by simp at hl
+  | .range _ _ _ :: _, _ :: _, [], _ :: _, _, hj, _ => by simp [outShape] at hj
+  | .newaxis :: _, _, [], _, _, hj, _ => by simp [outShape] at hj
+
 /-- The number of input axes that a resolved index consumes. -/
 def AxisSel.consumed : AxisSel → Nat
   | .index _ => 1
@@ -325,17 +382,23 @@ namespace NDArray
 
 variable {α : Type u} [Storage α]
 
-/-- The entries of `a` selected by the resolved index `ops`. -/
-def index (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) : NDArray α :=
-  a.gather (AxisSel.outShape ops) (AxisSel.source ops) fun _ hj => AxisSel.inBounds_source h hj
+/-- The entries of `a` selected by the resolved index `ops`. This is an affine gather (a strided
+view, in NumPy's terms), computed row by row. -/
+@[specialize] def index (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) : NDArray α :=
+  a.gatherCert (AxisSel.outShape ops) (AxisSel.source ops) (fun _ hj => AxisSel.inBounds_source h hj)
+    (AxisSel.affine ops (cstrides a.shape)).1 (AxisSel.affine ops (cstrides a.shape)).2
+    (AxisSel.length_affine h (length_cstrides _)) fun _ hj => by
+      rw [flatIndex_eq_dot]
+      exact AxisSel.dot_source h hj (length_cstrides _)
 
 @[simp] theorem shape_index (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) :
-    (a.index ops h).shape = AxisSel.outShape ops := rfl
+    (a.index ops h).shape = AxisSel.outShape ops := by
+  simp [index]
 
 @[simp] theorem getElem_index (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
     (j : List Nat) (hj : InBounds j (a.index ops h).shape) :
-    (a.index ops h)[j] = a[AxisSel.source ops j]'(AxisSel.inBounds_source h hj) :=
-  getElem_gather a _ _ _ j hj
+    (a.index ops h)[j] = a[AxisSel.source ops j]'(AxisSel.inBounds_source h (by simpa using hj)) :=
+  getElem_gatherCert ..
 
 /-- Basic indexing, as in the array API: the entries of `a` selected by `items`, or an error
 message. -/

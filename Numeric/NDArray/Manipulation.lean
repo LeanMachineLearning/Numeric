@@ -5,7 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
-public import Numeric.NDArray.Basic
+public import Numeric.NDArray.Affine
 
 /-!
 # Manipulation
@@ -44,11 +44,47 @@ theorem normalizeAxis_lt {ndim : Nat} {axis : Int} {k : Nat} (h : normalizeAxis 
     · cases h; lia
     · cases h
 
-/-- `IsPermutation p n`: the list `p` has length `n` and contains each of `0, …, n - 1`. -/
-def IsPermutation (p : List Nat) (n : Nat) : Prop := p.length = n ∧ ∀ m < n, m ∈ p
+/-- `IsPermutation p n`: the list `p` is a permutation of `0, …, n - 1`. -/
+def IsPermutation (p : List Nat) (n : Nat) : Prop := p.Perm (List.range n)
 
 instance (p : List Nat) (n : Nat) : Decidable (IsPermutation p n) :=
-  inferInstanceAs (Decidable (_ ∧ _))
+  List.decidablePerm _ _
+
+theorem IsPermutation.length_eq {p : List Nat} {n : Nat} (h : IsPermutation p n) : p.length = n := by
+  simpa using List.Perm.length_eq h
+
+theorem IsPermutation.mem {p : List Nat} {n : Nat} (h : IsPermutation p n) {m : Nat} (hm : m < n) :
+    m ∈ p :=
+  (List.Perm.mem_iff h).2 (List.mem_range.2 hm)
+
+theorem IsPermutation.lt_of_mem {p : List Nat} {n : Nat} (h : IsPermutation p n) {m : Nat}
+    (hm : m ∈ p) : m < n :=
+  List.mem_range.1 ((List.Perm.mem_iff h).1 hm)
+
+theorem IsPermutation.nodup {p : List Nat} {n : Nat} (h : IsPermutation p n) : p.Nodup :=
+  List.nodup_range.perm h.symm
+
+theorem _root_.List.Perm.sum_int {l₁ l₂ : List Int} (h : l₁.Perm l₂) : l₁.sum = l₂.sum := by
+  induction h with
+  | nil => rfl
+  | cons x _ ih => simp [ih]
+  | swap x y l => simp; lia
+  | trans _ _ ih₁ ih₂ => rw [ih₁, ih₂]
+
+/-- `dot` as a sum over positions. -/
+theorem dot_eq_sum : ∀ (j : List Nat) (cs : List Int), j.length = cs.length →
+    dot j cs = ((List.range j.length).map fun m => (j.getD m 0 : Int) * cs.getD m 0).sum
+  | [], [], _ => by simp
+  | x :: j, c :: cs, h => by
+    rw [dot_cons_cons, dot_eq_sum j cs (by simpa using h), List.length_cons, List.range_succ_eq_map]
+    simp [List.map_map, Function.comp_def]
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+
+theorem map_getD_range (p : List Nat) : (List.range p.length).map (fun k => p.getD k 0) = p := by
+  apply List.ext_getElem (by simp)
+  intro i h₁ h₂
+  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h₂]
 
 namespace NDArray
 
@@ -57,7 +93,7 @@ variable {α : Type u} [Storage α]
 /-! ### Gather -/
 
 /-- The array of shape `t` whose entry at `j` is the entry of `a` at `g j`. -/
-@[inline] def gather (a : NDArray α) (t : Shape) (g : List Nat → List Nat)
+@[specialize] def gather (a : NDArray α) (t : Shape) (g : List Nat → List Nat)
     (hg : ∀ j, InBounds j t → InBounds (g j) a.shape) : NDArray α :=
   ofFn t fun j hj => a[g j]'(hg j hj)
 
@@ -132,7 +168,7 @@ theorem inBounds_permuteSource {s : Shape} {p : List Nat} (hp : IsPermutation p 
   obtain ⟨hjl, hjk⟩ := hj
   refine ⟨by simp [permuteSource], fun m hm => ?_⟩
   simp only [permuteSource, List.length_map, List.length_range] at hm
-  have hmem : m ∈ p := hp.2 m hm
+  have hmem : m ∈ p := hp.mem hm
   have hidx : p.idxOf m < p.length := List.idxOf_lt_length_of_mem hmem
   have hjlen : p.idxOf m < j.length := by simpa [hjl, permuteShape] using hidx
   have := hjk (p.idxOf m) hjlen
@@ -141,24 +177,72 @@ theorem inBounds_permuteSource {s : Shape} {p : List Nat} (hp : IsPermutation p 
     List.getElem?_eq_getElem hjlen, Option.getD_some]
   simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hm] using this
 
-/-- Permutes the axes of `a`: axis `k` of the result is axis `p[k]` of `a`. -/
-def permuteDims (a : NDArray α) (p : List Nat) (hp : IsPermutation p a.ndim) : NDArray α :=
-  a.gather (permuteShape a.shape p) (permuteSource p a.ndim) fun _ hj => inBounds_permuteSource hp hj
+/-- The affine certificate of `permuteDims`: the source of `j` has the position `dot j st`, where
+`st` lists the row-major strides of the input in the order of `p`. -/
+theorem dot_permuteSource {p : List Nat} {n : Nat} (hp : IsPermutation p n) {j : List Nat}
+    (hj : j.length = n) (cs : List Int) (hcs : cs.length = n) :
+    dot (permuteSource p n j) cs = dot j (p.map fun k => cs.getD k 0) := by
+  have hpl := hp.length_eq
+  rw [dot_eq_sum _ _ (by simp [permuteSource, hcs]), dot_eq_sum _ _ (by simp [hj, hpl])]
+  simp only [permuteSource, List.length_map, List.length_range, hj]
+  -- Reindex the left-hand side by the permutation.
+  have hF : (List.range n).map (fun m => (((List.range n).map fun m => j.getD (p.idxOf m) 0).getD m 0 : Int) *
+      cs.getD m 0) = (List.range n).map (fun m => (j.getD (p.idxOf m) 0 : Int) * cs.getD m 0) := by
+    apply List.map_congr_left
+    intro m hm
+    rw [List.mem_range] at hm
+    simp [List.getD_eq_getElem?_getD, hm]
+  have hmap : ∀ F : Nat → Int, p.map F = (List.range n).map (fun k => F (p.getD k 0)) := by
+    intro F
+    apply List.ext_getElem (by simp [hpl])
+    intro i h₁ h₂
+    have hi : i < p.length := by simpa using h₁
+    simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
+  rw [hF, ← List.Perm.sum_int (List.Perm.map _ hp), hmap]
+  congr 1
+  apply List.map_congr_left
+  intro k hk
+  rw [List.mem_range] at hk
+  have hkp : k < p.length := by lia
+  have hidx : p.idxOf (p.getD k 0) = k := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hkp, Option.getD_some]
+    exact hp.nodup.idxOf_getElem k hkp
+  rw [hidx]
+  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hkp]
+
+theorem length_permStrides {s : Shape} {p : List Nat} :
+    (p.map fun k => (cstrides s).getD k 0).length = (permuteShape s p).length := by
+  simp [permuteShape]
+
+/-- Permutes the axes of `a`: axis `k` of the result is axis `p[k]` of `a`. This is an affine gather,
+computed row by row. -/
+@[specialize] def permuteDims (a : NDArray α) (p : List Nat) (hp : IsPermutation p a.ndim) :
+    NDArray α :=
+  a.gatherCert (permuteShape a.shape p) (permuteSource p a.ndim)
+    (fun _ hj => inBounds_permuteSource hp hj) 0 (p.map fun k => (cstrides a.shape).getD k 0)
+    length_permStrides fun j hj => by
+      have hjl : j.length = a.ndim := by
+        rw [hj.length_eq]; simp [permuteShape, hp.length_eq]
+      rw [flatIndex_eq_dot, Int.zero_add,
+        dot_permuteSource hp hjl _ (by simp [ndim])]
 
 @[simp] theorem shape_permuteDims (a : NDArray α) (p : List Nat) (hp : IsPermutation p a.ndim) :
-    (a.permuteDims p hp).shape = permuteShape a.shape p := rfl
+    (a.permuteDims p hp).shape = permuteShape a.shape p := by
+  unfold permuteDims
+  exact shape_gatherCert ..
 
 @[simp] theorem getElem_permuteDims (a : NDArray α) (p : List Nat) (hp : IsPermutation p a.ndim)
     (j : List Nat) (hj : InBounds j (a.permuteDims p hp).shape) :
-    (a.permuteDims p hp)[j] = a[permuteSource p a.ndim j]'(inBounds_permuteSource hp hj) :=
-  getElem_gather a _ _ _ j hj
+    (a.permuteDims p hp)[j] =
+      a[permuteSource p a.ndim j]'(inBounds_permuteSource hp (by simpa using hj)) :=
+  getElem_gatherCert ..
 
 /-- Permutes the axes of `a`, if `p` is a permutation of its axes. -/
 def permuteDims? (a : NDArray α) (p : List Nat) : Option (NDArray α) :=
   if hp : IsPermutation p a.ndim then some (a.permuteDims p hp) else none
 
-theorem isPermutation_reverse_range (n : Nat) : IsPermutation (List.range n).reverse n := by
-  simp [IsPermutation]
+theorem isPermutation_reverse_range (n : Nat) : IsPermutation (List.range n).reverse n :=
+  List.reverse_perm _
 
 /-- Reverses the order of the axes, as NumPy's `a.T`. -/
 def transpose (a : NDArray α) : NDArray α :=
@@ -168,9 +252,11 @@ def transpose (a : NDArray α) : NDArray α :=
 def swapLastTwo (n : Nat) : List Nat := List.range (n - 2) ++ [n - 1, n - 2]
 
 theorem isPermutation_swapLastTwo {n : Nat} (hn : 2 ≤ n) : IsPermutation (swapLastTwo n) n := by
-  refine ⟨by simp [swapLastTwo]; lia, fun m hm => ?_⟩
-  simp only [swapLastTwo, List.mem_append, List.mem_range, List.mem_cons, List.not_mem_nil, or_false]
-  lia
+  obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n - 2, by lia⟩
+  unfold IsPermutation swapLastTwo
+  simp only [Nat.add_sub_cancel, show k + 2 - 1 = k + 1 by lia]
+  rw [show k + 2 = (k + 1) + 1 by lia, List.range_succ, List.range_succ, List.append_assoc]
+  exact List.Perm.append_left _ (List.Perm.swap _ _ _)
 
 /-- Transposes the last two axes, as the array API's `matrix_transpose`. -/
 def matrixTranspose (a : NDArray α) (h : 2 ≤ a.ndim) : NDArray α :=
@@ -202,17 +288,35 @@ theorem inBounds_eraseIdx {s : Shape} {k : Nat} (hk : k ≤ s.length) {j : List 
   · have := hlt (m + 1) (by lia)
     rwa [List.getElem_insertIdx_of_gt (by lia)] at this
 
-/-- Inserts an axis of length `1` at position `k`. -/
-def expandDims (a : NDArray α) (k : Nat) (hk : k ≤ a.ndim) : NDArray α :=
-  a.gather (a.shape.insertIdx k 1) (fun j => j.eraseIdx k) fun _ hj => inBounds_eraseIdx hk hj
+theorem dot_eraseIdx : ∀ (k : Nat) (j : List Nat) (cs : List Int), k ≤ cs.length →
+    j.length = cs.length + 1 → dot (j.eraseIdx k) cs = dot j (cs.insertIdx k 0)
+  | 0, x :: js, cs, _, _ => by simp [List.insertIdx_zero]
+  | k + 1, x :: js, c :: cs, hk, hl => by
+    simp only [List.eraseIdx_cons_succ, List.insertIdx_succ_cons, dot_cons_cons]
+    rw [dot_eraseIdx k js cs (by simpa using hk) (by simpa using hl)]
+  | _, [], _, _, hl => by simp at hl
+  | _ + 1, _ :: _, [], hk, _ => by simp at hk
+
+/-- Inserts an axis of length `1` at position `k`. This is an affine gather. -/
+@[specialize] def expandDims (a : NDArray α) (k : Nat) (hk : k ≤ a.ndim) : NDArray α :=
+  a.gatherCert (a.shape.insertIdx k 1) (fun j => j.eraseIdx k) (fun _ hj => inBounds_eraseIdx hk hj)
+    0 ((cstrides a.shape).insertIdx k 0)
+    (by rw [List.length_insertIdx_of_le_length (by simpa [ndim] using hk),
+      List.length_insertIdx_of_le_length hk]; simp)
+    fun j hj => by
+      have hl := hj.length_eq
+      rw [List.length_insertIdx_of_le_length hk] at hl
+      rw [flatIndex_eq_dot, Int.zero_add,
+        dot_eraseIdx _ _ _ (by simpa [ndim] using hk) (by simpa using hl)]
 
 @[simp] theorem shape_expandDims (a : NDArray α) (k : Nat) (hk : k ≤ a.ndim) :
-    (a.expandDims k hk).shape = a.shape.insertIdx k 1 := rfl
+    (a.expandDims k hk).shape = a.shape.insertIdx k 1 := by
+  simp [expandDims]
 
 @[simp] theorem getElem_expandDims (a : NDArray α) (k : Nat) (hk : k ≤ a.ndim) (j : List Nat)
     (hj : InBounds j (a.expandDims k hk).shape) :
-    (a.expandDims k hk)[j] = a[j.eraseIdx k]'(inBounds_eraseIdx hk hj) :=
-  getElem_gather a _ _ _ j hj
+    (a.expandDims k hk)[j] = a[j.eraseIdx k]'(inBounds_eraseIdx hk (by simpa using hj)) :=
+  getElem_gatherCert ..
 
 end NDArray
 

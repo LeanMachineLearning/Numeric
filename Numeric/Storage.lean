@@ -118,6 +118,66 @@ theorem toArray_fold_push : ∀ (n : Nat) (f : Fin n → α) (b : Buf α),
 @[simp] theorem size_ofFn (n : Nat) (f : Fin n → α) : size (ofFn n f) = n := by
   simp [size_eq]
 
+/-- The buffer with entries `f (row q) l` for `q < outer` and `l < inner`, in the order of
+`q * inner + l`: `outer` rows of `inner` entries, built row by row. `row q` is computed once per row. -/
+@[inline] def ofFn2 {β : Type v} (outer inner : Nat) (row : (q : Nat) → q < outer → β)
+    (f : β → (l : Nat) → l < inner → α) : Buf α :=
+  Nat.fold outer (fun q hq b =>
+    let r := row q hq
+    Nat.fold inner (fun l hl b => push b (f r l hl)) b)
+    (empty (outer * inner))
+
+theorem div_lt_of_lt_mul' {k outer inner : Nat} (h : k < outer * inner) : k / inner < outer := by
+  have : 0 < inner := Nat.pos_of_ne_zero (by rintro rfl; simp at h)
+  exact (Nat.div_lt_iff_lt_mul this).2 h
+
+theorem mod_lt_of_lt_mul' {k outer inner : Nat} (h : k < outer * inner) : k % inner < inner := by
+  have : 0 < inner := Nat.pos_of_ne_zero (by rintro rfl; simp at h)
+  exact Nat.mod_lt _ this
+
+theorem toArray_fold_push' (n : Nat) (f : (i : Nat) → i < n → α) (b : Buf α) :
+    toArray (Nat.fold n (fun i h b => push b (f i h)) b) =
+      toArray b ++ Array.ofFn (fun i : Fin n => f i.val i.isLt) :=
+  toArray_fold_push n (fun i => f i.val i.isLt) b
+
+theorem toArray_fold_rows {β : Type v} : ∀ (outer inner : Nat) (row : (q : Nat) → q < outer → β)
+    (f : β → (l : Nat) → l < inner → α) (b : Buf α),
+    toArray (Nat.fold outer (fun q hq b => Nat.fold inner (fun l hl b => push b (f (row q hq) l hl)) b) b) =
+      toArray b ++ Array.ofFn (fun k : Fin (outer * inner) =>
+        f (row (k / inner) (div_lt_of_lt_mul' k.isLt)) (k % inner) (mod_lt_of_lt_mul' k.isLt))
+  | 0, inner, row, f, b => by simp
+  | outer + 1, inner, row, f, b => by
+    have ih := toArray_fold_rows outer inner (fun q hq => row q (by lia)) f b
+    rw [Nat.fold_succ, toArray_fold_push', ih, Array.append_assoc]
+    congr 1
+    apply Array.ext (by simp [Nat.succ_mul])
+    intro k h₁ h₂
+    simp only [Array.size_append, Array.size_ofFn] at h₁
+    rw [Array.getElem_ofFn]
+    by_cases hk : k < outer * inner
+    · rw [Array.getElem_append_left (by simpa using hk), Array.getElem_ofFn]
+    · rw [Array.getElem_append_right (by simp; lia), Array.getElem_ofFn]
+      have hq : k / inner = outer := by
+        have hpos : 0 < inner := Nat.pos_of_ne_zero (by rintro rfl; simp at h₁)
+        apply Nat.le_antisymm
+        · exact Nat.lt_succ_iff.1 ((Nat.div_lt_iff_lt_mul hpos).2 (by rw [Nat.succ_mul]; lia))
+        · exact (Nat.le_div_iff_mul_le hpos).2 (by lia)
+      have hl : k % inner = k - outer * inner := by
+        have := Nat.div_add_mod' k inner
+        rw [hq] at this
+        lia
+      simp only [Array.size_ofFn]
+      congr 1
+      · congr 1
+        exact hq.symm
+      · exact hl.symm
+
+@[simp] theorem toArray_ofFn2 {β : Type v} (outer inner : Nat) (row : (q : Nat) → q < outer → β)
+    (f : β → (l : Nat) → l < inner → α) :
+    toArray (ofFn2 outer inner row f) = Array.ofFn (fun k : Fin (outer * inner) =>
+      f (row (k / inner) (div_lt_of_lt_mul' k.isLt)) (k % inner) (mod_lt_of_lt_mul' k.isLt)) := by
+  simp [ofFn2, toArray_fold_rows]
+
 /-- Applies `f` to every entry. -/
 @[inline] def map (f : α → β) (b : Buf α) : Buf β :=
   ofFn (size b) fun i => f (get b i i.2)

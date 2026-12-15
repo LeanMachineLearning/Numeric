@@ -126,25 +126,80 @@ theorem length_axisMask {ndim : Nat} {axes : Option (List Int)} {m : List Bool}
       · cases h; simp
       · cases h
 
+/-- The strides of the kept axes. -/
+def keptStrides : List Bool → List Int → List Int
+  | false :: m, c :: cs => c :: keptStrides m cs
+  | true :: m, _ :: cs => keptStrides m cs
+  | _, _ => []
+
+/-- The strides of the reduced axes. -/
+def reducedStrides : List Bool → List Int → List Int
+  | false :: m, _ :: cs => reducedStrides m cs
+  | true :: m, c :: cs => c :: reducedStrides m cs
+  | _, _ => []
+
+theorem length_reducedStrides : {m : List Bool} → {s : Shape} → {cs : List Int} →
+    m.length = s.length → cs.length = s.length →
+    (reducedStrides m cs).length = (reducedShape m s).length
+  | [], [], [], _, _ => rfl
+  | false :: m, _ :: s, _ :: cs, hm, hc =>
+    length_reducedStrides (m := m) (s := s) (cs := cs) (by simpa using hm) (by simpa using hc)
+  | true :: m, _ :: s, _ :: cs, hm, hc => by
+    simp only [reducedStrides, reducedShape, List.length_cons]
+    rw [length_reducedStrides (m := m) (s := s) (cs := cs) (by simpa using hm) (by simpa using hc)]
+  | [], _ :: _, _, hm, _ => by simp at hm
+  | _ :: _, [], _, hm, _ => by simp at hm
+  | [], [], _ :: _, _, hc => by simp at hc
+  | _ :: _, _ :: _, [], _, hc => by simp at hc
+
+/-- The affine certificate of fibers: a multi-index made of kept coordinates `j` and reduced
+coordinates `k` has the position `dot j keptStrides + dot k reducedStrides`. -/
+theorem dot_interleave : {m : List Bool} → {s : Shape} → {cs : List Int} → {j k : List Nat} →
+    m.length = s.length → cs.length = s.length → InBounds j (keptShape m s) →
+    InBounds k (reducedShape m s) →
+    dot (interleave m j k) cs = dot j (keptStrides m cs) + dot k (reducedStrides m cs)
+  | [], [], [], [], [], _, _, _, _ => by simp [interleave, keptStrides, reducedStrides]
+  | false :: m, _ :: s, c :: cs, x :: js, ks, hm, hc, hj, hk => by
+    simp only [interleave, keptStrides, reducedStrides, dot_cons_cons]
+    rw [dot_interleave (m := m) (s := s) (cs := cs) (j := js) (k := ks) (by simpa using hm)
+      (by simpa using hc) hj.2 hk]
+    lia
+  | true :: m, _ :: s, c :: cs, js, x :: ks, hm, hc, hj, hk => by
+    simp only [interleave, keptStrides, reducedStrides, dot_cons_cons]
+    rw [dot_interleave (m := m) (s := s) (cs := cs) (j := js) (k := ks) (by simpa using hm)
+      (by simpa using hc) hj hk.2]
+    lia
+  | [], _ :: _, _, _, _, hm, _, _, _ => by simp at hm
+  | _ :: _, [], _, _, _, hm, _, _, _ => by simp at hm
+  | [], [], _ :: _, _, _, _, hc, _, _ => by simp at hc
+  | _ :: _, _ :: _, [], _, _, _, hc, _, _ => by simp at hc
+  | [], [], [], _ :: _, _, _, _, hj, _ => by simp [keptShape] at hj
+  | [], [], [], [], _ :: _, _, _, _, hk => by simp [reducedShape] at hk
+  | false :: _, _ :: _, _ :: _, [], _, _, _, hj, _ => by simp [keptShape] at hj
+  | true :: _, _ :: _, _ :: _, _, [], _, _, _, hk => by simp [reducedShape] at hk
+
 namespace NDArray
 
 variable {α : Type u} {β : Type v} [Storage α] [Storage β]
 
 /-- The fiber of `a` over the kept coordinates `j`: the entries of `a` whose kept coordinates are
 `j`, indexed by their reduced coordinates. -/
-def fiber (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (j : List Nat)
+@[specialize] def fiber (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (j : List Nat)
     (hj : InBounds j (keptShape m a.shape)) : NDArray α :=
-  a.gather (reducedShape m a.shape) (interleave m j) fun _ hk => inBounds_interleave hm hj hk
+  a.gatherCert (reducedShape m a.shape) (interleave m j) (fun _ hk => inBounds_interleave hm hj hk)
+    (dot j (keptStrides m (cstrides a.shape))) (reducedStrides m (cstrides a.shape))
+    (length_reducedStrides hm (length_cstrides _)) fun _ hk => by
+      rw [flatIndex_eq_dot, dot_interleave hm (length_cstrides _) hj hk]
 
 @[simp] theorem shape_fiber (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (j : List Nat)
-    (hj : InBounds j (keptShape m a.shape)) : (a.fiber m hm j hj).shape = reducedShape m a.shape :=
-  rfl
+    (hj : InBounds j (keptShape m a.shape)) : (a.fiber m hm j hj).shape = reducedShape m a.shape := by
+  simp [fiber]
 
 @[simp] theorem getElem_fiber (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
     (j : List Nat) (hj : InBounds j (keptShape m a.shape)) (k : List Nat)
     (hk : InBounds k (a.fiber m hm j hj).shape) :
-    (a.fiber m hm j hj)[k] = a[interleave m j k]'(inBounds_interleave hm hj hk) :=
-  getElem_gather a _ _ _ k hk
+    (a.fiber m hm j hj)[k] = a[interleave m j k]'(inBounds_interleave hm hj (by simpa using hk)) :=
+  getElem_gatherCert ..
 
 /-- The shape of a reduction along the mask `m`. -/
 def reduceShape (m : List Bool) (s : Shape) (keepdims : Bool) : Shape :=
@@ -202,7 +257,7 @@ theorem interleave_all_true : {m : List Bool} → {k : List Nat} → m.all id = 
 /-- When every axis is reduced, the fiber of the only output index is the array itself. -/
 theorem fiber_all_true (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (h : m.all id = true)
     (hj : InBounds [] (keptShape m a.shape)) : a.fiber m hm [] hj = a := by
-  refine NDArray.ext (reducedShape_all_true hm h) fun k hk hk' => ?_
+  refine NDArray.ext (by rw [shape_fiber]; exact reducedShape_all_true hm h) fun k hk hk' => ?_
   rw [getElem_fiber]
   exact getElem_congr (interleave_all_true h (by rw [hk'.length_eq, hm]; rfl)) _
 
