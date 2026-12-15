@@ -2,12 +2,11 @@
 
 `max`, `min`, `argmax`, `argmin`, `cumulative_sum` and `cumulative_prod` are compared bit for bit on
 arbitrary values: NumPy's accumulations add from left to right, as the specification does. `mean`,
-`var` and `std` are compared bit for bit on small integers, where every partial sum is exact, so that
-NumPy's pairwise summation gives the same result as Numeric's left fold. For `var` and `std` the
-lengths of the axes are `0`, `1`, `2` or `4`: the means are then dyadic, and the squared deviations
-and their sums are exact too.
+`var` and `std` are compared bit for bit on small integers, where every partial sum is exact, so
+that NumPy's pairwise summation gives the same result as Numeric's left fold. For `var` and `std`
+the lengths of the axes are `0`, `1`, `2` or `4`: the means are then dyadic, and the squared
+deviations and their sums are exact too.
 """
-
 import numpy as np
 import pytest
 from hypothesis import given

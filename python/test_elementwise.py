@@ -1,13 +1,15 @@
 """Differential tests of the elementwise functions against NumPy.
 
 Functions whose result is exactly defined (comparisons, rounding, `abs`, `sqrt`, `copysign`,
-`nextafter`, `floor_divide`, `remainder`, integer and bitwise operations, …) are compared bit for bit.
-Transcendental functions are compared within a few units in the last place (ULPs), with NaNs and
-infinities at the same places: NumPy computes some of them with its own SIMD code (float32 `sin`,
-`exp`, `log`, float64 `tanh`, …) rather than the C library, and Numeric computes `expm1`, `log1p` and
-`hypot` in Lean, so the last bits can differ.
+`nextafter`, `floor_divide`, `remainder`, integer and bitwise operations, …) are compared bit for
+bit. Transcendental functions are compared within a few units in the last place (ULPs), with NaNs
+and infinities at the same places: NumPy computes some of them with its own SIMD code (float32
+`sin`, `exp`, `log`, float64 `tanh`, …) rather than the C library, and Numeric computes `expm1`,
+`log1p` and `hypot` in Lean, so the last bits can differ. `logaddexp` adds `log1p` of a small number
+to one of its arguments; when the result is much smaller than the arguments, this cancellation turns
+a difference in the last bit of `log1p` into a difference of many ULPs of the result, so it is
+compared within a few ULPs of its larger argument.
 """
-
 import numpy as np
 import pytest
 from hypothesis import given
@@ -23,8 +25,9 @@ INT_DTYPES = [np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint16, np.uin
 REAL_DTYPES = INT_DTYPES + FLOAT_DTYPES
 ALL_DTYPES = [np.bool_] + REAL_DTYPES
 
-# Tolerance of the transcendental functions, in units in the last place.
-ULPS = 4
+# Tolerance of the transcendental functions, in units in the last place. NumPy documents its
+# float32 SIMD functions within about 4 ULPs of the correctly rounded result, hence a larger bound.
+ULPS = {np.dtype(np.float32): 8, np.dtype(np.float64): 4}
 
 
 def check(op, inputs, args, numpy_fn):
@@ -41,9 +44,9 @@ def ordered(x):
     return np.where(i < 0, np.int64(np.iinfo(bits).min) - i, i)
 
 
-def assert_close(got, expected, ulps=ULPS):
-    """Same dtype and shape; NaNs and infinities at the same places; the other entries within
-    `ulps` units in the last place."""
+def assert_close(got, expected, scale=None):
+    """Same dtype and shape; NaNs and infinities at the same places; the other entries within a few
+    units in the last place (`ULPS`) of the expected entry, or of the entry of `scale` if given."""
     expected = np.asarray(expected)
     assert got.dtype == expected.dtype, (got.dtype, expected.dtype)
     assert got.shape == expected.shape, (got.shape, expected.shape)
@@ -53,14 +56,21 @@ def assert_close(got, expected, ulps=ULPS):
     nan = np.isnan(expected)
     assert np.array_equal(np.isnan(got), nan), (got, expected)
     inf = np.isinf(expected)
-    assert np.array_equal(got[inf], expected[inf]) and not np.isinf(got[~inf]).any(), (got, expected)
+    assert np.array_equal(got[inf], expected[inf]), (got, expected)
+    assert not np.isinf(got[~inf]).any(), (got, expected)
     fin = ~nan & ~inf
-    dist = np.abs(ordered(got[fin]) - ordered(expected[fin]))
-    assert dist.size == 0 or dist.max() <= ulps, (got[fin], expected[fin], dist.max())
+    ulps = ULPS[got.dtype]
+    ok = np.abs(ordered(got[fin]) - ordered(expected[fin])) <= ulps
+    if scale is not None:
+        s = np.abs(np.broadcast_to(scale, expected.shape)[fin]).astype(got.dtype)
+        diff = np.abs(got[fin].astype(np.float64) - expected[fin].astype(np.float64))
+        with np.errstate(all="ignore"):  # the spacing of the largest float overflows
+            ok |= diff <= ulps * np.spacing(s).astype(np.float64)
+    assert ok.all(), (got[fin][~ok], expected[fin][~ok])
 
 
-def check_close(op, inputs, args, numpy_fn, ulps=ULPS):
-    """`harness.check`, comparing with `assert_close`."""
+def check_close(op, inputs, args, numpy_fn, scale_fn=None):
+    """`harness.check`, comparing with `assert_close`, with `scale_fn()` as the scale."""
     with np.errstate(all="ignore"):
         try:
             expected = numpy_fn()
@@ -68,7 +78,8 @@ def check_close(op, inputs, args, numpy_fn, ulps=ULPS):
             with pytest.raises(Rejected):
                 run_lean(op, inputs, args)
             return
-    assert_close(run_lean(op, inputs, args), expected, ulps)
+        scale = None if scale_fn is None else scale_fn()
+    assert_close(run_lean(op, inputs, args), expected, scale)
 
 
 @st.composite
@@ -213,7 +224,17 @@ def test_float_binary_exact(op, xs):
 @given(same_dtype(FLOAT_DTYPES, 2))
 def test_float_binary_close(op, xs):
     a, b = xs
-    check_close(op, [a, b], [], lambda: FLOAT_BINARY_CLOSE[op](a, b))
+    scale = (lambda: np.maximum(np.abs(a), np.abs(b))) if op == "logaddexp" else None
+    check_close(op, [a, b], [], lambda: FLOAT_BINARY_CLOSE[op](a, b), scale)
+
+
+@given(st.sampled_from(FLOAT_DTYPES).flatmap(lambda dt: st.tuples(*[arrays(
+    dt, (50,), st.floats(-30, 30, width=np.dtype(dt).itemsize * 8))] * 2)))
+def test_logaddexp_moderate(ab):
+    # Arguments where `exp` neither overflows nor underflows, cancellations included.
+    a, b = ab
+    check_close("logaddexp", [a, b], [], lambda: np.logaddexp(a, b),
+                lambda: np.maximum(np.abs(a), np.abs(b)))
 
 
 @pytest.mark.parametrize("op", ["floor_divide", "remainder"])

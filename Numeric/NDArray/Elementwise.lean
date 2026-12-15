@@ -224,7 +224,7 @@ variable [NumOps α]
 
 /-- The absolute value of each entry. On signed integers, the absolute value of the smallest
 integer is itself, as in NumPy. -/
-def abs (a : NDArray α) : NDArray α := a.map NumOps.abs
+@[inline] def abs (a : NDArray α) : NDArray α := a.map NumOps.abs
 
 @[simp] theorem shape_abs (a : NDArray α) : (abs a).shape = a.shape := rfl
 
@@ -233,7 +233,7 @@ def abs (a : NDArray α) : NDArray α := a.map NumOps.abs
   getElem_map _ a j hj
 
 /-- The floor of each entry: the largest integer `≤ x`. The identity on integer arrays. -/
-def floor (a : NDArray α) : NDArray α := a.map NumOps.floor
+@[inline] def floor (a : NDArray α) : NDArray α := a.map NumOps.floor
 
 @[simp] theorem shape_floor (a : NDArray α) : (floor a).shape = a.shape := rfl
 
@@ -242,7 +242,7 @@ def floor (a : NDArray α) : NDArray α := a.map NumOps.floor
   getElem_map _ a j hj
 
 /-- The ceiling of each entry: the smallest integer `≥ x`. The identity on integer arrays. -/
-def ceil (a : NDArray α) : NDArray α := a.map NumOps.ceil
+@[inline] def ceil (a : NDArray α) : NDArray α := a.map NumOps.ceil
 
 @[simp] theorem shape_ceil (a : NDArray α) : (ceil a).shape = a.shape := rfl
 
@@ -251,7 +251,7 @@ def ceil (a : NDArray α) : NDArray α := a.map NumOps.ceil
   getElem_map _ a j hj
 
 /-- Each entry rounded towards zero. The identity on integer arrays. -/
-def trunc (a : NDArray α) : NDArray α := a.map NumOps.trunc
+@[inline] def trunc (a : NDArray α) : NDArray α := a.map NumOps.trunc
 
 @[simp] theorem shape_trunc (a : NDArray α) : (trunc a).shape = a.shape := rfl
 
@@ -261,7 +261,7 @@ def trunc (a : NDArray α) : NDArray α := a.map NumOps.trunc
 
 /-- Each entry rounded to the nearest integer, half to even, as NumPy's `round` with
 `decimals = 0`. The identity on integer arrays. -/
-def round (a : NDArray α) : NDArray α := a.map NumOps.round
+@[inline] def round (a : NDArray α) : NDArray α := a.map NumOps.round
 
 @[simp] theorem shape_round (a : NDArray α) : (round a).shape = a.shape := rfl
 
@@ -270,7 +270,7 @@ def round (a : NDArray α) : NDArray α := a.map NumOps.round
   getElem_map _ a j hj
 
 /-- Whether each entry is NaN. -/
-def isnan (a : NDArray α) : NDArray Bool := a.map NumOps.isnan
+@[inline] def isnan (a : NDArray α) : NDArray Bool := a.map NumOps.isnan
 
 @[simp] theorem shape_isnan (a : NDArray α) : (isnan a).shape = a.shape := rfl
 
@@ -279,7 +279,7 @@ def isnan (a : NDArray α) : NDArray Bool := a.map NumOps.isnan
   getElem_map _ a j hj
 
 /-- Whether each entry is infinite. -/
-def isinf (a : NDArray α) : NDArray Bool := a.map NumOps.isinf
+@[inline] def isinf (a : NDArray α) : NDArray Bool := a.map NumOps.isinf
 
 @[simp] theorem shape_isinf (a : NDArray α) : (isinf a).shape = a.shape := rfl
 
@@ -288,7 +288,7 @@ def isinf (a : NDArray α) : NDArray Bool := a.map NumOps.isinf
   getElem_map _ a j hj
 
 /-- Whether each entry is finite: neither infinite nor NaN. -/
-def isfinite (a : NDArray α) : NDArray Bool := a.map NumOps.isfinite
+@[inline] def isfinite (a : NDArray α) : NDArray Bool := a.map NumOps.isfinite
 
 @[simp] theorem shape_isfinite (a : NDArray α) : (isfinite a).shape = a.shape := rfl
 
@@ -304,7 +304,7 @@ section
 variable [Mul α]
 
 /-- The square of each entry: `x * x`. -/
-def square (a : NDArray α) : NDArray α := a.map (fun x => x * x)
+@[inline] def square (a : NDArray α) : NDArray α := a.map (fun x => x * x)
 
 @[simp] theorem shape_square (a : NDArray α) : (square a).shape = a.shape := rfl
 
@@ -320,7 +320,7 @@ variable [One α] [Div α]
 
 /-- The reciprocal of each entry: `1 / x`. Meant for floating-point arrays: on integers, NumPy's
 `reciprocal` is integer division with its own value at `0`. -/
-def reciprocal (a : NDArray α) : NDArray α := a.map (fun x => 1 / x)
+@[inline] def reciprocal (a : NDArray α) : NDArray α := a.map (fun x => 1 / x)
 
 @[simp] theorem shape_reciprocal (a : NDArray α) : (reciprocal a).shape = a.shape := rfl
 
@@ -336,7 +336,7 @@ section
 variable [LT α] [DecidableLT α] [BEq α] [OfNat α 0] [OfNat α 1] [Neg α]
 
 /-- The sign of each entry: `1`, `-1`, `0` (for both zeros) or NaN (`Scalar.sign`). -/
-def sign (a : NDArray α) : NDArray α := a.map Scalar.sign
+@[inline] def sign (a : NDArray α) : NDArray α := a.map Scalar.sign
 
 @[simp] theorem shape_sign (a : NDArray α) : (sign a).shape = a.shape := rfl
 
@@ -352,7 +352,7 @@ variable [FloatOps α]
 
 /-- Whether the sign bit of each entry is set (true for `-0.0`). Lean has a single NaN, whose sign
 bit is clear; NumPy also has NaNs with the sign bit set. -/
-def signbit (a : NDArray α) : NDArray Bool := a.map FloatOps.signbit
+@[inline] def signbit (a : NDArray α) : NDArray Bool := a.map FloatOps.signbit
 
 @[simp] theorem shape_signbit (a : NDArray α) : (signbit a).shape = a.shape := rfl
 
@@ -361,7 +361,7 @@ def signbit (a : NDArray α) : NDArray Bool := a.map FloatOps.signbit
   getElem_map _ a j hj
 
 /-- The square root of each entry. -/
-def sqrt (a : NDArray α) : NDArray α := a.map FloatOps.sqrt
+@[inline] def sqrt (a : NDArray α) : NDArray α := a.map FloatOps.sqrt
 
 @[simp] theorem shape_sqrt (a : NDArray α) : (sqrt a).shape = a.shape := rfl
 
@@ -370,7 +370,7 @@ def sqrt (a : NDArray α) : NDArray α := a.map FloatOps.sqrt
   getElem_map _ a j hj
 
 /-- The exponential of each entry. -/
-def exp (a : NDArray α) : NDArray α := a.map FloatOps.exp
+@[inline] def exp (a : NDArray α) : NDArray α := a.map FloatOps.exp
 
 @[simp] theorem shape_exp (a : NDArray α) : (exp a).shape = a.shape := rfl
 
@@ -379,7 +379,7 @@ def exp (a : NDArray α) : NDArray α := a.map FloatOps.exp
   getElem_map _ a j hj
 
 /-- `exp x - 1` for each entry `x`, accurate near `0`. -/
-def expm1 (a : NDArray α) : NDArray α := a.map FloatOps.expm1
+@[inline] def expm1 (a : NDArray α) : NDArray α := a.map FloatOps.expm1
 
 @[simp] theorem shape_expm1 (a : NDArray α) : (expm1 a).shape = a.shape := rfl
 
@@ -388,7 +388,7 @@ def expm1 (a : NDArray α) : NDArray α := a.map FloatOps.expm1
   getElem_map _ a j hj
 
 /-- The natural logarithm of each entry. -/
-def log (a : NDArray α) : NDArray α := a.map FloatOps.log
+@[inline] def log (a : NDArray α) : NDArray α := a.map FloatOps.log
 
 @[simp] theorem shape_log (a : NDArray α) : (log a).shape = a.shape := rfl
 
@@ -397,7 +397,7 @@ def log (a : NDArray α) : NDArray α := a.map FloatOps.log
   getElem_map _ a j hj
 
 /-- `log (1 + x)` for each entry `x`, accurate near `0`. -/
-def log1p (a : NDArray α) : NDArray α := a.map FloatOps.log1p
+@[inline] def log1p (a : NDArray α) : NDArray α := a.map FloatOps.log1p
 
 @[simp] theorem shape_log1p (a : NDArray α) : (log1p a).shape = a.shape := rfl
 
@@ -406,7 +406,7 @@ def log1p (a : NDArray α) : NDArray α := a.map FloatOps.log1p
   getElem_map _ a j hj
 
 /-- The base-2 logarithm of each entry. -/
-def log2 (a : NDArray α) : NDArray α := a.map FloatOps.log2
+@[inline] def log2 (a : NDArray α) : NDArray α := a.map FloatOps.log2
 
 @[simp] theorem shape_log2 (a : NDArray α) : (log2 a).shape = a.shape := rfl
 
@@ -415,7 +415,7 @@ def log2 (a : NDArray α) : NDArray α := a.map FloatOps.log2
   getElem_map _ a j hj
 
 /-- The base-10 logarithm of each entry. -/
-def log10 (a : NDArray α) : NDArray α := a.map FloatOps.log10
+@[inline] def log10 (a : NDArray α) : NDArray α := a.map FloatOps.log10
 
 @[simp] theorem shape_log10 (a : NDArray α) : (log10 a).shape = a.shape := rfl
 
@@ -424,7 +424,7 @@ def log10 (a : NDArray α) : NDArray α := a.map FloatOps.log10
   getElem_map _ a j hj
 
 /-- The sine of each entry. -/
-def sin (a : NDArray α) : NDArray α := a.map FloatOps.sin
+@[inline] def sin (a : NDArray α) : NDArray α := a.map FloatOps.sin
 
 @[simp] theorem shape_sin (a : NDArray α) : (sin a).shape = a.shape := rfl
 
@@ -433,7 +433,7 @@ def sin (a : NDArray α) : NDArray α := a.map FloatOps.sin
   getElem_map _ a j hj
 
 /-- The cosine of each entry. -/
-def cos (a : NDArray α) : NDArray α := a.map FloatOps.cos
+@[inline] def cos (a : NDArray α) : NDArray α := a.map FloatOps.cos
 
 @[simp] theorem shape_cos (a : NDArray α) : (cos a).shape = a.shape := rfl
 
@@ -442,7 +442,7 @@ def cos (a : NDArray α) : NDArray α := a.map FloatOps.cos
   getElem_map _ a j hj
 
 /-- The tangent of each entry. -/
-def tan (a : NDArray α) : NDArray α := a.map FloatOps.tan
+@[inline] def tan (a : NDArray α) : NDArray α := a.map FloatOps.tan
 
 @[simp] theorem shape_tan (a : NDArray α) : (tan a).shape = a.shape := rfl
 
@@ -451,7 +451,7 @@ def tan (a : NDArray α) : NDArray α := a.map FloatOps.tan
   getElem_map _ a j hj
 
 /-- The inverse sine of each entry (NumPy's `arcsin`). -/
-def asin (a : NDArray α) : NDArray α := a.map FloatOps.asin
+@[inline] def asin (a : NDArray α) : NDArray α := a.map FloatOps.asin
 
 @[simp] theorem shape_asin (a : NDArray α) : (asin a).shape = a.shape := rfl
 
@@ -460,7 +460,7 @@ def asin (a : NDArray α) : NDArray α := a.map FloatOps.asin
   getElem_map _ a j hj
 
 /-- The inverse cosine of each entry (NumPy's `arccos`). -/
-def acos (a : NDArray α) : NDArray α := a.map FloatOps.acos
+@[inline] def acos (a : NDArray α) : NDArray α := a.map FloatOps.acos
 
 @[simp] theorem shape_acos (a : NDArray α) : (acos a).shape = a.shape := rfl
 
@@ -469,7 +469,7 @@ def acos (a : NDArray α) : NDArray α := a.map FloatOps.acos
   getElem_map _ a j hj
 
 /-- The inverse tangent of each entry (NumPy's `arctan`). -/
-def atan (a : NDArray α) : NDArray α := a.map FloatOps.atan
+@[inline] def atan (a : NDArray α) : NDArray α := a.map FloatOps.atan
 
 @[simp] theorem shape_atan (a : NDArray α) : (atan a).shape = a.shape := rfl
 
@@ -478,7 +478,7 @@ def atan (a : NDArray α) : NDArray α := a.map FloatOps.atan
   getElem_map _ a j hj
 
 /-- The hyperbolic sine of each entry. -/
-def sinh (a : NDArray α) : NDArray α := a.map FloatOps.sinh
+@[inline] def sinh (a : NDArray α) : NDArray α := a.map FloatOps.sinh
 
 @[simp] theorem shape_sinh (a : NDArray α) : (sinh a).shape = a.shape := rfl
 
@@ -487,7 +487,7 @@ def sinh (a : NDArray α) : NDArray α := a.map FloatOps.sinh
   getElem_map _ a j hj
 
 /-- The hyperbolic cosine of each entry. -/
-def cosh (a : NDArray α) : NDArray α := a.map FloatOps.cosh
+@[inline] def cosh (a : NDArray α) : NDArray α := a.map FloatOps.cosh
 
 @[simp] theorem shape_cosh (a : NDArray α) : (cosh a).shape = a.shape := rfl
 
@@ -496,7 +496,7 @@ def cosh (a : NDArray α) : NDArray α := a.map FloatOps.cosh
   getElem_map _ a j hj
 
 /-- The hyperbolic tangent of each entry. -/
-def tanh (a : NDArray α) : NDArray α := a.map FloatOps.tanh
+@[inline] def tanh (a : NDArray α) : NDArray α := a.map FloatOps.tanh
 
 @[simp] theorem shape_tanh (a : NDArray α) : (tanh a).shape = a.shape := rfl
 
@@ -505,7 +505,7 @@ def tanh (a : NDArray α) : NDArray α := a.map FloatOps.tanh
   getElem_map _ a j hj
 
 /-- The inverse hyperbolic sine of each entry (NumPy's `arcsinh`). -/
-def asinh (a : NDArray α) : NDArray α := a.map FloatOps.asinh
+@[inline] def asinh (a : NDArray α) : NDArray α := a.map FloatOps.asinh
 
 @[simp] theorem shape_asinh (a : NDArray α) : (asinh a).shape = a.shape := rfl
 
@@ -514,7 +514,7 @@ def asinh (a : NDArray α) : NDArray α := a.map FloatOps.asinh
   getElem_map _ a j hj
 
 /-- The inverse hyperbolic cosine of each entry (NumPy's `arccosh`). -/
-def acosh (a : NDArray α) : NDArray α := a.map FloatOps.acosh
+@[inline] def acosh (a : NDArray α) : NDArray α := a.map FloatOps.acosh
 
 @[simp] theorem shape_acosh (a : NDArray α) : (acosh a).shape = a.shape := rfl
 
@@ -523,7 +523,7 @@ def acosh (a : NDArray α) : NDArray α := a.map FloatOps.acosh
   getElem_map _ a j hj
 
 /-- The inverse hyperbolic tangent of each entry (NumPy's `arctanh`). -/
-def atanh (a : NDArray α) : NDArray α := a.map FloatOps.atanh
+@[inline] def atanh (a : NDArray α) : NDArray α := a.map FloatOps.atanh
 
 @[simp] theorem shape_atanh (a : NDArray α) : (atanh a).shape = a.shape := rfl
 
@@ -538,7 +538,7 @@ section
 variable [BitOps α]
 
 /-- The bitwise not of each entry (NumPy's `invert`); the logical not on boolean arrays. -/
-def bitwiseInvert (a : NDArray α) : NDArray α := a.map BitOps.bitwiseInvert
+@[inline] def bitwiseInvert (a : NDArray α) : NDArray α := a.map BitOps.bitwiseInvert
 
 @[simp] theorem shape_bitwiseInvert (a : NDArray α) : (bitwiseInvert a).shape = a.shape := rfl
 
@@ -557,7 +557,7 @@ variable [Div α]
 
 /-- Entrywise division, with broadcasting: `a / b`. NumPy's `divide` converts integer arrays to
 `float64` first; on integer types, `/` here is Lean's division. -/
-def divide (a b : NDArray α) : NDArray α := zipWith! (fun x y => x / y) a b
+@[inline] def divide (a b : NDArray α) : NDArray α := zipWith! (fun x y => x / y) a b
 
 theorem shape_divide {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (divide a b).shape = r :=
@@ -581,7 +581,7 @@ variable [NumOps α]
 
 /-- Python's `//` entrywise, with broadcasting: the floor of the quotient. On integers, `0` when
 the divisor is `0`, as in NumPy. -/
-def floorDivide (a b : NDArray α) : NDArray α := zipWith! NumOps.floorDivide a b
+@[inline] def floorDivide (a b : NDArray α) : NDArray α := zipWith! NumOps.floorDivide a b
 
 theorem shape_floorDivide {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (floorDivide a b).shape = r :=
@@ -600,7 +600,7 @@ theorem getElem_floorDivide {a b : NDArray α} {r : Shape}
 
 /-- Python's `%` entrywise, with broadcasting: the remainder has the sign of the divisor. On
 integers, `0` when the divisor is `0`, as in NumPy. -/
-def remainder (a b : NDArray α) : NDArray α := zipWith! NumOps.remainder a b
+@[inline] def remainder (a b : NDArray α) : NDArray α := zipWith! NumOps.remainder a b
 
 theorem shape_remainder {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (remainder a b).shape = r :=
@@ -619,7 +619,7 @@ theorem getElem_remainder {a b : NDArray α} {r : Shape}
 
 /-- Entrywise power, with broadcasting (NumPy's `power`). On integers the power wraps around;
 NumPy rejects negative integer exponents. -/
-def pow (a b : NDArray α) : NDArray α := zipWith! NumOps.pow a b
+@[inline] def pow (a b : NDArray α) : NDArray α := zipWith! NumOps.pow a b
 
 theorem shape_pow {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (pow a b).shape = r :=
@@ -643,7 +643,7 @@ section
 variable [LT α] [DecidableLT α] [BEq α]
 
 /-- The entrywise maximum, with broadcasting. NaNs propagate (`Scalar.maximum`). -/
-def maximum (a b : NDArray α) : NDArray α := zipWith! Scalar.maximum a b
+@[inline] def maximum (a b : NDArray α) : NDArray α := zipWith! Scalar.maximum a b
 
 theorem shape_maximum {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (maximum a b).shape = r :=
@@ -661,7 +661,7 @@ theorem getElem_maximum {a b : NDArray α} {r : Shape}
   getElem_zipWith! _ a b h j hj
 
 /-- The entrywise minimum, with broadcasting. NaNs propagate (`Scalar.minimum`). -/
-def minimum (a b : NDArray α) : NDArray α := zipWith! Scalar.minimum a b
+@[inline] def minimum (a b : NDArray α) : NDArray α := zipWith! Scalar.minimum a b
 
 theorem shape_minimum {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (minimum a b).shape = r :=
@@ -685,7 +685,7 @@ section
 variable [FloatOps α]
 
 /-- `atan2 y x` entrywise, with broadcasting (NumPy's `arctan2`). -/
-def atan2 (a b : NDArray α) : NDArray α := zipWith! FloatOps.atan2 a b
+@[inline] def atan2 (a b : NDArray α) : NDArray α := zipWith! FloatOps.atan2 a b
 
 theorem shape_atan2 {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (atan2 a b).shape = r :=
@@ -703,7 +703,7 @@ theorem getElem_atan2 {a b : NDArray α} {r : Shape}
   getElem_zipWith! _ a b h j hj
 
 /-- `sqrt (x ^ 2 + y ^ 2)` entrywise, with broadcasting. -/
-def hypot (a b : NDArray α) : NDArray α := zipWith! FloatOps.hypot a b
+@[inline] def hypot (a b : NDArray α) : NDArray α := zipWith! FloatOps.hypot a b
 
 theorem shape_hypot {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (hypot a b).shape = r :=
@@ -722,7 +722,7 @@ theorem getElem_hypot {a b : NDArray α} {r : Shape}
 
 /-- The entries of `a` with the signs of the entries of `b`, with broadcasting. Lean has a single
 NaN, whose sign bit is clear; NumPy also has NaNs with the sign bit set. -/
-def copysign (a b : NDArray α) : NDArray α := zipWith! FloatOps.copysign a b
+@[inline] def copysign (a b : NDArray α) : NDArray α := zipWith! FloatOps.copysign a b
 
 theorem shape_copysign {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (copysign a b).shape = r :=
@@ -741,7 +741,7 @@ theorem getElem_copysign {a b : NDArray α} {r : Shape}
 
 /-- The floating-point number next to each entry of `a` towards the entry of `b`, with
 broadcasting. -/
-def nextafter (a b : NDArray α) : NDArray α := zipWith! FloatOps.nextafter a b
+@[inline] def nextafter (a b : NDArray α) : NDArray α := zipWith! FloatOps.nextafter a b
 
 theorem shape_nextafter {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (nextafter a b).shape = r :=
@@ -759,7 +759,7 @@ theorem getElem_nextafter {a b : NDArray α} {r : Shape}
   getElem_zipWith! _ a b h j hj
 
 /-- `log (exp x + exp y)` entrywise, with broadcasting. -/
-def logaddexp (a b : NDArray α) : NDArray α := zipWith! FloatOps.logaddexp a b
+@[inline] def logaddexp (a b : NDArray α) : NDArray α := zipWith! FloatOps.logaddexp a b
 
 theorem shape_logaddexp {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (logaddexp a b).shape = r :=
@@ -783,7 +783,7 @@ section
 variable [BEq α]
 
 /-- Entrywise `==`, with broadcasting. On floats, NaN is not equal to itself and `-0.0 == 0.0`. -/
-def equal (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => x == y) a b
+@[inline] def equal (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => x == y) a b
 
 theorem shape_equal {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (equal a b).shape = r :=
@@ -800,7 +800,7 @@ theorem getElem_equal {a b : NDArray α} {r : Shape}
   getElem_zipWith! _ a b h j hj
 
 /-- Entrywise `!=`, with broadcasting. -/
-def notEqual (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => x != y) a b
+@[inline] def notEqual (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => x != y) a b
 
 theorem shape_notEqual {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (notEqual a b).shape = r :=
@@ -823,7 +823,7 @@ section
 variable [LT α] [DecidableLT α]
 
 /-- Entrywise `<`, with broadcasting. -/
-def less (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x < y)) a b
+@[inline] def less (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x < y)) a b
 
 theorem shape_less {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (less a b).shape = r :=
@@ -840,7 +840,7 @@ theorem getElem_less {a b : NDArray α} {r : Shape}
   getElem_zipWith! _ a b h j hj
 
 /-- Entrywise `>`, with broadcasting. -/
-def greater (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x > y)) a b
+@[inline] def greater (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x > y)) a b
 
 theorem shape_greater {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (greater a b).shape = r :=
@@ -863,7 +863,7 @@ section
 variable [LE α] [DecidableLE α]
 
 /-- Entrywise `≤`, with broadcasting. -/
-def lessEqual (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x ≤ y)) a b
+@[inline] def lessEqual (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x ≤ y)) a b
 
 theorem shape_lessEqual {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (lessEqual a b).shape = r :=
@@ -880,7 +880,8 @@ theorem getElem_lessEqual {a b : NDArray α} {r : Shape}
   getElem_zipWith! _ a b h j hj
 
 /-- Entrywise `≥`, with broadcasting. -/
-def greaterEqual (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x ≥ y)) a b
+@[inline] def greaterEqual (a b : NDArray α) : NDArray Bool :=
+  zipWith! (fun x y => decide (x ≥ y)) a b
 
 theorem shape_greaterEqual {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (greaterEqual a b).shape = r :=
@@ -903,7 +904,7 @@ section
 variable [BitOps α]
 
 /-- Entrywise bitwise and, with broadcasting; the logical and on boolean arrays. -/
-def bitwiseAnd (a b : NDArray α) : NDArray α := zipWith! BitOps.bitwiseAnd a b
+@[inline] def bitwiseAnd (a b : NDArray α) : NDArray α := zipWith! BitOps.bitwiseAnd a b
 
 theorem shape_bitwiseAnd {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (bitwiseAnd a b).shape = r :=
@@ -921,7 +922,7 @@ theorem getElem_bitwiseAnd {a b : NDArray α} {r : Shape}
   getElem_zipWith! _ a b h j hj
 
 /-- Entrywise bitwise or, with broadcasting; the logical or on boolean arrays. -/
-def bitwiseOr (a b : NDArray α) : NDArray α := zipWith! BitOps.bitwiseOr a b
+@[inline] def bitwiseOr (a b : NDArray α) : NDArray α := zipWith! BitOps.bitwiseOr a b
 
 theorem shape_bitwiseOr {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (bitwiseOr a b).shape = r :=
@@ -940,7 +941,7 @@ theorem getElem_bitwiseOr {a b : NDArray α} {r : Shape}
 
 /-- Entrywise bitwise exclusive or, with broadcasting; the logical exclusive or on boolean
 arrays. -/
-def bitwiseXor (a b : NDArray α) : NDArray α := zipWith! BitOps.bitwiseXor a b
+@[inline] def bitwiseXor (a b : NDArray α) : NDArray α := zipWith! BitOps.bitwiseXor a b
 
 theorem shape_bitwiseXor {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (bitwiseXor a b).shape = r :=
@@ -965,7 +966,7 @@ variable [ShiftOps α]
 
 /-- Entrywise left shift, with broadcasting (NumPy's `left_shift`): `0` when the shift is
 negative or at least the number of bits. -/
-def bitwiseLeftShift (a b : NDArray α) : NDArray α := zipWith! ShiftOps.leftShift a b
+@[inline] def bitwiseLeftShift (a b : NDArray α) : NDArray α := zipWith! ShiftOps.leftShift a b
 
 theorem shape_bitwiseLeftShift {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (bitwiseLeftShift a b).shape = r :=
@@ -984,7 +985,7 @@ theorem getElem_bitwiseLeftShift {a b : NDArray α} {r : Shape}
 
 /-- Entrywise right shift, with broadcasting (NumPy's `right_shift`), arithmetic on signed
 types. -/
-def bitwiseRightShift (a b : NDArray α) : NDArray α := zipWith! ShiftOps.rightShift a b
+@[inline] def bitwiseRightShift (a b : NDArray α) : NDArray α := zipWith! ShiftOps.rightShift a b
 
 theorem shape_bitwiseRightShift {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (bitwiseRightShift a b).shape = r :=
@@ -1006,7 +1007,7 @@ end
 /-! ### Logical functions -/
 
 /-- The logical not of each entry. -/
-def logicalNot (a : NDArray Bool) : NDArray Bool := a.map (fun x => !x)
+@[inline] def logicalNot (a : NDArray Bool) : NDArray Bool := a.map (fun x => !x)
 
 @[simp] theorem shape_logicalNot (a : NDArray Bool) : (logicalNot a).shape = a.shape := rfl
 
@@ -1016,7 +1017,7 @@ def logicalNot (a : NDArray Bool) : NDArray Bool := a.map (fun x => !x)
   getElem_map _ a j hj
 
 /-- Entrywise logical and, with broadcasting. -/
-def logicalAnd (a b : NDArray Bool) : NDArray Bool := zipWith! (fun x y => x && y) a b
+@[inline] def logicalAnd (a b : NDArray Bool) : NDArray Bool := zipWith! (fun x y => x && y) a b
 
 theorem shape_logicalAnd {a b : NDArray Bool} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (logicalAnd a b).shape = r :=
@@ -1033,7 +1034,7 @@ theorem getElem_logicalAnd {a b : NDArray Bool} {r : Shape}
   getElem_zipWith! _ a b h j hj
 
 /-- Entrywise logical or, with broadcasting. -/
-def logicalOr (a b : NDArray Bool) : NDArray Bool := zipWith! (fun x y => x || y) a b
+@[inline] def logicalOr (a b : NDArray Bool) : NDArray Bool := zipWith! (fun x y => x || y) a b
 
 theorem shape_logicalOr {a b : NDArray Bool} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (logicalOr a b).shape = r :=
@@ -1050,7 +1051,7 @@ theorem getElem_logicalOr {a b : NDArray Bool} {r : Shape}
   getElem_zipWith! _ a b h j hj
 
 /-- Entrywise logical exclusive or, with broadcasting. -/
-def logicalXor (a b : NDArray Bool) : NDArray Bool := zipWith! xor a b
+@[inline] def logicalXor (a b : NDArray Bool) : NDArray Bool := zipWith! xor a b
 
 theorem shape_logicalXor {a b : NDArray Bool} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (logicalXor a b).shape = r :=
@@ -1071,7 +1072,7 @@ theorem getElem_logicalXor {a b : NDArray Bool} {r : Shape}
 
 /-- NumPy's `where`: the entry of `x` where `c` is true and the entry of `y` elsewhere, after
 broadcasting the three arrays to their common shape. Panics if they do not broadcast together. -/
-def «where» (c : NDArray Bool) (x y : NDArray α) : NDArray α :=
+@[inline] def «where» (c : NDArray Bool) (x y : NDArray α) : NDArray α :=
   zipWith3! (fun c x y => if c then x else y) c x y
 
 theorem shape_where {c : NDArray Bool} {x y : NDArray α} {r : Shape}
@@ -1100,9 +1101,9 @@ entry of `hi`, after broadcasting the three arrays to their common shape (`Scala
 they do not broadcast together.
 
 NaNs propagate. When `x` equals a bound, the result is `x`: `clip (-0.0) 0.0 1.0` is `-0.0`. This
-is what the array API specifies, and what NumPy computes when the bounds are scalars; when the bounds
-are arrays, NumPy's `clip` returns the bound instead, which differs on signed zeros. -/
-def clip (x lo hi : NDArray α) : NDArray α := zipWith3! Scalar.clip x lo hi
+is what the array API specifies, and what NumPy computes when the bounds are scalars; when the
+bounds are arrays, NumPy's `clip` returns the bound instead, which differs on signed zeros. -/
+@[inline] def clip (x lo hi : NDArray α) : NDArray α := zipWith3! Scalar.clip x lo hi
 
 theorem shape_clip {x lo hi : NDArray α} {r : Shape}
     (h : broadcastShapes3 x.shape lo.shape hi.shape = some r) : (clip x lo hi).shape = r :=

@@ -207,15 +207,15 @@ variable [LT α] [DecidableLT α] [BEq α] [Inhabited α]
 /-- The maximum of the entries along the axes `axis` (all of them if `none`): each fiber is folded
 with `Scalar.maximum` in row-major order, from its first entry, so that NaNs propagate. Returns
 `none` if an axis is out of range or repeated, or if the fibers are empty, where NumPy raises. -/
-@[specialize] def max? (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := false) :
-    Option (NDArray α) :=
+@[specialize] def max? (a : NDArray α) (axis : Option (List Int) := none)
+    (keepdims : Bool := false) : Option (NDArray α) :=
   a.reduceNonempty? (·.foldFirst Scalar.maximum default) axis keepdims
 
 /-- The minimum of the entries along the axes `axis` (all of them if `none`): each fiber is folded
 with `Scalar.minimum` in row-major order, from its first entry, so that NaNs propagate. Returns
 `none` if an axis is out of range or repeated, or if the fibers are empty, where NumPy raises. -/
-@[specialize] def min? (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := false) :
-    Option (NDArray α) :=
+@[specialize] def min? (a : NDArray α) (axis : Option (List Int) := none)
+    (keepdims : Bool := false) : Option (NDArray α) :=
   a.reduceNonempty? (·.foldFirst Scalar.minimum default) axis keepdims
 
 /-- The maximum of the entries along the axes `axis`, as `max?`. Panics if an axis is out of range
@@ -233,7 +233,8 @@ def min (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := 
   | none => panic! s!"invalid axes {axis}, or empty reduction, for an array of shape {a.shape}"
 
 /-- `max?` is the reduction whose entry at `j` is the fold of the fiber of `j` with
-`Scalar.maximum` from its first entry (`getElem_reduce`, `foldFirst_eq_foldFirstList`). -/
+`Scalar.maximum` from its first entry (`getElem_reduce`, `foldFirst_eq_foldFirstList`). The fibers
+are not empty, so `default` is never used. -/
 theorem max?_eq (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (h : axisMask a.ndim axis = some m) (hm : (reducedShape m a.shape).size ≠ 0) (keepdims : Bool) :
     a.max? axis keepdims =
@@ -352,14 +353,16 @@ theorem argmax?_eq (a : NDArray α) {axis : Option Int} {m : List Bool}
     (h : argAxisMask a.ndim axis = some m) (hm : (reducedShape m a.shape).size ≠ 0)
     (keepdims : Bool) :
     a.argmax? axis keepdims =
-      some (a.reduce (argBestList Scalar.argmaxBetter ·.toList) m (length_argAxisMask h) keepdims) :=
+      some (a.reduce (argBestList Scalar.argmaxBetter ·.toList) m (length_argAxisMask h)
+        keepdims) :=
   reduceArg?_eq _ a h hm keepdims
 
 theorem argmin?_eq (a : NDArray α) {axis : Option Int} {m : List Bool}
     (h : argAxisMask a.ndim axis = some m) (hm : (reducedShape m a.shape).size ≠ 0)
     (keepdims : Bool) :
     a.argmin? axis keepdims =
-      some (a.reduce (argBestList Scalar.argminBetter ·.toList) m (length_argAxisMask h) keepdims) :=
+      some (a.reduce (argBestList Scalar.argminBetter ·.toList) m (length_argAxisMask h)
+        keepdims) :=
   reduceArg?_eq _ a h hm keepdims
 
 theorem argmax_eq (a : NDArray α) {axis : Option Int} {keepdims : Bool} {r : NDArray Nat}
@@ -387,8 +390,8 @@ def meanAll (a : NDArray α) : α := a.foldl (· + ·) 0 / FloatOps.ofNat a.size
 /-- The mean of the entries along the axes `axis` (all of them if `none`): `meanAll` of each fiber.
 Panics if an axis is out of range or repeated. NumPy's `mean` of an integer array converts it to
 `float64` first. -/
-@[specialize] def mean (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := false) :
-    NDArray α :=
+@[specialize] def mean (a : NDArray α) (axis : Option (List Int) := none)
+    (keepdims : Bool := false) : NDArray α :=
   a.reduceAxes meanAll axis keepdims
 
 theorem shape_mean (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
@@ -494,8 +497,8 @@ theorem lt_length_of_inBounds_set {j : List Nat} {s : Shape} {k x : Nat} (hk : k
   rw [h.length_eq, List.length_set]
   exact hk
 
-/-- The entries of `a` along the axis `k` through the multi-index `j`: the list of the `a[j.set k i]`
-for `i < a.shape[k]`. Only the coordinates of `j` other than `k` matter. -/
+/-- The entries of `a` along the axis `k` through the multi-index `j`: the list of the
+`a[j.set k i]` for `i < a.shape[k]`. Only the coordinates of `j` other than `k` matter. -/
 def line (a : NDArray α) (k : Nat) (hk : k < a.ndim) (j : List Nat)
     (hj : InBounds j (a.shape.set k 1)) : List α :=
   List.ofFn fun i : Fin (a.shape[k]'hk) => a[j.set k i]'(inBounds_set_of_lt hk hj i.2)
@@ -520,12 +523,13 @@ def cumulativeShape (s : Shape) (k : Nat) (hk : k < s.length) (includeInitial : 
   s.set k (if includeInitial then s[k] + 1 else s[k])
 
 theorem inBounds_set_zero_of_cumulativeShape {s : Shape} {k : Nat} {hk : k < s.length}
-    {includeInitial : Bool} {j : List Nat} (hj : InBounds j (cumulativeShape s k hk includeInitial)) :
-    InBounds (j.set k 0) (s.set k 1) :=
+    {includeInitial : Bool} {j : List Nat}
+    (hj : InBounds j (cumulativeShape s k hk includeInitial)) : InBounds (j.set k 0) (s.set k 1) :=
   hj.set Nat.one_pos
 
 theorem getElem_lt_of_cumulativeShape {s : Shape} {k : Nat} {hk : k < s.length}
-    {includeInitial : Bool} {j : List Nat} (hj : InBounds j (cumulativeShape s k hk includeInitial)) :
+    {includeInitial : Bool} {j : List Nat}
+    (hj : InBounds j (cumulativeShape s k hk includeInitial)) :
     j[k]'(lt_length_of_inBounds_set hk hj) + (if includeInitial then 0 else 1) < s[k] + 1 := by
   have := hj.getElem_lt k (lt_length_of_inBounds_set hk hj)
   simp only [cumulativeShape, List.getElem_set_self] at this
@@ -565,8 +569,8 @@ theorem getElem_cumulative (f : α → α → α) (init : α) (a : NDArray α) (
   have hlt := getElem_lt_of_cumulativeShape hj
   simp only [cumulative, getElem_ofFn, Array.getElem_ofFn]
   rw [line_congr a k hk (unflattenIndex_flatIndex hj')]
-  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getElem?_eq_getElem (by simpa using hlt),
-    Option.getD_some, getElem_scanFirst]
+  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray,
+    List.getElem?_eq_getElem (by simpa using hlt), Option.getD_some, getElem_scanFirst]
 
 /-- The cumulative sum along the axis `k`: the entry at `j` is the sum of the entries of the line
 through `j` along `k` up to `j[k]` (below `j[k]` with `includeInitial`), in order from the first
@@ -588,10 +592,12 @@ first one; `1` for an empty product. -/
   rfl
 
 theorem getElem_cumulativeSum [Add α] [Zero α] (a : NDArray α) (k : Nat) (hk : k < a.ndim)
-    (includeInitial : Bool) (j : List Nat) (hj : InBounds j (a.cumulativeSum k hk includeInitial).shape) :
+    (includeInitial : Bool) (j : List Nat)
+    (hj : InBounds j (a.cumulativeSum k hk includeInitial).shape) :
     (a.cumulativeSum k hk includeInitial)[j] =
-      foldFirstList (· + ·) 0 ((a.line k hk (j.set k 0) (inBounds_set_zero_of_cumulativeShape hj)).take
-        (j[k]'(lt_length_of_inBounds_set hk hj) + if includeInitial then 0 else 1)) :=
+      foldFirstList (· + ·) 0
+        ((a.line k hk (j.set k 0) (inBounds_set_zero_of_cumulativeShape hj)).take
+          (j[k]'(lt_length_of_inBounds_set hk hj) + if includeInitial then 0 else 1)) :=
   getElem_cumulative _ _ a k hk includeInitial j hj
 
 @[simp] theorem shape_cumulativeProd [Mul α] [One α] (a : NDArray α) (k : Nat) (hk : k < a.ndim)
@@ -603,8 +609,9 @@ theorem getElem_cumulativeProd [Mul α] [One α] (a : NDArray α) (k : Nat) (hk 
     (includeInitial : Bool) (j : List Nat)
     (hj : InBounds j (a.cumulativeProd k hk includeInitial).shape) :
     (a.cumulativeProd k hk includeInitial)[j] =
-      foldFirstList (· * ·) 1 ((a.line k hk (j.set k 0) (inBounds_set_zero_of_cumulativeShape hj)).take
-        (j[k]'(lt_length_of_inBounds_set hk hj) + if includeInitial then 0 else 1)) :=
+      foldFirstList (· * ·) 1
+        ((a.line k hk (j.set k 0) (inBounds_set_zero_of_cumulativeShape hj)).take
+          (j[k]'(lt_length_of_inBounds_set hk hj) + if includeInitial then 0 else 1)) :=
   getElem_cumulative _ _ a k hk includeInitial j hj
 
 /-- The axis of a cumulative fold given as in the array API: `none` is allowed for arrays with at

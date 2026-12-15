@@ -16,7 +16,8 @@ namespace NumericCli.Elementwise
 
 /-! ### Data types -/
 
-/-- The element types of `numeric-cli`'s comparisons: all data types. -/
+/-- The element types of the operations of `numeric-cli` on all data types: comparisons, `where`,
+`max`, `argmax`, … -/
 class CliAny (α : Type) extends Storage α, HasDType α, LT α, LE α, BEq α, Inhabited α where
   decLt : DecidableLT α
   decLe : DecidableLE α

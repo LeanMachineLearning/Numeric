@@ -11,15 +11,9 @@ module
 Lean core binds most of the C library's functions on `Float` and `Float32` (`sin`, `exp`, `log`,
 `floor`, `pow`, …). This file implements in Lean the ones that NumPy's elementwise functions also
 need: `signbit`, `copysign`, `nextafter`, `trunc`, `rint` (rounding half to even), `fmod`, `expm1`,
-`log1p`, `hypot`, `logaddexp`, and NumPy's `floor_divide` and `remainder` on floats.
-
-In Lean's model of floating-point numbers there is a single NaN: `Float.toBits` and `Float.ofBits`
-send every NaN to the same bits, with the sign bit clear. So `signbit` is false on every NaN, and
-`copysign x y` is positive when `y` is NaN. NumPy keeps the sign bit of NaNs: there `signbit` of a
-negative NaN is true.
-
-They live in the namespaces `Numeric.Float` and `Numeric.Float32`, so that they cannot clash with
-functions that Lean core may add later.
+`log1p`, `hypot`, `logaddexp`, and NumPy's `floor_divide` and `remainder` on floats. They live in the
+namespaces `Numeric.Float` and `Numeric.Float32`, so that they cannot clash with functions that Lean
+core may add later.
 
 * `signbit`, `copysign`, `nextafter`, `trunc`, `rint` and `fmod` are exact: they compute the same
   result as the C library, from the bits of the arguments or with operations that do not round.
@@ -29,6 +23,11 @@ functions that Lean core may add later.
   round once.
 * `logaddexp`, `floorDivide` and `remainder` follow NumPy's C code (`npy_logaddexp`, `npy_divmod`)
   operation by operation.
+
+In Lean's model of floating-point numbers there is a single NaN: `Float.toBits` and `Float.ofBits`
+send every NaN to the same bits, with the sign bit clear. So `signbit` is false on every NaN, and
+`copysign x y` is positive when `y` is NaN. NumPy keeps the sign bit of NaNs: there `signbit` of a
+negative NaN is true.
 -/
 
 @[expose] public section
@@ -165,7 +164,11 @@ def hypot (x y : _root_.Float) : _root_.Float :=
       let e := (-b).fma b (hSq - aSq) + h.fma h (-hSq) - a.fma a (-aSq)
       (h - e / (2 * h)) / s
 
-/-- `log (exp x + exp y)`, as NumPy's `npy_logaddexp`. -/
+/-- `log (exp x + exp y)`, as NumPy's `npy_logaddexp`: `x + log1p (exp (y - x))` for `x > y`.
+
+When the result is much smaller than `x`, the addition cancels, and a difference in the last bit of
+`log1p` with the C library's makes the result differ from NumPy's in many bits; both are then within
+a few units in the last place of `x`. -/
 def logaddexp (x y : _root_.Float) : _root_.Float :=
   if x == y then x + logTwo
   else
@@ -251,7 +254,8 @@ def hypot (x y : _root_.Float32) : _root_.Float32 :=
     let b := y.toFloat
     (a * a + b * b).sqrt.toFloat32
 
-/-- `log (exp x + exp y)`, as NumPy's `npy_logaddexpf`, in `Float32` arithmetic. -/
+/-- `log (exp x + exp y)`, as NumPy's `npy_logaddexpf`, in `Float32` arithmetic. As for
+`Float.logaddexp`, the result can differ from NumPy's in many bits when the addition cancels. -/
 def logaddexp (x y : _root_.Float32) : _root_.Float32 :=
   if x == y then x + logTwo
   else
