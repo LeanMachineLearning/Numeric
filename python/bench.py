@@ -1,11 +1,13 @@
-"""Times the operations of `numeric-bench` in Numeric and in NumPy, and prints a Markdown table.
+"""Times the operations of `numeric-bench` in Numeric and in NumPy, and prints a table of both.
 
-    lake build numeric-bench && .venv/bin/python python/bench.py [N]
+    lake build numeric-bench && .venv/bin/python python/bench.py [N] [--markdown]
+
+The table is drawn with box characters, or written in Markdown with `--markdown`, as in `PLAN.md`.
 """
 
+import argparse
 import os
 import subprocess
-import sys
 import time
 
 import numpy as np
@@ -24,9 +26,49 @@ def best(f, reps=5):
     return min(times) * 1e3
 
 
+def entries(k):
+    """Writes `k` as `10ⁿ` when it is a power of ten."""
+    n = len(str(k)) - 1
+    return "10" + str(n).translate(str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")) if k == 10**n else str(k)
+
+
+def table(header, rows, align, markdown=False):
+    """Lays out `rows` under `header`, each column as wide as its widest cell.
+
+    `align` gives `"<"` (left) or `">"` (right) for each column. The result is a Markdown table if
+    `markdown` holds, and a table drawn with box characters otherwise.
+    """
+    widths = [max(map(len, col)) for col in zip(header, *rows)]
+
+    def row(cells, edge):
+        inner = f" {edge} ".join(f"{c:{a}{w}}" for c, a, w in zip(cells, align, widths))
+        return f"{edge} {inner} {edge}"
+
+    if markdown:
+        rule = "|" + "|".join(
+            "-" * (w + 1) + ":" if a == ">" else ":" + "-" * (w + 1) for a, w in zip(align, widths)
+        ) + "|"
+        return "\n".join([row(header, "|"), rule, *(row(r, "|") for r in rows)])
+
+    def rule(left, mid, right):
+        return left + mid.join("─" * (w + 2) for w in widths) + right
+
+    return "\n".join([
+        rule("┌", "┬", "┐"),
+        row(header, "│"),
+        rule("├", "┼", "┤"),
+        *(row(r, "│") for r in rows),
+        rule("└", "┴", "┘"),
+    ])
+
+
 def main():
-    n = int(sys.argv[1]) if len(sys.argv) > 1 else 10**6
-    r = int(n**0.5)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("n", nargs="?", type=int, default=10**6,
+                        help="number of entries of the large arrays (rounded down to a square)")
+    parser.add_argument("--markdown", action="store_true", help="print the table in Markdown")
+    args = parser.parse_args()
+    r = int(args.n**0.5)
     x = np.arange(r * r, dtype=np.float64)
     m = x.reshape(r, r)
     v = np.arange(r, dtype=np.float64)
@@ -42,14 +84,20 @@ def main():
         "slice [::2] (copy)": lambda: m[::2].copy().sum(),
         "matmul 100x100": lambda: (mm @ mm).sum(),
     }
-    out = subprocess.run([BENCH, str(n)], capture_output=True, text=True, check=True).stdout
-    print(f"| Operation ({r}×{r} or {r * r} entries, float64) | Numeric (ms) | NumPy {np.__version__} (ms) | ratio |")
-    print("|---|---|---|---|")
+    out = subprocess.run([BENCH, str(args.n)], capture_output=True, text=True, check=True).stdout
+    rows = []
     for line in out.strip().splitlines():
         label, ms, _ = line.split("\t")
         ms = float(ms)
         np_ms = best(numpy[label])
-        print(f"| {label} | {ms:.2f} | {np_ms:.2f} | {ms / np_ms:.1f} |")
+        rows.append([label, f"{ms:.2f}", f"{np_ms:.2f}", f"{ms / np_ms:.1f}"])
+    size = f"{r}×{r} or {entries(r * r)} entries"
+    header = ["Operation", "Numeric (ms)", f"NumPy {np.__version__} (ms)", "ratio"]
+    if args.markdown:
+        header[0] = f"Operation ({size}, float64)"
+    else:
+        print(f"float64, {size}\n")
+    print(table(header, rows, "<>>>", args.markdown))
     print("\nEach operation also sums its result, in both libraries; best of 5 runs.")
 
 
