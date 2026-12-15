@@ -1,0 +1,37 @@
+import NumericCli.Common
+import NumericCli.Core
+
+/-!
+# `numeric-cli`
+
+Runs one Numeric operation on arrays read from `.npy` files and writes the result to a `.npy` file.
+The differential tests in `python/` run the same operation in NumPy and compare.
+
+```
+numeric-cli OP OUT IN... ARG...
+```
+
+An operation that NumPy would reject (incompatible shapes, out-of-range index, …) prints
+`error: …` on the standard error and exits with code 2.
+
+Each area of the library registers its operations in a list in `scripts/NumericCli/`; add new lists
+to `allOps`.
+-/
+
+open Numeric NumericCli
+
+/-- All the operations of `numeric-cli`. -/
+def allOps : List Op :=
+  Core.ops
+
+def main (args : List String) : IO UInt32 := do
+  match args with
+  | op :: out :: rest =>
+    match allOps.find? (·.name == op) with
+    | none => reject s!"unknown operation {op}"
+    | some o =>
+      let inputs ← (rest.take o.arity).mapM fun (p : String) => AnyNDArray.load p
+      o.run out inputs (rest.drop o.arity)
+  | _ =>
+    IO.eprintln "usage: numeric-cli OP OUT IN... ARG..."
+    return 1

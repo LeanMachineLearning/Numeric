@@ -1,0 +1,57 @@
+# Working on Numeric
+
+Numeric is Lean's NumPy: n-dimensional arrays with the operations of the Python array API standard,
+each with theorems that say what it computes. See `PLAN.md` for the plan. This file lists the
+conventions that every change follows.
+
+## Repositories
+
+* `Numeric` (this repository) is Mathlib-free: it depends on Lean core only. CI fails if Mathlib
+  appears. Its correspondence with Mathlib (`Matrix`, `Finset.sum`, …) lives in
+  [NumericTheory](https://github.com/LeanMachineLearning/NumericTheory).
+* The toolchain is `leanprover/lean4:v4.37.0-rc1`.
+
+## Lean conventions
+
+* Every file starts with the copyright header, `module`, `public import`s, a module docstring, then
+  `@[expose] public section`. Copy the start of `Numeric/NDArray/Basic.lean`.
+* `lia` instead of `omega`. `lia` does not treat a product or a quotient of two variables as an
+  atom: `generalize` such terms first.
+* No `sorry`, no `native_decide`, no `bv_decide` (CI checks the first two).
+* `lake build --wfail` must pass: no warnings. Deprecated names (`if_pos`, `dif_pos`, …) are
+  warnings; use `simp only [h, ↓reduceIte]`, `↓reduceDIte` or `split` instead.
+* `lake env lean File.lean` ignores the package options (`autoImplicit = false`): check files with
+  `lake build Module.Name`.
+
+## Specifications
+
+* An array `a : NDArray α` has a shape `a.shape : List Nat` and its entries in row-major order. Its
+  entry at a valid multi-index `i` (`InBounds i a.shape`) is `a[i]`. Two arrays are equal exactly
+  when they have the same shape and the same entries (`NDArray.ext`).
+* Every operation comes with a `shape_*` theorem and a `getElem_*` theorem giving each entry of the
+  result in terms of the entries of the arguments. Operations that can fail come in a `?` version
+  returning `Option` or `Except`, with a theorem saying when it succeeds, and a version that panics.
+* State `getElem` theorems as core does for `Array.getElem_map`: the bound hypothesis is about the
+  result (`hj : InBounds j (op a).shape`), and the right-hand side converts it. A `rw` with a
+  lemma whose bound hypothesis mentions another expression of the same shape fails.
+* Build arrays with `NDArray.ofFn` (specification `getElem_ofFn`) or `NDArray.gather` (the entry at
+  `j` is `a[g j]`, specification `getElem_gather`). Same-shape entrywise operations use `map` and
+  `zipWithSameShape`; broadcasting operations use `zipWith`/`zipWith?`/`zipWith!`.
+* Theorems hold for every element type: never assume anything about `Float` arithmetic. Where the
+  order of evaluation matters (folds), the specification fixes it.
+* Follow NumPy's behavior, which the differential tests check, also where it departs from the array
+  API standard; say so in the docstring.
+
+## Differential tests against NumPy
+
+* `numeric-cli` (`scripts/`) runs one operation on `.npy` files. Each area registers its operations
+  as a list of `NumericCli.Op` in its own file `scripts/NumericCli/<Area>.lean`, added to `allOps` in
+  `scripts/NumericCliMain.lean`. Reject what NumPy rejects with `reject` (exit code 2).
+* Each area has its tests in `python/test_<area>.py`, using `harness.check` and the strategies of
+  `python/strategies.py`. `check` compares dtypes, shapes and entries; floats are compared bit for
+  bit, any NaN matching any NaN. When NumPy raises, Numeric must reject.
+* Run them with `.venv/bin/python -m pytest python -q` after `lake build numeric-cli`. The venv has
+  `numpy==2.5.5`, `hypothesis` and `pytest` (`python/requirements.txt`). Use
+  `HYPOTHESIS_PROFILE=thorough` before committing a new area.
+* For floating-point results that depend on the order of evaluation or on the C library, test with
+  values for which the result is exact (small integers), or compare with a tolerance and say why.

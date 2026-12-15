@@ -1,43 +1,16 @@
-"""Differential tests: each operation of `numeric-cli` against NumPy."""
-
-import os
+"""Differential tests of the core library: each operation of `numeric-cli` against NumPy."""
 
 import numpy as np
-from hypothesis import HealthCheck, assume, given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 
 from harness import axes_arg, check, index_arg
-
-for name, n in [("default", 60), ("ci", 200), ("thorough", 1000)]:
-    settings.register_profile(
-        name, max_examples=n, deadline=None, suppress_health_check=[HealthCheck.too_slow]
-    )
-settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
-
-SHAPES = hnp.array_shapes(min_dims=0, max_dims=4, min_side=0, max_side=4)
-ANY_FLOAT = st.floats(allow_nan=True, allow_infinity=True, width=64)
-SMALL_INT_FLOAT = st.integers(-1000, 1000).map(float)
-INT64 = st.integers(-(2**63), 2**63 - 1)
-
-
-def arrays(dtype, shape, elements=None):
-    return hnp.arrays(dtype, shape, elements=elements)
-
-
-def numeric_arrays(shape, exact=False):
-    """float64 arrays (arbitrary floats, or integer values when `exact`) or int64 arrays."""
-    return st.one_of(
-        arrays(np.float64, shape, SMALL_INT_FLOAT if exact else ANY_FLOAT),
-        arrays(np.int64, shape, st.integers(-1000, 1000) if exact else INT64),
-    )
+from strategies import (ALL_DTYPES, ANY_FLOAT, INT64, SHAPES, SMALL_INT_FLOAT, arrays, axes_for,
+                        numeric_arrays, shape_pairs)
 
 
 # --- I/O -----------------------------------------------------------------------------------------
-
-ALL_DTYPES = [np.bool_, np.int8, np.int16, np.int32, np.int64,
-              np.uint8, np.uint16, np.uint32, np.uint64, np.float32, np.float64]
-
 
 @given(st.sampled_from(ALL_DTYPES).flatmap(lambda dt: arrays(dt, SHAPES)), st.booleans())
 def test_roundtrip(a, fortran):
@@ -47,12 +20,6 @@ def test_roundtrip(a, fortran):
 
 
 # --- Arithmetic ----------------------------------------------------------------------------------
-
-def shape_pairs():
-    broadcastable = hnp.mutually_broadcastable_shapes(num_shapes=2, max_dims=4, max_side=4).map(
-        lambda bs: bs.input_shapes)
-    return st.one_of(broadcastable, st.tuples(SHAPES, SHAPES))
-
 
 @st.composite
 def binary_inputs(draw, exact=False):
@@ -80,14 +47,6 @@ def test_neg(a):
 
 
 # --- Reductions ----------------------------------------------------------------------------------
-
-@st.composite
-def axes_for(draw, ndim):
-    if draw(st.booleans()):
-        return None
-    # Includes out-of-range and repeated axes, which NumPy rejects.
-    return draw(st.lists(st.integers(-ndim - 1, ndim), max_size=ndim + 1))
-
 
 @given(SHAPES.flatmap(lambda s: st.tuples(numeric_arrays(s, exact=True), axes_for(len(s)))),
        st.booleans())
