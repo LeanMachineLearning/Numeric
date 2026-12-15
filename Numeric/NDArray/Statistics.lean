@@ -134,17 +134,37 @@ decreasing_by
   rw [toNat_add_one_of_lt (by lia)]
   lia
 
+/-- The loop of `shiftRange` when it scans the range (`pb + 1 = qb`), with a `USize` counter:
+the entry written last is kept in `acc` instead of being read back (`scanLoop_eq_fold`). -/
+@[specialize] def scanLoop {N : Nat} (f : α → α → α) (hN : N < USize.size) (qEnd : USize)
+    (hqEnd : qEnd.toNat ≤ N) (q : USize) (acc : α) (out : {c : Buf α // size c = N}) :
+    {c : Buf α // size c = N} :=
+  if h : q < qEnd then
+    have hq : q.toNat < qEnd.toNat := USize.lt_iff_toNat_lt.1 h
+    let acc' := f acc (get out.1 q.toNat (by rw [out.2]; lia))
+    scanLoop f hN qEnd hqEnd (q + 1) acc'
+      ⟨set out.1 q.toNat acc' (by rw [out.2]; lia), by rw [size_set, out.2]⟩
+  else out
+termination_by qEnd.toNat - q.toNat
+decreasing_by
+  rw [toNat_add_one_of_lt (by lia)]
+  lia
+
 /-- For `i < len` in order, replaces `out[qb + i]` by `f out[pb + i] out[qb + i]`, in place when
 `out` is not shared (`shiftRange_eq_fold`). With `pb < qb`, it reads entries it has already
-replaced: with `pb + 1 = qb`, it scans the range. -/
+replaced: with `pb + 1 = qb`, it scans the range (`scanLoop`). -/
 @[inline] def shiftRange {N : Nat} (f : α → α → α) (qb pb len : Nat) (hq : qb + len ≤ N)
     (hp : pb + len ≤ N) (out : {c : Buf α // size c = N}) : {c : Buf α // size c = N} :=
   if hN : N < USize.size then
-    shiftLoop f hN (qb + len).toUSize (by rw [USize.toNat_ofNat_of_lt' (by lia)]; exact hq)
-      qb.toUSize pb.toUSize (by
-        rw [USize.toNat_ofNat_of_lt' (by lia), USize.toNat_ofNat_of_lt' (by lia),
-          USize.toNat_ofNat_of_lt' (by lia)]
-        lia) out
+    if hs : pb + 1 = qb ∧ 0 < len then
+      scanLoop f hN (qb + len).toUSize (by rw [USize.toNat_ofNat_of_lt' (by lia)]; exact hq)
+        qb.toUSize (get out.1 pb (by rw [out.2]; lia)) out
+    else
+      shiftLoop f hN (qb + len).toUSize (by rw [USize.toNat_ofNat_of_lt' (by lia)]; exact hq)
+        qb.toUSize pb.toUSize (by
+          rw [USize.toNat_ofNat_of_lt' (by lia), USize.toNat_ofNat_of_lt' (by lia),
+            USize.toNat_ofNat_of_lt' (by lia)]
+          lia) out
   else Nat.fold len (fun i _ out => shiftStep f (qb + i) (pb + i) (by lia) (by lia) out) out
 
 /-- The step of `scanBlock` for block `o`: a single `shiftRange` over the rows

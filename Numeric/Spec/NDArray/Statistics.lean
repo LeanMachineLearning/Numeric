@@ -114,6 +114,37 @@ theorem shiftLoop_eq_fold {N : Nat} (f : α → α → α) (hN : N < USize.size)
     funext i hi out
     congr 1 <;> lia
 
+theorem scanLoop_eq_fold {N : Nat} (f : α → α → α) (hN : N < USize.size) (qEnd : USize)
+    (hqEnd : qEnd.toNat ≤ N) :
+    ∀ (k : Nat) (q : USize) (acc : α) (out : {c : Buf α // size c = N})
+      (hk : q.toNat + k = qEnd.toNat) (hq1 : 1 ≤ q.toNat)
+      (_ : acc = (toArray out.1)[q.toNat - 1]'(by rw [← size_eq, out.2]; lia)),
+      scanLoop f hN qEnd hqEnd q acc out =
+        Nat.fold k (fun i _ out => shiftStep f (q.toNat + i) (q.toNat - 1 + i) (by lia) (by lia) out)
+          out
+  | 0, q, acc, out, hk, _, _ => by
+    rw [scanLoop]
+    have h : ¬ q < qEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte, Nat.fold_zero]
+  | k + 1, q, acc, out, hk, hq1, hacc => by
+    rw [scanLoop]
+    have h : q < qEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    have hq1' : (q + 1).toNat = q.toNat + 1 := toNat_add_one_of_lt (by lia)
+    simp only [h, ↓reduceDIte]
+    rw [scanLoop_eq_fold f hN qEnd hqEnd k (q + 1) _ _ (by lia) (by lia) (by
+        simp only [toArray_set, get_eq', hq1', Nat.add_sub_cancel, Array.getElem_set_self]),
+      Nat.fold_congr (Nat.add_comm k 1), Nat.fold_add]
+    simp only [Nat.fold_succ, Nat.fold_zero, Nat.add_zero]
+    have e : (⟨set out.1 q.toNat (f acc (get out.1 q.toNat (by rw [out.2]; lia)))
+        (by rw [out.2]; lia), by rw [size_set, out.2]⟩ : {c : Buf α // size c = N}) =
+        shiftStep f q.toNat (q.toNat - 1) (by lia) (by lia) out := by
+      unfold shiftStep
+      congr 2
+      rw [hacc, get_eq', get_eq']
+    congr 1
+    funext i hi out
+    congr 1 <;> lia
+
 theorem shiftRange_eq_fold {N : Nat} (f : α → α → α) (qb pb len : Nat) (hq : qb + len ≤ N)
     (hp : pb + len ≤ N) (out : {c : Buf α // size c = N}) :
     shiftRange f qb pb len hq hp out =
@@ -123,10 +154,17 @@ theorem shiftRange_eq_fold {N : Nat} (f : α → α → α) (qb pb len : Nat) (h
   · rename_i hN
     have hq' : qb.toUSize.toNat = qb := USize.toNat_ofNat_of_lt' (by lia)
     have hp' : pb.toUSize.toNat = pb := USize.toNat_ofNat_of_lt' (by lia)
-    rw [shiftLoop_eq_fold _ _ _ _ len _ _ _ _ (by rw [hq', USize.toNat_ofNat_of_lt' (by lia)])]
-    congr 1
-    funext i hi out
-    congr 1 <;> simp [hq', hp']
+    split
+    · rename_i hs
+      rw [scanLoop_eq_fold _ _ _ _ len _ _ _ (by rw [hq', USize.toNat_ofNat_of_lt' (by lia)])
+        (by rw [hq']; lia) (by simp only [get_eq', hq']; congr 1; lia)]
+      congr 1
+      funext i hi out
+      congr 1 <;> simp only [hq'] <;> lia
+    · rw [shiftLoop_eq_fold _ _ _ _ len _ _ _ _ (by rw [hq', USize.toNat_ofNat_of_lt' (by lia)])]
+      congr 1
+      funext i hi out
+      congr 1 <;> simp [hq', hp']
   · rfl
 
 theorem div_lt_of_lt_mul3 {q outer L inner : Nat} (hq : q < outer * L * inner) :
