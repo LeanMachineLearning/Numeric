@@ -162,14 +162,14 @@ theorem div_def [Add α] [Sub α] [Mul α] [Div α] [LE α] [DecidableLE α] [BE
 replacing both by `inf` if one of them is infinite, and otherwise by NaN if one of them is NaN, let
 `l` be the larger and `m` the smaller. The result is `sqrt(fma(r, r, 1)) * l`, where `r = m / l`,
 or `r = 0` if `l = 0` or `m = inf`. -/
-def abs [Add α] [Mul α] [Div α] [LT α] [DecidableLT α] [BEq α] [Zero α] [One α] [ComplexPart α]
+def abs [Mul α] [Div α] [LT α] [DecidableLT α] [BEq α] [Zero α] [One α] [ComplexPart α]
     (z : Complex α) : α :=
   let x := ComplexPart.abs z.re
   let y := ComplexPart.abs z.im
   let inf : α := ComplexPart.inf
   -- An infinite part makes both parts infinite.
   let (x, y) := if x == inf || y == inf then (inf, inf) else (x, y)
-  -- Otherwise a NaN part makes both parts NaN: `x / x` with `x` a NaN.
+  -- Otherwise a NaN part makes both parts NaN, and the result NaN.
   let (x, y) := if ComplexPart.isNaN x then (x, x) else if ComplexPart.isNaN y then (y, y) else (x, y)
   let l := if x < y then y else x
   let m := if x < y then x else y

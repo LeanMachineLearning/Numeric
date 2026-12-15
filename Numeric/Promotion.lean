@@ -22,13 +22,12 @@ The data type of the result of an operation on arrays of two data types.
   `int8` and `uint16` promote to `int32`, although both cast safely to `float32`, and promotion is
   not associative (`resultType_not_assoc`).
 * `DType.promote? a b`: the promotion table of the array API standard, which is `none` where the
-  standard leaves the promotion unspecified: between data types of different kinds (booleans,
-  integers, floating-point numbers, real or complex), except between real and complex floating-point
-  numbers, and between `uint64` and a signed integer type. NumPy agrees with the standard where the
+  standard leaves the promotion unspecified: between booleans, integers and floating-point numbers
+  (real or complex), and between `uint64` and a signed integer type. NumPy agrees with the standard where the
   standard specifies the result (`resultType_eq_of_promote?_eq_some`).
 
-NumPy's safe casting allows the casts of `int64` and `uint64` to `float64`, and of `int32` and `uint32`
-to `complex128`, which can round; so does the promotion of `int64` and `uint64`, to `float64`.
+NumPy's safe casting allows the casts of `int64` and `uint64` to `float64` and `complex128`, which can
+round; so does the promotion of `int64` and `uint64`, to `float64`.
 -/
 
 @[expose] public section
