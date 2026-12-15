@@ -23,3 +23,9 @@ globs = ["NumericCli.+"]
 name = "numeric-cli"
 srcDir = "scripts"
 root = "NumericCliMain"
+
+# Times common operations; `python/bench.py` compares with NumPy.
+[[lean_exe]]
+name = "numeric-bench"
+srcDir = "scripts"
+root = "NumericBench"

@@ -1,0 +1,51 @@
+import Numeric
+
+/-!
+# `numeric-bench`
+
+Times common operations on `float64` arrays. `python/bench.py` runs the same operations in NumPy and
+prints both timings side by side.
+
+```
+numeric-bench N
+```
+
+`N` is the number of entries of the large arrays (a square number).
+-/
+
+open Numeric
+
+/-- The 1-dimensional array `0, 1, …, n - 1`. -/
+def iota (n : Nat) : NDArray Float := NDArray.ofFn [n] fun i _ => (i.headD 0).toFloat
+
+/-- Runs `k` `reps` times and prints the best time, in milliseconds, after its label. -/
+def time (label : String) (reps : Nat) (k : Unit → Float) : IO Unit := do
+  let mut best : Nat := 0
+  let mut check : Float := 0
+  for r in [0:reps] do
+    let t0 ← IO.monoNanosNow
+    let v := k ()
+    -- Force the result before stopping the clock.
+    if v.isNaN then IO.print ""
+    let t1 ← IO.monoNanosNow
+    check := v
+    if r == 0 || t1 - t0 < best then best := t1 - t0
+  IO.println s!"{label}\t{best.toFloat / 1e6}\t{check}"
+
+def main (args : List String) : IO Unit := do
+  let n := (args.head?.bind String.toNat?).getD 1000000
+  let r := Nat.sqrt n
+  let x := iota (r * r)
+  let m := (x.reshape? [r, r]).get!
+  let v := iota r
+  let mm := ((iota 10000).reshape? [100, 100]).get!
+  let reps := 5
+  time "elementwise add" reps fun _ => (x + x).foldl (· + ·) 0
+  time "multiply by a scalar" reps fun _ => (x * 2).foldl (· + ·) 0
+  time "broadcast add (matrix + row)" reps fun _ => (m + v).foldl (· + ·) 0
+  time "transpose (copy)" reps fun _ => m.transpose.foldl (· + ·) 0
+  time "sum along axis 0" reps fun _ => (m.sum (some [0])).foldl (· + ·) 0
+  time "sum along axis 1" reps fun _ => (m.sum (some [1])).foldl (· + ·) 0
+  time "sum of all entries" reps fun _ => m.sum.foldl (· + ·) 0
+  time "slice [::2] (copy)" reps fun _ => (m.index! [.slice { step := some 2 }]).foldl (· + ·) 0
+  time "matmul 100x100" reps fun _ => (mm.matmul mm).foldl (· + ·) 0
