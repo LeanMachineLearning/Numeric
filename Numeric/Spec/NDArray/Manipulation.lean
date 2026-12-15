@@ -71,6 +71,16 @@ theorem getElem_reshape (a : NDArray α) (s : Shape) (h : s.size = a.shape.size)
       a[permuteSource p a.ndim j]'(inBounds_permuteSource hp (by simpa using hj)) :=
   getElem_gatherCert ..
 
+/-- `transpose` reverses the order of the axes. -/
+theorem transpose_eq (a : NDArray α) :
+    a.transpose = a.permuteDims (List.range a.ndim).reverse (isPermutation_reverse_range _) := by
+  rfl
+
+/-- `matrixTranspose` swaps the last two axes. -/
+theorem matrixTranspose_eq (a : NDArray α) (h : 2 ≤ a.ndim) :
+    a.matrixTranspose h = a.permuteDims (swapLastTwo a.ndim) (isPermutation_swapLastTwo h) := by
+  rfl
+
 @[simp] theorem shape_expandDims (a : NDArray α) (k : Nat) (hk : k ≤ a.ndim) :
     (a.expandDims k hk).shape = a.shape.insertIdx k 1 := by
   simp [expandDims]

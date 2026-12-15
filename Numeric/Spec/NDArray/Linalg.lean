@@ -321,6 +321,18 @@ theorem getElem_tensordotCore [Add α] [Mul α] [Zero α] (a b : NDArray α) (n 
     conv => lhs; rw [tdShape_right b n]
     rw [unflattenIndex_append t.isLt hJ, unflattenIndex_flatIndex hj]
 
+/-- `matmul` is `matmul?` when the shapes fit. -/
+theorem matmul_eq_of_matmul? [Add α] [Mul α] [Zero α] {a b c : NDArray α}
+    (h : a.matmul? b = some c) : a.matmul b = c := by
+  unfold matmul
+  rw [h]
+
+/-- `tensordot` is `tensordot?` when the axes fit. -/
+theorem tensordot_eq_of_tensordot? [Add α] [Mul α] [Zero α] {a b c : NDArray α} {n : Nat}
+    (h : a.tensordot? b n = some c) : a.tensordot b n = c := by
+  unfold tensordot
+  rw [h]
+
 end NDArray
 
 end Numeric

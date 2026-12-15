@@ -238,6 +238,10 @@ These are adapted from Hex.
 - NumericTheory contains the Mathlib correspondence and Mathlib-facing API, and nothing that could
   live in Numeric.
 - The array representation stays private. The `get` lemmas are the simp normal form.
+- Code and properties are separate: `Numeric/NDArray/<Area>.lean` holds the definitions and the
+  lemmas their code needs, and `Numeric/Spec/NDArray/<Area>.lean` the theorems about them. The
+  operations on arrays are not exposed, so proofs elsewhere (NumericTheory included) use the
+  properties and do not depend on how the code computes.
 - `native_decide` is banned in both repositories.
 - Files use the module system (`module`, `public import`, `@[expose] public section`) and the
   Mathlib copyright header, as RandomDo. Arithmetic goals use `lia`, which replaces `omega`.

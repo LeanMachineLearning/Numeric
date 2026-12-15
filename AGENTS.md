@@ -23,13 +23,32 @@ conventions that every change follows.
 * `lake env lean File.lean` ignores the package options (`autoImplicit = false`): check files with
   `lake build Module.Name`.
 
+## Code and properties
+
+* `Numeric/<Area>.lean` and `Numeric/NDArray/<Area>.lean` hold the code: the definitions, and only
+  the lemmas the code needs to compile (index bounds, affine certificates, sizes).
+* `Numeric/Spec/<same path>` holds the properties of that code: the `shape_*` and `getElem_*`
+  theorems, when `?` versions succeed, and the other properties (sorting permutes and sorts each
+  lane, …). A simple definition used only to state or prove a property also goes there. The
+  properties file starts with `public import Numeric.<Area>` and `import all Numeric.<Area>`, so
+  that its proofs can unfold the code.
+* The operations on arrays (definitions whose type mentions `NDArray` or `AnyNDArray`) are not
+  exposed: other modules and packages cannot unfold them and use their properties instead. The
+  other definitions of these files (predicates, shapes, index maps, instances) are `@[expose]`.
+  `Shape`, `Storage`, `NDArray/Basic`, `NDArray/Affine` and the data types stay exposed.
+* A statement must typecheck without unfolding an operation: a bound about the result
+  (`hj : InBounds j (op a).shape`) passed where a bound about the argument is expected is converted
+  through the operation's shape lemma, `(by simpa using hj)`. Proofs of theorems about hidden
+  definitions use tactics (`by rfl`), not the term `rfl`.
+* A code file may import the properties of the modules it imports, to use them in its proofs.
+
 ## Specifications
 
 * An array `a : NDArray α` has a shape `a.shape : List Nat` and its entries in row-major order. Its
   entry at a valid multi-index `i` (`InBounds i a.shape`) is `a[i]`. Two arrays are equal exactly
   when they have the same shape and the same entries (`NDArray.ext`).
-* Every operation comes with a `shape_*` theorem and a `getElem_*` theorem giving each entry of the
-  result in terms of the entries of the arguments. Operations that can fail come in a `?` version
+* Every operation comes with a `shape_*` theorem and a `getElem_*` theorem, in its properties file,
+  giving each entry of the result in terms of the entries of the arguments. Operations that can fail come in a `?` version
   returning `Option` or `Except`, with a theorem saying when it succeeds, and a version that panics.
 * State `getElem` theorems as core does for `Array.getElem_map`: the bound hypothesis is about the
   result (`hj : InBounds j (op a).shape`), and the right-hand side converts it. A `rw` with a
