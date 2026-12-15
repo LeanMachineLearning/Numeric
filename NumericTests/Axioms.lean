@@ -8,8 +8,8 @@ import Numeric
 /-!
 # Axioms of the main theorems
 
-The main theorems depend only on Lean's three standard axioms: no `sorry`, no `Lean.ofReduceBool`
-(from `native_decide`), no new axiom.
+The main theorems depend only on Lean's three standard axioms: no `sorryAx`, no `Lean.ofReduceBool`
+(evaluation by the compiler), no new axiom.
 -/
 
 /-- info: 'Numeric.NDArray.getElem_ofFn' depends on axioms: [propext, Classical.choice, Quot.sound] -/
