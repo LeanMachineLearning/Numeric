@@ -264,6 +264,483 @@ theorem mem_runs_uniqueInverse (i : Nat) (hi : i < (uniqueInverseList le l).leng
 
 end Unique
 
+/-! ### Unique values of a buffer -/
+
+
+section Walk
+
+variable {β : Type v} (r : β → β → Bool)
+
+theorem runs_cons_eq (x : β) (xs : List β) : ∃ g gs, runs r (x :: xs) = (x, g) :: gs := by
+  match h : runs r xs with
+  | [] => exact ⟨[], [], runs_cons_of_nil h⟩
+  | (y, g) :: gs =>
+    cases hxy : r x y
+    · exact ⟨[], _, runs_cons_of_not_rel h hxy⟩
+    · exact ⟨_, _, runs_cons_of_rel h hxy⟩
+
+/-- The runs of the image of a list by `f`, for a relation that only depends on the images. -/
+theorem runs_map {γ : Type v} (r' : γ → γ → Bool) (f : β → γ) (h : ∀ x y, r x y = r' (f x) (f y))
+    (l : List β) : runs r' (l.map f) = (runs r l).map fun p => (f p.1, p.2.map f) := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    match hr : runs r xs with
+    | [] =>
+      rw [hr] at ih
+      rw [List.map_cons, runs_cons_of_nil ih, runs_cons_of_nil hr]
+      rfl
+    | (y, g) :: gs =>
+      rw [hr] at ih
+      cases hxy : r x y
+      · rw [List.map_cons, runs_cons_of_not_rel ih (by rw [← h]; exact hxy),
+          runs_cons_of_not_rel hr hxy]
+        rfl
+      · rw [List.map_cons, runs_cons_of_rel ih (by rw [← h]; exact hxy), runs_cons_of_rel hr hxy]
+        rfl
+
+theorem runNumbers_cons_cons (x y : β) (g : List β) (gs : List (β × List β)) :
+    runNumbers ((x, y :: g) :: gs) = 0 :: runNumbers ((y, g) :: gs) := by
+  simp [runNumbers_cons, List.replicate_succ]
+
+theorem runNumbers_cons_nil (x : β) (rs : List (β × List β)) :
+    runNumbers ((x, []) :: rs) = 0 :: (runNumbers rs).map (· + 1) := by
+  simp [runNumbers_cons]
+
+theorem set_concat_of_eq {γ : Type v} {L : List γ} {i : Nat} (h : i = L.length) (a x : γ) :
+    (L ++ [a]).set i x = L ++ [x] := by
+  subst h
+  induction L with
+  | nil => rfl
+  | cons y L ih => simp [ih]
+
+end Walk
+
+section SortedValues
+
+variable {α : Type u} [BEq α] (le : α → α → Bool) (l : List α)
+
+/-- The unique values are the first entries of the runs of the sorted entries. -/
+theorem uniqueValuesList_eq_runs :
+    uniqueValuesList le l = (runs (· == ·) (l.mergeSort le)).map (·.1) := by
+  rw [← map_fst_mergeSort_zipIdx, runs_map (fun p q : α × Nat => p.1 == q.1) (· == ·) (·.1)
+    (fun _ _ => rfl), List.map_map]
+  rfl
+
+/-- The numbers of occurrences are the lengths of the runs of the sorted entries. -/
+theorem uniqueCountsList_eq_runs :
+    uniqueCountsList le l = (runs (· == ·) (l.mergeSort le)).map (·.2.length + 1) := by
+  rw [← map_fst_mergeSort_zipIdx, runs_map (fun p q : α × Nat => p.1 == q.1) (· == ·) (·.1)
+    (fun _ _ => rfl), List.map_map]
+  simp [uniqueCountsList, uniqueRuns, sortedEntries, Function.comp_def]
+
+end SortedValues
+
+namespace Storage
+
+variable {α : Type u} [Storage α] [BEq α]
+
+omit [BEq α] in
+theorem toArray_setD (b : Buf α) (i : Nat) (x : α) :
+    toArray (setD b i x) = (toArray b).setIfInBounds i x := by
+  unfold setD Array.setIfInBounds
+  split <;> rename_i h
+  · simp [← size_eq, h]
+  · simp [← size_eq, h]
+
+omit [Storage α] [BEq α] in
+theorem inv_step {β : Type v} (perm inv : Array Nat) (k t : Nat) (rs rs' : List (β × List β))
+    (hk : k < perm.size) (hlt : perm[k] < inv.size)
+    (hne : ∀ m, k < m → (hm : m < perm.size) → perm[m] ≠ perm[k])
+    (hold : ∀ m, k + 1 ≤ m → m < perm.size →
+      inv[perm[m]!]? = some (rs.length - 1 - (runNumbers rs)[m - (k + 1)]!))
+    (ht : t = rs'.length - 1 - (runNumbers rs')[0]!)
+    (hshift : ∀ m, k < m → m < perm.size →
+      rs'.length - 1 - (runNumbers rs')[m - k]! = rs.length - 1 - (runNumbers rs)[m - (k + 1)]!) :
+    ∀ m, k ≤ m → m < perm.size →
+      (inv.setIfInBounds perm[k] t)[perm[m]!]? =
+        some (rs'.length - 1 - (runNumbers rs')[m - k]!) := by
+  intro m hkm hm
+  rcases Nat.lt_or_eq_of_le hkm with hkm | rfl
+  · rw [getElem!_pos perm m hm, Array.getElem?_setIfInBounds_ne (hne m hkm hm).symm,
+      ← getElem!_pos perm m hm, hold m hkm hm, hshift m hkm hm]
+  · rw [getElem!_pos perm k hm, Array.getElem?_setIfInBounds_self_of_lt hlt, ht, Nat.sub_self]
+
+/-- The invariant of the walk of `uniqueBuf` once the entries at the sorted positions `k, …` are
+processed: `rs` are their runs, stored last run first. -/
+def WalkInv (perm : Array Nat) (k : Nat) (rs : List ((α × Nat) × List (α × Nat)))
+    (st : RunState α) :
+    Prop :=
+  (toArray st.vals).toList = (rs.map (·.1.1)).reverse ∧
+  st.idxs.toList = (rs.map (·.1.2)).reverse ∧
+  st.cnts.toList = (rs.map (·.2.length + 1)).reverse ∧
+  ∀ m, k ≤ m → m < perm.size → st.inv[perm[m]!]? = some (rs.length - 1 - (runNumbers rs)[m - k]!)
+
+theorem walkInv_runStep (le : α → α → Bool) (b : Buf α) (x0 : α) (perm : Array Nat)
+    (hperm : perm.toList = (sortedEntries le (toArray b).toList).map (·.2)) (k : Nat)
+    (hk : k < perm.size) (st : RunState α) (hinv : st.inv.size = perm.size)
+    (h : WalkInv perm (k + 1) (runs (fun p q : α × Nat => p.1 == q.1)
+      ((sortedEntries le (toArray b).toList).drop (k + 1))) st) :
+    WalkInv perm k (runs (fun p q : α × Nat => p.1 == q.1)
+      ((sortedEntries le (toArray b).toList).drop k)) (runStep b x0 perm k st) := by
+  generalize hl : (toArray b).toList = l at hperm h ⊢
+  generalize hse : sortedEntries le l = se at hperm h ⊢
+  have hlen : se.length = perm.size := by
+    have := congrArg List.length hperm; simp at this; exact this.symm
+  have hbl : (toArray b).size = l.length := by rw [← hl]; simp
+  -- entry `m` of the sorted order
+  have hpm : ∀ m (hm : m < perm.size), perm[m] = (se[m]'(by lia)).2 := by
+    intro m hm
+    have := congrArg (·[m]?) hperm
+    simp only [Array.getElem?_toList, List.getElem?_map] at this
+    rw [Array.getElem?_eq_getElem hm, List.getElem?_eq_getElem (by lia)] at this
+    simpa using this
+  have hsm : ∀ m (hm : m < perm.size),
+      ∃ h : perm[m] < l.length,
+        getD b perm[m] x0 = l[perm[m]] ∧ l[perm[m]] = (se[m]'(by lia)).1 := by
+    intro m hm
+    obtain ⟨h1, h2⟩ := mem_sortedEntries le l (by rw [hse]; exact List.getElem_mem (by lia) :
+      se[m]'(by lia) ∈ sortedEntries le l)
+    have e := hpm m hm
+    have h1' : perm[m] < l.length := by rw [e]; exact h1
+    refine ⟨h1', ?_, by rw [← h2]; exact getElem_congr_idx e⟩
+    rw [getD_eq, Array.getElem?_eq_getElem (by lia)]
+    simp only [Option.getD_some]
+    subst hl
+    simp
+  have hnodup : perm.toList.Nodup := by
+    rw [hperm, ← hse]
+    exact (map_snd_sortedEntries_perm le l).nodup_iff.2 List.nodup_range
+  have hne : ∀ m, k < m → (hm : m < perm.size) → perm[m] ≠ perm[k] := by
+    intro m hkm hm heq
+    have := hnodup.eq_of_getElem_eq (i := m) (j := k) (by simpa using hm) (by simpa using hk)
+      (by simpa using heq)
+    lia
+  have hdrop : se.drop k = se[k]'(by lia) :: se.drop (k + 1) := List.drop_eq_getElem_cons (by lia)
+  obtain ⟨hv, hi, hc, hm⟩ := h
+  obtain ⟨vals, idxs, cnts, inv⟩ := st
+  simp only at hv hi hc hm hinv
+  obtain ⟨hk1, hx, hxk⟩ := hsm k hk
+  have hpk : perm[k]?.getD 0 = perm[k] := by rw [Array.getElem?_eq_getElem hk]; rfl
+  simp only [runStep, hpk, hx, hdrop]
+  have hsel : se.length = l.length := by rw [← hse]; exact length_sortedEntries le l
+  have hlt : perm[k] < inv.size := by rw [hinv]; lia
+  have hlenrn : ∀ j, (runNumbers (runs (fun p q : α × Nat => p.1 == q.1) (se.drop j))).length =
+      se.length - j := by
+    intro j; simp [length_runNumbers, flatMap_runs]
+  by_cases hk1 : k + 1 < perm.size
+  · obtain ⟨hk1b, hx1, hxk1⟩ := hsm (k + 1) hk1
+    have hp1 : perm[k + 1]?.getD 0 = perm[k + 1] := by rw [Array.getElem?_eq_getElem hk1]; rfl
+    have hdrop1 : se.drop (k + 1) = se[k + 1]'(by lia) :: se.drop (k + 2) :=
+      List.drop_eq_getElem_cons (by lia)
+    have hrn := hlenrn (k + 1)
+    rw [hdrop1] at hv hi hc hm hrn
+    obtain ⟨g, gs, hrs⟩ := runs_cons_eq (fun p q : α × Nat => p.1 == q.1) (se[k + 1]'(by lia))
+      (se.drop (k + 2))
+    rw [hrs] at hv hi hc hm hrn
+    simp only [List.map_cons, List.reverse_cons] at hv hi hc
+    have hcs : cnts.size = gs.length + 1 := by
+      have := congrArg List.length hc; simpa using this
+    simp only [hp1, hx1, hk1, decide_true, Bool.true_and, hxk, hxk1]
+    rw [hdrop1]
+    cases hR : ((se[k]'(by lia)).1 == (se[k + 1]'(by lia)).1)
+    · -- a new run
+      rw [runs_cons_of_not_rel hrs hR]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · simp [hv]
+      · simp [hi, hpm k hk]
+      · simp [hc]
+      · refine inv_step perm inv k _ _ _ hk hlt hne hm ?_ (fun m hkm hm' => ?_)
+        · simp [runNumbers_cons_nil, hcs]
+        · rw [runNumbers_cons_nil, show m - k = (m - (k + 1)) + 1 by lia, List.getElem!_cons_succ,
+            List.getElem!_eq_getElem?_getD, List.getElem!_eq_getElem?_getD, List.getElem?_map,
+            List.getElem?_eq_getElem (by rw [hrn]; lia)]
+          simp only [Option.map_some, Option.getD_some, List.length_cons]
+          lia
+    · -- the entry joins the next run
+      rw [runs_cons_of_rel hrs hR]
+      simp only [↓reduceIte]
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · rw [toArray_setD, Array.toList_setIfInBounds, hv, set_concat_of_eq (by simp [hcs])]
+        simp
+      · rw [Array.toList_setIfInBounds, hi, set_concat_of_eq (by simp [hcs])]
+        simp [hpm k hk]
+      · have hlast : cnts[cnts.size - 1]?.getD 0 = g.length + 1 := by
+          rw [← Array.getElem?_toList, hc, hcs]
+          simp
+        rw [Array.toList_setIfInBounds, hlast, hc, set_concat_of_eq (by simp [hcs])]
+        simp
+      · refine inv_step perm inv k _ _ _ hk hlt hne hm ?_ (fun m hkm hm' => ?_)
+        · simp [runNumbers_cons_cons, hcs]
+        · rw [runNumbers_cons_cons, show m - k = (m - (k + 1)) + 1 by lia, List.getElem!_cons_succ]
+          simp
+  · have hN : k + 1 = se.length := by lia
+    have hdrop1 : se.drop (k + 1) = [] := List.drop_eq_nil_of_le (by lia)
+    rw [hdrop1] at hv hi hc hm
+    simp only [runs_nil, List.map_nil, List.reverse_nil] at hv hi hc
+    have hcs : cnts.size = 0 := by simpa using congrArg List.length hc
+    simp only [hk1, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    rw [hdrop1, runs_cons_of_nil (runs_nil _)]
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · simp [hv, hxk]
+    · simp [hi, hpm k hk]
+    · simp [hc]
+    · refine inv_step perm inv k _ [] _ hk hlt hne (fun m hkm hm' => absurd hm' (by lia)) ?_
+        (fun m hkm hm' => absurd hm' (by lia))
+      simp [hcs, runNumbers]
+
+omit [Storage α] [BEq α] in
+theorem ofFn_rev {γ : Type v} (M : List γ) (r : Nat) (hr : r = M.length) (g : Nat → γ)
+    (hg : ∀ i (hi : i < r), g i = M.reverse[i]'(by simp; lia)) :
+    List.ofFn (fun j : Fin r => g (r - 1 - j)) = M := by
+  apply List.ext_getElem (by simp [hr])
+  intro j h1 h2
+  simp only [List.getElem_ofFn]
+  rw [hg _ (by simp at h1; lia), List.getElem_reverse]
+  congr 1
+  simp at h1; lia
+
+theorem walkRuns_spec (le : α → α → Bool) (b : Buf α) (x0 : α) (perm : Array Nat)
+    (hperm : perm.toList = (sortedEntries le (toArray b).toList).map (·.2)) :
+    WalkInv perm 0 (runs (fun p q : α × Nat => p.1 == q.1) (sortedEntries le (toArray b).toList))
+      (walkRuns b x0 perm).1 := by
+  have hlen : (sortedEntries le (toArray b).toList).length = perm.size := by
+    have := congrArg List.length hperm
+    simp only [Array.length_toList, List.length_map] at this
+    exact this.symm
+  unfold walkRuns
+  rw [ufold_eq_fold]
+  have key := fold_induction (n := perm.size)
+    (fun j _ (st : {st : RunState α // st.inv.size = perm.size}) =>
+      (⟨runStep b x0 perm (perm.size - 1 - j) st.1, by rw [size_inv_runStep, st.2]⟩ :
+        {st : RunState α // st.inv.size = perm.size}))
+    ⟨⟨empty perm.size, #[], #[], Array.replicate perm.size 0⟩, by simp⟩
+    (fun j (st : {st : RunState α // st.inv.size = perm.size}) =>
+      WalkInv perm (perm.size - j) (runs (fun p q : α × Nat => p.1 == q.1)
+        ((sortedEntries le (toArray b).toList).drop (perm.size - j))) st.1) ?_ ?_
+  · simpa using key
+  · rw [Nat.sub_zero, List.drop_eq_nil_of_le (by lia), runs_nil]
+    refine ⟨by simp, by simp, by simp, fun m hm hm' => absurd hm' (by lia)⟩
+  · intro j hj st ih
+    have e1 : perm.size - j = (perm.size - 1 - j) + 1 := by lia
+    have e2 : perm.size - (j + 1) = perm.size - 1 - j := by lia
+    simp only at ih ⊢
+    rw [e1] at ih
+    rw [e2]
+    exact walkInv_runStep le b x0 perm hperm _ (by lia) st.1 st.2 ih
+
+theorem uniqueBuf_finish (le : α → α → Bool) (l : List α) (x0 : α) (perm : Array Nat)
+    (st : RunState α) (hsize : st.inv.size = perm.size)
+    (hperm : perm.toList = (sortedEntries le l).map (·.2)) (hpsize : perm.size = l.length)
+    (hW : WalkInv perm 0 (runs (fun p q : α × Nat => p.1 == q.1) (sortedEntries le l)) st) :
+    (toArray (ofFn st.cnts.size fun j => getD st.vals (st.cnts.size - 1 - j) x0)).toList =
+        uniqueValuesList le l ∧
+      (Array.ofFn fun j : Fin st.cnts.size => st.idxs[st.cnts.size - 1 - j]?.getD 0).toList =
+        uniqueIndicesList le l ∧
+      (Array.ofFn fun j : Fin st.cnts.size => st.cnts[st.cnts.size - 1 - j]?.getD 0).toList =
+        uniqueCountsList le l ∧
+      (st.inv.map (st.cnts.size - 1 - ·)).toList = uniqueInverseList le l := by
+  obtain ⟨hv, hi, hc, hm⟩ := hW
+  change (toArray st.vals).toList = ((uniqueRuns le l).map (·.1.1)).reverse at hv
+  change st.idxs.toList = ((uniqueRuns le l).map (·.1.2)).reverse at hi
+  change st.cnts.toList = ((uniqueRuns le l).map (·.2.length + 1)).reverse at hc
+  change ∀ m, 0 ≤ m → m < perm.size → st.inv[perm[m]!]? =
+    some ((uniqueRuns le l).length - 1 - (runNumbers (uniqueRuns le l))[m - 0]!) at hm
+  have hr : st.cnts.size = (uniqueRuns le l).length := by
+    simpa using congrArg List.length hc
+  have getD_list : ∀ (L : List Nat) (i : Nat) (h : i < L.length), L[i]?.getD 0 = L[i] := by
+    intro L i h; rw [List.getElem?_eq_getElem h]; rfl
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [toArray_ofFn, Array.toList_ofFn, uniqueValuesList]
+    refine ofFn_rev ((uniqueRuns le l).map (·.1.1)) st.cnts.size (by simp [hr])
+      (fun i => getD st.vals i x0) (fun i hi' => ?_)
+    rw [getD_eq, ← Array.getElem?_toList, hv, List.getElem?_eq_getElem (by simp; lia)]
+    rfl
+  · rw [Array.toList_ofFn, uniqueIndicesList]
+    refine ofFn_rev ((uniqueRuns le l).map (·.1.2)) st.cnts.size (by simp [hr])
+      (fun i => st.idxs[i]?.getD 0) (fun i hi' => ?_)
+    rw [← Array.getElem?_toList, hi, getD_list _ _ (by simp; lia)]
+  · rw [Array.toList_ofFn, uniqueCountsList]
+    refine ofFn_rev ((uniqueRuns le l).map (·.2.length + 1)) st.cnts.size (by simp [hr])
+      (fun i => st.cnts[i]?.getD 0) (fun i hi' => ?_)
+    rw [← Array.getElem?_toList, hc, getD_list _ _ (by simp; lia)]
+  · apply List.ext_getElem
+    · simp [uniqueInverseList, inverseOfRuns, hsize, hpsize]
+    intro i h1 h2
+    simp only [Array.toList_map, List.getElem_map, Array.getElem_toList]
+    let P := (sortedEntries le l).map (·.2)
+    let Q := argsortList (fun a b => decide (a ≤ b)) P
+    have hq : i < Q.length := by simpa [Q, P] using h2
+    have hqi : Q[i] < P.length := argsortList_lt _ _ hq
+    have hPQ : P[Q[i]] = i := by
+      have := getElem_getElem_argsortList (fun a b => decide (a ≤ b)) P hq
+      rw [this]
+      simp only [P, mergeSort_map_snd_sortedEntries, List.getElem_range]
+    have hnum : Q[i] < (runNumbers (uniqueRuns le l)).length := by simpa [P] using hqi
+    have hinv : (uniqueInverseList le l)[i] = (runNumbers (uniqueRuns le l))[Q[i]] := by
+      simp only [uniqueInverseList, inverseOfRuns, List.getElem_map, List.getElem?_toArray]
+      rw [List.getElem?_eq_getElem hnum, Option.getD_some]
+    have hlt : Q[i] < perm.size := by simpa [P, hpsize] using hqi
+    have hpermQ : perm[Q[i]]! = i := by
+      rw [getElem!_pos perm _ hlt, ← Array.getElem_toList]
+      simp only [hperm]
+      exact hPQ
+    have e := hm Q[i] (Nat.zero_le _) hlt
+    rw [hpermQ, Nat.sub_zero, getElem!_pos (runNumbers (uniqueRuns le l)) Q[i] hnum] at e
+    rw [Array.getElem?_eq_getElem (by rw [hsize, hpsize]; simpa using h2)] at e
+    have e' := Option.some.inj e
+    have hlt' := runNumbers_lt (uniqueRuns le l) Q[i] hnum
+    rw [hinv, e', hr]
+    lia
+
+/-- `uniqueBuf` computes the four results of `unique_all`. -/
+theorem uniqueBuf_spec (le : α → α → Bool) (b : Buf α) :
+    (toArray (uniqueBuf le b).values).toList = uniqueValuesList le (toArray b).toList ∧
+    (uniqueBuf le b).indices.toList = uniqueIndicesList le (toArray b).toList ∧
+    (uniqueBuf le b).counts.toList = uniqueCountsList le (toArray b).toList ∧
+    (uniqueBuf le b).inverse.toList = uniqueInverseList le (toArray b).toList := by
+  unfold uniqueBuf
+  split
+  · rename_i h
+    have hl : (toArray b).toList = [] := by
+      apply List.eq_nil_of_length_eq_zero; simp [← size_eq, h]
+    rw [hl]
+    simp [uniqueValuesList, uniqueIndicesList, uniqueCountsList, uniqueInverseList, uniqueRuns,
+      sortedEntries, inverseOfRuns, argsortList]
+  · rename_i h
+    dsimp only
+    have hsb := size_eq b
+    generalize hl : (toArray b).toList = l
+    have hn : size b = l.length := by rw [← hl]; simp [hsb]
+    have hb1 : size b = 1 * size b * 1 := by simp
+    have hpsize : (argsortLanes le 1 (size b) 1 b hb1 : Array Nat).size = size b :=
+      size_argsortLanes le 1 (size b) 1 b hb1
+    have hperm : (argsortLanes le 1 (size b) 1 b hb1 : Array Nat).toList =
+        (sortedEntries le l).map (·.2) := by
+      have := laneA_argsortLanes le 1 (size b) 1 b hb1 (q := 0) (r := 0) (by lia) (by lia)
+      rw [laneA_flat (toArray (argsortLanes le 1 (size b) 1 b hb1)) hpsize,
+        laneA_flat _ hsb.symm, hl] at this
+      exact this
+    have hW := walkRuns_spec le b (get b 0 (by lia)) (argsortLanes le 1 (size b) 1 b hb1)
+      (by rw [hl]; exact hperm)
+    rw [hl] at hW
+    generalize walkRuns b (get b 0 (by lia)) (argsortLanes le 1 (size b) 1 b hb1) = st at hW ⊢
+    exact uniqueBuf_finish le l (get b 0 (by lia)) _ st.1 st.2 hperm (by rw [hpsize, hn]) hW
+
+/-- The invariant of the walk of `uniqueValuesBuf`: `rs` are the runs of the entries processed so
+far, stored last run first. -/
+def ValInv (rs : List (α × List α)) (st : ValState α) : Prop :=
+  (toArray st.vals).toList = (rs.map (·.1)).reverse ∧
+  st.cnts.toList = (rs.map (·.2.length + 1)).reverse
+
+theorem valInv_valStep (s : Buf α) (x0 : α) (k : Nat) (hk : k < size s) (st : ValState α)
+    (h : ValInv (runs (· == ·) ((toArray s).toList.drop (k + 1))) st) :
+    ValInv (runs (· == ·) ((toArray s).toList.drop k)) (valStep s x0 k st) := by
+  have hs := size_eq s
+  have hget : ∀ i (hi : i < size s), getD s i x0 = (toArray s).toList[i]'(by simp; lia) := by
+    intro i hi
+    rw [getD_eq, Array.getElem?_eq_getElem (by lia)]
+    simp
+  have hll : (toArray s).toList.length = size s := by simp [hs]
+  have hdrop : (toArray s).toList.drop k =
+      (toArray s).toList[k]'(by lia) :: (toArray s).toList.drop (k + 1) :=
+    List.drop_eq_getElem_cons (by lia)
+  obtain ⟨hv, hc⟩ := h
+  obtain ⟨vals, cnts⟩ := st
+  simp only at hv hc
+  simp only [valStep, hget k hk, hdrop]
+  by_cases hk1 : k + 1 < size s
+  · have hdrop1 : (toArray s).toList.drop (k + 1) =
+        (toArray s).toList[k + 1]'(by lia) :: (toArray s).toList.drop (k + 2) :=
+      List.drop_eq_getElem_cons (by lia)
+    rw [hdrop1] at hv hc ⊢
+    obtain ⟨g, gs, hrs⟩ := runs_cons_eq (· == ·) ((toArray s).toList[k + 1]'(by lia))
+      ((toArray s).toList.drop (k + 2))
+    rw [hrs] at hv hc
+    simp only [List.map_cons, List.reverse_cons] at hv hc
+    have hcs : cnts.size = gs.length + 1 := by
+      have := congrArg List.length hc; simpa using this
+    simp only [hget (k + 1) hk1, hk1, decide_true, Bool.true_and]
+    cases hR : ((toArray s).toList[k]'(by lia) == (toArray s).toList[k + 1]'(by lia))
+    · rw [runs_cons_of_not_rel hrs hR]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      exact ⟨by simp [hv], by simp [hc]⟩
+    · rw [runs_cons_of_rel hrs hR]
+      simp only [↓reduceIte]
+      refine ⟨?_, ?_⟩
+      · rw [toArray_setD, Array.toList_setIfInBounds, hv, set_concat_of_eq (by simp [hcs])]
+        simp
+      · have hlast : cnts[cnts.size - 1]?.getD 0 = g.length + 1 := by
+          rw [← Array.getElem?_toList, hc, hcs]
+          simp
+        rw [Array.toList_setIfInBounds, hlast, hc, set_concat_of_eq (by simp [hcs])]
+        simp
+  · have hdrop1 : (toArray s).toList.drop (k + 1) = [] := List.drop_eq_nil_of_le (by lia)
+    rw [hdrop1] at hv hc ⊢
+    simp only [runs_nil, List.map_nil, List.reverse_nil] at hv hc
+    simp only [hk1, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    rw [runs_cons_of_nil (runs_nil _)]
+    exact ⟨by simp [hv], by simp [hc]⟩
+
+theorem walkVals_spec (s : Buf α) (x0 : α) :
+    ValInv (runs (· == ·) (toArray s).toList) (walkVals s x0) := by
+  have hs := size_eq s
+  unfold walkVals
+  rw [ufold_eq_fold]
+  have key := fold_induction (n := size s)
+    (fun j _ (st : ValState α) => valStep s x0 (size s - 1 - j) st)
+    ⟨empty (size s), #[]⟩
+    (fun j st => ValInv (runs (· == ·) ((toArray s).toList.drop (size s - j))) st) ?_ ?_
+  · simpa using key
+  · rw [Nat.sub_zero, List.drop_eq_nil_of_le (by simp; lia), runs_nil]
+    exact ⟨by simp, by simp⟩
+  · intro j hj st ih
+    have e1 : size s - j = (size s - 1 - j) + 1 := by lia
+    have e2 : size s - (j + 1) = size s - 1 - j := by lia
+    rw [e1] at ih
+    rw [e2]
+    exact valInv_valStep s x0 _ (by lia) st ih
+
+/-- `uniqueValuesBuf` computes the unique values and their numbers of occurrences. -/
+theorem uniqueValuesBuf_spec (le : α → α → Bool) (b : Buf α) :
+    (toArray (uniqueValuesBuf le b).1).toList = uniqueValuesList le (toArray b).toList ∧
+    (uniqueValuesBuf le b).2.toList = uniqueCountsList le (toArray b).toList := by
+  unfold uniqueValuesBuf
+  split
+  · rename_i h
+    have hl : (toArray b).toList = [] := by
+      apply List.eq_nil_of_length_eq_zero; simp [← size_eq, h]
+    rw [hl]
+    simp [uniqueValuesList, uniqueCountsList, uniqueRuns, sortedEntries]
+  · rename_i h
+    dsimp only
+    have hsb := size_eq b
+    have hb1 : size b = 1 * size b * 1 := by simp
+    have hsorted :
+        (toArray (sortLanes le 1 (size b) 1 b hb1)).toList = (toArray b).toList.mergeSort le := by
+      have := laneA_sortLanes le 1 (size b) 1 b hb1 (q := 0) (r := 0) (by lia) (by lia)
+      rw [laneA_flat _ (by rw [← size_eq, size_sortLanes]), laneA_flat _ hsb.symm] at this
+      exact this
+    have hW := walkVals_spec (sortLanes le 1 (size b) 1 b hb1) (get b 0 (by lia))
+    rw [hsorted] at hW
+    generalize walkVals (sortLanes le 1 (size b) 1 b hb1) (get b 0 (by lia)) = st at hW ⊢
+    obtain ⟨hv, hc⟩ := hW
+    have hr : st.cnts.size = (runs (· == ·) ((toArray b).toList.mergeSort le)).length := by
+      simpa using congrArg List.length hc
+    refine ⟨?_, ?_⟩
+    · rw [toArray_ofFn, Array.toList_ofFn, uniqueValuesList_eq_runs]
+      refine ofFn_rev _ st.cnts.size (by simp [hr]) (fun i => getD st.vals i (get b 0 (by lia)))
+        (fun i hi' => ?_)
+      rw [getD_eq, ← Array.getElem?_toList, hv, List.getElem?_eq_getElem (by simp; lia)]
+      rfl
+    · rw [Array.toList_ofFn, uniqueCountsList_eq_runs]
+      refine ofFn_rev _ st.cnts.size (by simp [hr]) (fun i => st.cnts[i]?.getD 0) (fun i hi' => ?_)
+      rw [← Array.getElem?_toList, hc, List.getElem?_eq_getElem (by simp; lia)]
+      rfl
+
+end Storage
+
 namespace NDArray
 
 variable {α : Type u} [Storage α] [BEq α] (le : α → α → Bool) (a : NDArray α)
@@ -273,7 +750,39 @@ variable {α : Type u} [Storage α] [BEq α] (le : α → α → Bool) (a : NDAr
 theorem getElem_uniqueInverseBy (j : List Nat) (hj : InBounds j (a.uniqueInverseBy le).shape) :
     (a.uniqueInverseBy le)[j] =
       (uniqueInverseList le a.toList)[flatIndex a.shape j]'(by simpa using flatIndex_lt hj) := by
-  simp [uniqueInverseBy]
+  have h := (Storage.uniqueBuf_spec le a.buf).2.2.2
+  rw [getElem_eq_toArray]
+  exact List.getElem_of_eq h _
+
+/-- `uniqueValuesBy` is the 1-dimensional array of `uniqueValuesList`. -/
+theorem uniqueValuesBy_eq : a.uniqueValuesBy le = ofList1 (uniqueValuesList le a.toList) := by
+  have h := (Storage.uniqueValuesBuf_spec le a.buf).1
+  rw [ext_iff']
+  refine ⟨?_, ?_⟩
+  · simp only [uniqueValuesBy, ofList1, ofArray1, shape_ofArray, List.size_toArray]
+    rw [Storage.size_eq, ← Array.length_toList, h]; rfl
+  · simp only [ofList1, ofArray1, toArray_ofArray]
+    exact Array.toList_inj.1 h
+
+/-- `uniqueIndicesBy` is the 1-dimensional array of `uniqueIndicesList`. -/
+theorem uniqueIndicesBy_eq : a.uniqueIndicesBy le = ofList1 (uniqueIndicesList le a.toList) := by
+  have h := (Storage.uniqueBuf_spec le a.buf).2.1
+  rw [ext_iff']
+  refine ⟨?_, ?_⟩
+  · simp only [uniqueIndicesBy, ofList1, ofArray1, shape_ofArray, List.size_toArray]
+    rw [← Array.length_toList, h]; rfl
+  · simp only [ofList1, ofArray1, toArray_ofArray]
+    exact Array.toList_inj.1 h
+
+/-- `uniqueCountsBy` is the 1-dimensional array of `uniqueCountsList`. -/
+theorem uniqueCountsBy_eq : a.uniqueCountsBy le = ofList1 (uniqueCountsList le a.toList) := by
+  have h := (Storage.uniqueValuesBuf_spec le a.buf).2
+  rw [ext_iff']
+  refine ⟨?_, ?_⟩
+  · simp only [uniqueCountsBy, ofList1, ofArray1, shape_ofArray, List.size_toArray]
+    rw [← Array.length_toList, h]; rfl
+  · simp only [ofList1, ofArray1, toArray_ofArray]
+    exact Array.toList_inj.1 h
 
 /-- The unique value of number `inverse[j]` is equal for `==`, through a chain of entries equal for
 `==`, to the entry at `j`: precisely, the entry at `j` belongs to the run of that unique value. -/
@@ -290,14 +799,39 @@ theorem mem_runs_uniqueInverseBy (j : List Nat) (hj : InBounds j (a.uniqueInvers
   rw [getElem_uniqueInverseBy, e]
   exact ⟨h1, h2⟩
 
-theorem uniqueAll_values [SortOrder α] : a.uniqueAll.values = a.uniqueValuesBy SortOrder.le := by rfl
+theorem uniqueAll_values [SortOrder α] : a.uniqueAll.values = a.uniqueValuesBy SortOrder.le := by
+  rw [uniqueValuesBy_eq]
+  have h := (Storage.uniqueBuf_spec SortOrder.le a.buf).1
+  rw [ext_iff']
+  refine ⟨?_, ?_⟩
+  · simp only [uniqueAll, ofList1, ofArray1, shape_ofArray, List.size_toArray]
+    rw [Storage.size_eq, ← Array.length_toList, h]; rfl
+  · simp only [ofList1, ofArray1, toArray_ofArray]
+    exact Array.toList_inj.1 h
 
 theorem uniqueAll_indices [SortOrder α] : a.uniqueAll.indices = a.uniqueIndicesBy SortOrder.le := by rfl
 
 theorem uniqueAll_inverseIndices [SortOrder α] :
     a.uniqueAll.inverseIndices = a.uniqueInverseBy SortOrder.le := by rfl
 
-theorem uniqueAll_counts [SortOrder α] : a.uniqueAll.counts = a.uniqueCountsBy SortOrder.le := by rfl
+theorem uniqueAll_counts [SortOrder α] : a.uniqueAll.counts = a.uniqueCountsBy SortOrder.le := by
+  rw [uniqueCountsBy_eq]
+  have h := (Storage.uniqueBuf_spec SortOrder.le a.buf).2.2.1
+  rw [ext_iff']
+  refine ⟨?_, ?_⟩
+  · simp only [uniqueAll, ofList1, ofArray1, shape_ofArray, List.size_toArray]
+    rw [← Array.length_toList, h]; rfl
+  · simp only [ofList1, ofArray1, toArray_ofArray]
+    exact Array.toList_inj.1 h
+
+/-- `uniqueCounts` gives the results of `uniqueValuesBy` and `uniqueCountsBy`. -/
+theorem uniqueCounts_eq [SortOrder α] :
+    a.uniqueCounts = (a.uniqueValuesBy SortOrder.le, a.uniqueCountsBy SortOrder.le) := by rfl
+
+/-- `uniqueInverse` gives the results of `uniqueValuesBy` and `uniqueInverseBy`. -/
+theorem uniqueInverse_eq [SortOrder α] :
+    a.uniqueInverse = (a.uniqueValuesBy SortOrder.le, a.uniqueInverseBy SortOrder.le) := by
+  rw [← uniqueAll_values, ← uniqueAll_inverseIndices]; rfl
 
 end NDArray
 
@@ -310,10 +844,23 @@ variable {α : Type u} [Storage α]
 @[simp] theorem shape_isinBy (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : Bool) :
     (isinBy eq x1 x2 invert).shape = x1.shape := by rfl
 
+theorem anyFrom_eq (b : Storage.Buf α) (f : α → Bool) (i : Nat) :
+    Storage.anyFrom b f i = ((Storage.toArray b).toList.drop i).any f := by
+  fun_induction Storage.anyFrom b f i with
+  | case1 i h ih =>
+    have h' : i < (Storage.toArray b).toList.length := by simpa [← Storage.size_eq] using h
+    rw [ih, List.drop_eq_getElem_cons h', List.any_cons]
+    simp
+  | case2 i h =>
+    rw [List.drop_eq_nil_of_le (by simp [← Storage.size_eq]; lia)]
+    rfl
+
 theorem getElem_isinBy (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : Bool) (j : List Nat)
     (hj : InBounds j (isinBy eq x1 x2 invert).shape) :
-    (isinBy eq x1 x2 invert)[j] = (x2.toList.any (eq x1[j] ·) != invert) :=
-  getElem_map _ x1 j hj
+    (isinBy eq x1 x2 invert)[j] = (x2.toList.any (eq x1[j] ·) != invert) := by
+  refine (getElem_map _ x1 j hj).trans ?_
+  simp only [anyFrom_eq, List.drop_zero]
+  rfl
 
 /-- The entry of `isinBy eq x1 x2` at `j` is true exactly when some entry of `x2` is related to the
 entry of `x1` at `j`. -/
