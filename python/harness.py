@@ -34,11 +34,15 @@ def run_lean(op, inputs, args=()):
 
 def assert_same(got, expected):
     """Same dtype, shape and entries. Floats are compared bit for bit, except that any NaN matches
-    any NaN: this distinguishes -0.0 from 0.0."""
+    any NaN: this distinguishes -0.0 from 0.0. Complex numbers are compared part by part, in the same
+    way."""
     expected = np.asarray(expected)
     assert got.dtype == expected.dtype, (got.dtype, expected.dtype)
     assert got.shape == expected.shape, (got.shape, expected.shape)
-    if got.dtype.kind == "f":
+    if got.dtype.kind == "c":
+        assert_same(got.real, expected.real)
+        assert_same(got.imag, expected.imag)
+    elif got.dtype.kind == "f":
         nan_got, nan_exp = np.isnan(got), np.isnan(expected)
         assert np.array_equal(nan_got, nan_exp), (got, expected)
         bits = {4: np.uint32, 8: np.uint64}[got.dtype.itemsize]

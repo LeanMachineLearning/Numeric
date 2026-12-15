@@ -11,6 +11,9 @@ INT64 = st.integers(-(2**63), 2**63 - 1)
 
 ALL_DTYPES = [np.bool_, np.int8, np.int16, np.int32, np.int64,
               np.uint8, np.uint16, np.uint32, np.uint64, np.float32, np.float64]
+COMPLEX_DTYPES = [np.complex64, np.complex128]
+# The 13 data types of the array API standard: the real ones of ALL_DTYPES and the complex ones.
+DTYPES = ALL_DTYPES + COMPLEX_DTYPES
 
 
 def arrays(dtype, shape, elements=None):

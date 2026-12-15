@@ -6,12 +6,13 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Basic
+public import Numeric.Complex
 
 /-!
 # Data types
 
-`DType` lists the data types of the array API standard that Numeric supports, with the Lean type of
-their entries (`DType.type`) and their encoding as little-endian bytes. `AnyNDArray` is an array whose
+`DType` lists the data types of the array API standard, with the Lean type of their entries
+(`DType.type`) and their encoding in NumPy's binary formats. `AnyNDArray` is an array whose
 data type is known only when the program runs, as the arrays read from `.npy` files. `HasDType α`
 converts between `NDArray α` and `AnyNDArray`.
 -/
@@ -20,12 +21,13 @@ converts between `NDArray α` and `AnyNDArray`.
 
 namespace Numeric
 
-/-- The data types of the array API standard supported by Numeric. -/
+/-- The data types of the array API standard. -/
 inductive DType where
   | bool
   | int8 | int16 | int32 | int64
   | uint8 | uint16 | uint32 | uint64
   | float32 | float64
+  | complex64 | complex128
 deriving Repr, DecidableEq, Inhabited
 
 namespace DType
@@ -43,6 +45,8 @@ namespace DType
   | .uint64 => UInt64
   | .float32 => Float32
   | .float64 => Float
+  | .complex64 => Complex64
+  | .complex128 => Complex128
 
 instance instStorage : (dt : DType) → Storage dt.type
   | .bool => inferInstanceAs (Storage Bool)
@@ -56,6 +60,8 @@ instance instStorage : (dt : DType) → Storage dt.type
   | .uint64 => inferInstanceAs (Storage UInt64)
   | .float32 => inferInstanceAs (Storage Float32)
   | .float64 => inferInstanceAs (Storage Float)
+  | .complex64 => inferInstanceAs (Storage Complex64)
+  | .complex128 => inferInstanceAs (Storage Complex128)
 
 /-- The array API name of the data type. -/
 def name : DType → String
@@ -70,6 +76,19 @@ def name : DType → String
   | .uint64 => "uint64"
   | .float32 => "float32"
   | .float64 => "float64"
+  | .complex64 => "complex64"
+  | .complex128 => "complex128"
+
+/-- All the data types, in the order of their declaration. -/
+def all : List DType :=
+  [.bool, .int8, .int16, .int32, .int64, .uint8, .uint16, .uint32, .uint64, .float32, .float64,
+    .complex64, .complex128]
+
+theorem mem_all (dt : DType) : dt ∈ all := by
+  cases dt <;> simp [all]
+
+/-- The data type with the given array API name. -/
+def ofName? (s : String) : Option DType := all.find? (·.name == s)
 
 instance : ToString DType := ⟨name⟩
 
@@ -78,7 +97,8 @@ def itemsize : DType → Nat
   | .bool | .int8 | .uint8 => 1
   | .int16 | .uint16 => 2
   | .int32 | .uint32 | .float32 => 4
-  | .int64 | .uint64 | .float64 => 8
+  | .int64 | .uint64 | .float64 | .complex64 => 8
+  | .complex128 => 16
 
 /-- The type code of NumPy's array protocol, without the byte order: `b1`, `i8`, `f4`, … -/
 def typecode : DType → String
@@ -93,43 +113,57 @@ def typecode : DType → String
   | .uint64 => "u8"
   | .float32 => "f4"
   | .float64 => "f8"
+  | .complex64 => "c8"
+  | .complex128 => "c16"
 
 /-- The data type of a type code of NumPy's array protocol. -/
-def ofTypecode? (code : String) : Option DType :=
-  [DType.bool, .int8, .int16, .int32, .int64, .uint8, .uint16, .uint32, .uint64, .float32, .float64].find?
-    (·.typecode == code)
+def ofTypecode? (code : String) : Option DType := all.find? (·.typecode == code)
 
 /-- NumPy's description of the data type, little-endian: `|b1`, `<i8`, `<f4`, … -/
 def descr (dt : DType) : String :=
   (if dt.itemsize = 1 then "|" else "<") ++ dt.typecode
 
-/-- The bits of an entry, zero-extended to 64 bits. -/
-def toBits : (dt : DType) → dt.type → UInt64
-  | .bool, b => if b then 1 else 0
-  | .int8, x => x.toUInt8.toUInt64
-  | .int16, x => x.toUInt16.toUInt64
-  | .int32, x => x.toUInt32.toUInt64
-  | .int64, x => x.toUInt64
-  | .uint8, x => x.toUInt64
-  | .uint16, x => x.toUInt64
-  | .uint32, x => x.toUInt64
-  | .uint64, x => x
-  | .float32, x => x.toBits.toUInt64
-  | .float64, x => x.toBits
+/-- The number of words of an entry in NumPy's binary formats: two for a complex entry (its real
+part, then its imaginary part), one for the other data types. The byte order of a file applies to
+each word. -/
+def words : DType → Nat
+  | .complex64 | .complex128 => 2
+  | _ => 1
 
-/-- The entry with the given bits, in the low `8 * itemsize` bits. -/
-def ofBits : (dt : DType) → UInt64 → dt.type
-  | .bool, b => b != 0
-  | .int8, b => b.toUInt8.toInt8
-  | .int16, b => b.toUInt16.toInt16
-  | .int32, b => b.toUInt32.toInt32
-  | .int64, b => b.toInt64
-  | .uint8, b => b.toUInt8
-  | .uint16, b => b.toUInt16
-  | .uint32, b => b.toUInt32
-  | .uint64, b => b
-  | .float32, b => Float32.ofBits b.toUInt32
-  | .float64, b => Float.ofBits b
+/-- The number of bytes of a word of an entry. -/
+def wordSize (dt : DType) : Nat := dt.itemsize / dt.words
+
+/-- The bits of the word `k` of an entry, zero-extended to 64 bits. -/
+def toBits : (dt : DType) → dt.type → Nat → UInt64
+  | .bool, b, _ => if b then 1 else 0
+  | .int8, x, _ => x.toUInt8.toUInt64
+  | .int16, x, _ => x.toUInt16.toUInt64
+  | .int32, x, _ => x.toUInt32.toUInt64
+  | .int64, x, _ => x.toUInt64
+  | .uint8, x, _ => x.toUInt64
+  | .uint16, x, _ => x.toUInt64
+  | .uint32, x, _ => x.toUInt64
+  | .uint64, x, _ => x
+  | .float32, x, _ => x.toBits.toUInt64
+  | .float64, x, _ => x.toBits
+  | .complex64, z, k => (if k = 0 then z.re else z.im).toBits.toUInt64
+  | .complex128, z, k => (if k = 0 then z.re else z.im).toBits
+
+/-- The entry whose word `k` has the bits `w k`, in its low `8 * wordSize` bits. -/
+def ofBits : (dt : DType) → (Nat → UInt64) → dt.type
+  | .bool, w => w 0 != 0
+  | .int8, w => (w 0).toUInt8.toInt8
+  | .int16, w => (w 0).toUInt16.toInt16
+  | .int32, w => (w 0).toUInt32.toInt32
+  | .int64, w => (w 0).toInt64
+  | .uint8, w => (w 0).toUInt8
+  | .uint16, w => (w 0).toUInt16
+  | .uint32, w => (w 0).toUInt32
+  | .uint64, w => w 0
+  | .float32, w => Float32.ofBits (w 0).toUInt32
+  | .float64, w => Float.ofBits (w 0)
+  | .complex64, w => ⟨Float32.ofBits (w 0).toUInt32, Float32.ofBits (w 1).toUInt32⟩
+  | .complex128, w => ⟨Float.ofBits (w 0), Float.ofBits (w 1)⟩
 
 end DType
 
@@ -162,5 +196,9 @@ instance : HasDType UInt32 := ⟨.uint32, (⟨.uint32, ·⟩), fun | ⟨.uint32,
 instance : HasDType UInt64 := ⟨.uint64, (⟨.uint64, ·⟩), fun | ⟨.uint64, a⟩ => some a | _ => none⟩
 instance : HasDType Float32 := ⟨.float32, (⟨.float32, ·⟩), fun | ⟨.float32, a⟩ => some a | _ => none⟩
 instance : HasDType Float := ⟨.float64, (⟨.float64, ·⟩), fun | ⟨.float64, a⟩ => some a | _ => none⟩
+instance : HasDType Complex64 :=
+  ⟨.complex64, (⟨.complex64, ·⟩), fun | ⟨.complex64, a⟩ => some a | _ => none⟩
+instance : HasDType Complex128 :=
+  ⟨.complex128, (⟨.complex128, ·⟩), fun | ⟨.complex128, a⟩ => some a | _ => none⟩
 
 end Numeric
