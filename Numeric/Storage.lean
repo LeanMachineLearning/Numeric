@@ -1,3 +1,12 @@
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
+import all Init.Data.FloatArray.Basic
+
 /-!
 # Storage
 
@@ -8,6 +17,8 @@ against that model, so that proofs about arrays only ever see `Array α`.
 
 To store a new element type `α` in arrays, declare `instance : Storage α := Storage.array α`.
 -/
+
+@[expose] public section
 
 universe u v w x
 
@@ -59,7 +70,7 @@ instance : Storage Float where
   get b i h := b.get i h
   get_eq b _ _ := by cases b; rfl
   empty c := FloatArray.emptyWithCapacity c
-  toArray_empty _ := rfl
+  toArray_empty _ := by simp [FloatArray.emptyWithCapacity]
   push := FloatArray.push
   toArray_push b _ := by cases b; rfl
 

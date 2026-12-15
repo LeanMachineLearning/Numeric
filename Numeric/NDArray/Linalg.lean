@@ -1,5 +1,12 @@
-import Numeric.NDArray.Broadcast
-import Numeric.NDArray.Manipulation
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
+public import Numeric.NDArray.Broadcast
+public import Numeric.NDArray.Manipulation
 
 /-!
 # Linear algebra
@@ -15,6 +22,8 @@ Each entry of a product is the sum `a[…, i, 0] * b[…, 0, l] + ⋯ + a[…, i
 accumulated from `0` from left to right (`getElem_matmulCore`). NumericTheory identifies it with
 `Matrix.mul` over a semiring.
 -/
+
+@[expose] public section
 
 universe u
 

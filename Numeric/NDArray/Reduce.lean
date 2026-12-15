@@ -1,4 +1,11 @@
-import Numeric.NDArray.Manipulation
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
+public import Numeric.NDArray.Manipulation
 
 /-!
 # Reductions
@@ -15,6 +22,8 @@ result.
 `sum`, `prod`, `max`, `min`, `all` and `any` are reductions, with the array API's arguments `axis` and
 `keepdims`.
 -/
+
+@[expose] public section
 
 universe u v
 

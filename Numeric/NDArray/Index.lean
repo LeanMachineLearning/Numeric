@@ -1,4 +1,11 @@
-import Numeric.NDArray.Manipulation
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
+public import Numeric.NDArray.Manipulation
 
 /-!
 # Basic indexing
@@ -17,6 +24,8 @@ The array API's basic indexing: a list of integers, slices `start:stop:step`, at
 `resolveIndex_valid` proves that a resolved index only selects positions inside the array, and
 `getElem_index` gives the entries of the result.
 -/
+
+@[expose] public section
 
 universe u
 

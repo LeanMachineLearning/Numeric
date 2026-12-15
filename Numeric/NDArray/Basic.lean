@@ -1,5 +1,12 @@
-import Numeric.Shape
-import Numeric.Storage
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
+public import Numeric.Shape
+public import Numeric.Storage
 
 /-!
 # N-dimensional arrays
@@ -13,6 +20,8 @@ The entry of `a` at a valid multi-index `i` is `a[i]`. Every operation of the li
 its shape and by a theorem giving `(op a)[i]` in terms of the entries of its arguments. Most operations
 are built with `NDArray.ofFn`, whose specification is `getElem_ofFn`.
 -/
+
+@[expose] public section
 
 universe u v w
 

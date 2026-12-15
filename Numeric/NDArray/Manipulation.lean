@@ -1,4 +1,11 @@
-import Numeric.NDArray.Basic
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
+public import Numeric.NDArray.Basic
 
 /-!
 # Manipulation
@@ -12,6 +19,8 @@ Most of them are instances of `gather`: the entry of the result at `j` is the en
 Axis arguments are natural numbers here. The array API also accepts negative axes, counted from the
 end: `normalizeAxis` converts them.
 -/
+
+@[expose] public section
 
 universe u v
 

@@ -1,4 +1,11 @@
-import Numeric.NDArray.Basic
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
+public import Numeric.NDArray.Basic
 
 /-!
 # Data types
@@ -8,6 +15,8 @@ their entries (`DType.type`) and their encoding as little-endian bytes. `AnyNDAr
 data type is known only when the program runs, as the arrays read from `.npy` files. `HasDType α`
 converts between `NDArray α` and `AnyNDArray`.
 -/
+
+@[expose] public section
 
 namespace Numeric
 

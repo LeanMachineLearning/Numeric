@@ -1,13 +1,20 @@
-import Numeric.Shape
-import Numeric.Storage
-import Numeric.NDArray.Basic
-import Numeric.NDArray.Broadcast
-import Numeric.NDArray.Manipulation
-import Numeric.NDArray.Reduce
-import Numeric.NDArray.Linalg
-import Numeric.NDArray.Index
-import Numeric.DType
-import Numeric.IO.Npy
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
+public import Numeric.Shape
+public import Numeric.Storage
+public import Numeric.NDArray.Basic
+public import Numeric.NDArray.Broadcast
+public import Numeric.NDArray.Manipulation
+public import Numeric.NDArray.Reduce
+public import Numeric.NDArray.Linalg
+public import Numeric.NDArray.Index
+public import Numeric.DType
+public import Numeric.IO.Npy
 
 /-!
 # Numeric

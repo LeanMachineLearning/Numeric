@@ -1,3 +1,10 @@
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
 /-!
 # Shapes and multi-indices
 
@@ -9,6 +16,8 @@ Arrays store their entries in row-major (C) order. `flatIndex` sends a valid mul
 position in that order and `unflattenIndex` goes back. `indices s` lists the valid multi-indices of
 `s` in that order.
 -/
+
+@[expose] public section
 
 namespace Numeric
 

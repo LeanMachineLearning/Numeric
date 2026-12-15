@@ -1,5 +1,12 @@
-import Numeric.DType
-import Numeric.NDArray.Manipulation
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
+public import Numeric.DType
+public import Numeric.NDArray.Manipulation
 
 /-!
 # `.npy` files
@@ -8,6 +15,8 @@ Reading and writing NumPy's `.npy` format (versions 1.0, 2.0 and 3.0 for reading
 a magic string, a header that is a Python dictionary literal with the keys `descr`, `fortran_order`
 and `shape`, and the entries in row-major order (or column-major order if `fortran_order` is true).
 -/
+
+@[expose] public section
 
 namespace Numeric
 

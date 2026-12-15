@@ -1,4 +1,11 @@
-import Numeric.NDArray.Basic
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
+public import Numeric.NDArray.Basic
 
 /-!
 # Broadcasting
@@ -14,6 +21,8 @@ count as axes of length `1`.
 * `NDArray.broadcastTo` and `NDArray.zipWith` broadcast arrays, and the arithmetic operators on
   arrays (`+`, `-`, `*`, `/`, …) are built on `zipWith`.
 -/
+
+@[expose] public section
 
 universe u v w
 
