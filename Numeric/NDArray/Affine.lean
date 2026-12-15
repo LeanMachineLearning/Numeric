@@ -103,6 +103,191 @@ theorem inBounds_dropLast_append {t : Shape} {j : List Nat} (h : t ≠ []) (hj :
   have hlen : j.dropLast.length = t.dropLast.length := by simp [hl]
   exact ⟨hj'.append_left hlen, (hj'.append_right hlen).1, hjsplit⟩
 
+theorem div_of_mul_add {q K r : Nat} (hr : r < K) : (q * K + r) / K = q := by
+  rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt hr, Nat.zero_add]
+
+theorem mod_of_mul_add {q K r : Nat} (hr : r < K) : (q * K + r) % K = r := by
+  rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hr]
+
+/-- A block of `len` entries starting at `p * S + o`, in a buffer of at least `P * S` entries, with
+`p < P` and `o + len ≤ S`, is inside the buffer. -/
+theorem slab_bound {P S p o len n : Nat} (hS : P * S ≤ n) (hp : p < P) (ho : o + len ≤ S) :
+    p * S + o + len ≤ n := by
+  have h := Nat.mul_le_mul_right S (Nat.succ_le_of_lt hp)
+  rw [Nat.succ_mul] at h
+  generalize p * S = x at *
+  generalize P * S = y at *
+  lia
+
+namespace Storage
+
+universe u
+
+variable {α : Type u} [Storage α]
+
+/-- Appends to `acc` the `len` entries of `src` from position `start` on. -/
+@[inline] def appendSlice (acc src : Buf α) (start len : Nat) (h : start + len ≤ size src) : Buf α :=
+  ufold len (fun l hl acc => push acc (get src (start + l) (by lia))) acc
+
+theorem toArray_appendSlice (acc src : Buf α) (start len : Nat) (h : start + len ≤ size src) :
+    toArray (appendSlice acc src start len h) = toArray acc ++
+      Array.ofFn (fun l : Fin len => (toArray src)[start + l.val]'(by rw [← size_eq]; lia)) := by
+  simp only [appendSlice, ufold_eq_fold, get_eq']
+  exact toArray_fold_push' len _ acc
+
+theorem dep_congr {β : Type u} {n K : Nat} (A : (q : Nat) → q < n → (r : Nat) → r < K → β)
+    {q q' r r' : Nat} (hq : q < n) (hq' : q' < n) (hr : r < K) (hr' : r' < K) (h₁ : q = q')
+    (h₂ : r = r') : A q hq r hr = A q' hq' r' hr' := by
+  subst h₁ h₂; rfl
+
+/-- A fold whose steps each append `K` entries appends them all, in order. -/
+theorem toArray_fold_chunks {K : Nat} : ∀ (n : Nat) (step : (q : Nat) → q < n → Buf α → Buf α)
+    (A : (q : Nat) → q < n → (r : Nat) → r < K → α)
+    (_ : ∀ q hq acc, toArray (step q hq acc) =
+      toArray acc ++ Array.ofFn (fun r : Fin K => A q hq r.val r.isLt))
+    (acc : Buf α),
+    toArray (Nat.fold n step acc) = toArray acc ++ Array.ofFn (fun k : Fin (n * K) =>
+      A (k / K) (div_lt_of_lt_mul' k.isLt) (k % K) (mod_lt_of_lt_mul' k.isLt))
+  | 0, _, _, _, acc => by simp
+  | n + 1, step, A, hstep, acc => by
+    have ih := toArray_fold_chunks n (fun q hq => step q (by lia)) (fun q hq => A q (by lia))
+      (fun q hq acc => hstep q (by lia) acc) acc
+    rw [Nat.fold_succ, hstep, ih, Array.append_assoc]
+    congr 1
+    apply Array.ext (by simp [Nat.succ_mul])
+    intro k h₁ h₂
+    simp only [Array.size_append, Array.size_ofFn] at h₁
+    rw [Array.getElem_ofFn]
+    by_cases hk : k < n * K
+    · rw [Array.getElem_append_left (by simpa using hk), Array.getElem_ofFn]
+    · rw [Array.getElem_append_right (by simp; lia), Array.getElem_ofFn]
+      have hpos : 0 < K := Nat.pos_of_ne_zero (by rintro rfl; simp at h₁)
+      have hq : k / K = n := by
+        apply Nat.le_antisymm
+        · exact Nat.lt_succ_iff.1 ((Nat.div_lt_iff_lt_mul hpos).2 (by rw [Nat.succ_mul]; lia))
+        · exact (Nat.le_div_iff_mul_le hpos).2 (by lia)
+      have hl : k % K = k - n * K := by
+        have := Nat.div_add_mod' k K
+        rw [hq] at this
+        lia
+      simp only [Array.size_ofFn]
+      exact dep_congr A _ _ _ _ hq.symm hl.symm
+
+/-- Gathers `P * (M * B)` entries of `src`: entry `(p * M + i) * B + b` is the entry of `src` at
+`p * S + off i + b`. The source is read as `P` slabs of `S` entries; each output row of `B` entries
+is a contiguous block of a slab, at the offset `off i`, computed once per row. -/
+@[inline] def gather3 (src : Buf α) (P M B S : Nat) (hS : P * S ≤ size src)
+    (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) : Buf α :=
+  ufold P (fun p hp acc =>
+    ufold M (fun i hi acc =>
+      appendSlice acc src (p * S + (off i hi).1) B (slab_bound hS hp (off i hi).2)) acc)
+    (empty (P * (M * B)))
+
+theorem toArray_gather3 (src : Buf α) (P M B S : Nat) (hS : P * S ≤ size src)
+    (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) :
+    toArray (gather3 src P M B S hS off) = Array.ofFn (fun k : Fin (P * (M * B)) =>
+      (toArray src)[k / (M * B) * S + (off (k % (M * B) / B) (div_lt_of_lt_mul'
+        (mod_lt_of_lt_mul' k.isLt))).1 + k % (M * B) % B]'(by
+          rw [← size_eq]
+          have := slab_bound hS (div_lt_of_lt_mul' k.isLt) (off (k % (M * B) / B) (div_lt_of_lt_mul'
+            (mod_lt_of_lt_mul' k.isLt))).2
+          have := mod_lt_of_lt_mul' (mod_lt_of_lt_mul' k.isLt)
+          lia)) := by
+  simp only [gather3, ufold_eq_fold]
+  rw [toArray_fold_chunks (K := M * B) P _ (fun p hp r hr => (toArray src)[p * S + (off (r / B)
+      (div_lt_of_lt_mul' hr)).1 + r % B]'(by
+        rw [← size_eq]
+        have := slab_bound hS hp (off (r / B) (div_lt_of_lt_mul' hr)).2
+        have := mod_lt_of_lt_mul' hr
+        lia))]
+  · simp
+  · intro p hp acc
+    rw [toArray_fold_chunks (K := B) M _ (fun i hi b hb => (toArray src)[p * S + (off i hi).1 + b]'(by
+        rw [← size_eq]
+        have := slab_bound hS hp (off i hi).2
+        lia))]
+    intro i hi acc
+    rw [toArray_appendSlice]
+
+theorem size_gather3 (src : Buf α) (P M B S : Nat) (hS : P * S ≤ size src)
+    (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) :
+    size (gather3 src P M B S hS off) = P * (M * B) := by
+  rw [size_eq, toArray_gather3, Array.size_ofFn]
+
+theorem getElem_toArray_gather3 (src : Buf α) (P M B S : Nat) (hS : P * S ≤ size src)
+    (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) {p i b : Nat} (hp : p < P) (hi : i < M)
+    (hb : b < B) (h : (p * M + i) * B + b < (toArray (gather3 src P M B S hS off)).size) :
+    (toArray (gather3 src P M B S hS off))[(p * M + i) * B + b] =
+      (toArray src)[p * S + (off i hi).1 + b]'(by
+        rw [← size_eq]; have := slab_bound hS hp (off i hi).2; lia) := by
+  have e : (p * M + i) * B + b = p * (M * B) + (i * B + b) := by
+    rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+  have hib : i * B + b < M * B := by
+    have := Nat.mul_le_mul_right B (Nat.succ_le_of_lt hi)
+    rw [Nat.succ_mul] at this
+    generalize i * B = x at *
+    generalize M * B = y at *
+    lia
+  simp only [toArray_gather3, Array.getElem_ofFn]
+  have h1 : ((p * M + i) * B + b) / (M * B) = p := by rw [e, div_of_mul_add hib]
+  have h2 : ((p * M + i) * B + b) % (M * B) = i * B + b := by rw [e, mod_of_mul_add hib]
+  have h3 : (i * B + b) / B = i := div_of_mul_add hb
+  have h4 : (i * B + b) % B = b := mod_of_mul_add hb
+  congr 1
+  have h5 : off (((p * M + i) * B + b) % (M * B) / B) (div_lt_of_lt_mul'
+      (mod_lt_of_lt_mul' (by rw [toArray_gather3, Array.size_ofFn] at h; exact h))) = off i hi := by
+    congr 1
+    rw [h2, h3]
+  rw [h5, h1, h2, h4]
+
+/-- A source of `concatRows`: a buffer read as `P` rows of `len` entries. -/
+structure RowSrc (α : Type u) [Storage α] (P : Nat) where
+  /-- The buffer. -/
+  buf : Buf α
+  /-- The length of a row. -/
+  len : Nat
+  le : P * len ≤ size buf
+
+theorem RowSrc.bound {P : Nat} (x : RowSrc α P) {p : Nat} (hp : p < P) :
+    p * x.len + x.len ≤ size x.buf :=
+  slab_bound (o := 0) x.le hp (by lia)
+
+/-- Appends row `p` of each source of `srcs` to `acc`, in order. -/
+@[specialize] def appendRows {P : Nat} (p : Nat) (hp : p < P) (acc : Buf α) :
+    List (RowSrc α P) → Buf α
+  | [] => acc
+  | x :: xs => appendRows p hp (appendSlice acc x.buf (p * x.len) x.len (x.bound hp)) xs
+
+/-- The rows of the sources `srcs` side by side: row `p` of the result is row `p` of each source
+of `srcs`, in order. Each row of a source is copied as a contiguous block. -/
+@[inline] def concatRows (P : Nat) (srcs : List (RowSrc α P)) : Buf α :=
+  ufold P (fun p hp acc => appendRows p hp acc srcs) (empty (P * (srcs.map (·.len)).sum))
+
+theorem size_appendSlice (acc src : Buf α) (start len : Nat) (h : start + len ≤ size src) :
+    size (appendSlice acc src start len h) = size acc + len := by
+  rw [size_eq, size_eq, toArray_appendSlice, Array.size_append, Array.size_ofFn]
+
+theorem size_appendRows {P : Nat} (p : Nat) (hp : p < P) : ∀ (acc : Buf α) (srcs : List (RowSrc α P)),
+    size (appendRows p hp acc srcs) = size acc + (srcs.map (·.len)).sum
+  | acc, [] => by simp [appendRows]
+  | acc, x :: xs => by
+    rw [appendRows, size_appendRows, size_appendSlice, List.map_cons, List.sum_cons, Nat.add_assoc]
+
+theorem size_concatRows (P : Nat) (srcs : List (RowSrc α P)) :
+    size (concatRows P srcs) = P * (srcs.map (·.len)).sum := by
+  have key : ∀ (n : Nat) (hn : n ≤ P), size (Nat.fold n (fun p hp acc => appendRows p (by lia) acc srcs)
+      (empty (P * (srcs.map (·.len)).sum) : Buf α)) = n * (srcs.map (·.len)).sum := by
+    intro n
+    induction n with
+    | zero => intro; simp [size_eq]
+    | succ n ih =>
+      intro hn
+      rw [Nat.fold_succ, size_appendRows, ih (by lia), Nat.succ_mul]
+  simp only [concatRows, ufold_eq_fold]
+  exact key P (Nat.le_refl _)
+
+end Storage
+
 namespace NDArray
 
 universe u v

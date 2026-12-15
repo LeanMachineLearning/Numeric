@@ -74,10 +74,6 @@ theorem InBounds.drop_of_append {j : List Nat} {s t : Shape} (h : InBounds j (s 
   rw [← List.take_append_drop s.length j] at h
   exact h.append_right (by simp; lia)
 
-theorem take_append_getElem_cons_drop {β : Type u} (s : List β) {k : Nat} (hk : k < s.length) :
-    s.take k ++ s[k] :: s.drop (k + 1) = s := by
-  rw [← List.drop_eq_getElem_cons hk, List.take_append_drop]
-
 /-- An array of shape `s` with no entries. -/
 def NDArray.emptyWithShape {α : Type u} [Storage α] (s : Shape) (h : s.size = 0) : NDArray α :=
   NDArray.ofFn s fun _ hj => absurd (flatIndex_lt hj) (by rw [h]; exact Nat.not_lt_zero _)
@@ -116,15 +112,26 @@ theorem take_inBounds {a : NDArray α} {ind : NDArray Int} {axis : Nat} (hax : a
   conv => rhs; rw [← take_append_getElem_cons_drop a.shape hax']
   exact inBounds_append h1 ⟨hw, h3⟩
 
+theorem IndicesIn.wrapIndex_lt_toArray {ind : NDArray Int} {n : Nat} (h : IndicesIn ind n) {i : Nat}
+    (hi : i < ind.toArray.size) : wrapIndex n ind.toArray[i] < n := by
+  have hmem : ind.toArray[i] ∈ ind.toList := by simp [NDArray.toList]
+  exact Numeric.wrapIndex_lt (h _ hmem).1 (h _ hmem).2
+
+/-- `take` along an axis of length `n`. -/
+def takeBy (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.shape.length) (n : Nat)
+    (hn : n = a.shape[axis]) (h : IndicesIn ind n) : NDArray α :=
+  a.gatherAxis axis hax ind.shape (takeShape a.shape ind.shape axis) rfl fun i hi =>
+    ⟨wrapIndex n (ind.toArray[i]'(by rw [size_toArray]; exact hi)), by
+      rw [← hn]; exact IndicesIn.wrapIndex_lt_toArray h _⟩
+
 /-- The positions `ind` along `axis`, as the array API's `take` (with index arrays of any shape, as
 NumPy): the entry of the result at `j` is the entry of `a` at `j` with the coordinates of `ind`
-replaced by the entry of `ind` they designate. -/
+replaced by the entry of `ind` they designate. Each output row of the axes after `axis` is copied
+as a contiguous block. -/
 def take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
     (h : IndicesIn ind (a.shape.getD axis 0)) : NDArray α :=
-  ofFn (takeShape a.shape ind.shape axis) fun j hj =>
-    have hm := (takeShape_parts hax hj).2.1
-    a[j.take axis ++ wrapIndex (a.shape.getD axis 0) ind[(j.drop axis).take ind.ndim] ::
-      j.drop (axis + ind.ndim)]'(take_inBounds hax h hj hm)
+  a.takeBy ind axis hax (a.shape.getD axis 0) (by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax, Option.getD_some]) h
 
 /-- `take` as in NumPy: along `axis`, possibly negative, or of the flattened array if `axis` is
 `none`; a 0-dimensional array accepts the axes `0` and `-1`, and is then flattened. Returns `none`
@@ -267,18 +274,76 @@ theorem maskIndex_inBounds {a : NDArray α} {mask : NDArray Bool}
     rw [← List.take_append_drop mask.ndim a.shape]
     exact inBounds_append hin hj.2
 
+/-- The row-major positions of the entries of `mask` that are `true`, in increasing order. -/
+def maskPositions (mask : NDArray Bool) : Array Nat :=
+  ufold mask.shape.size (fun i hi acc =>
+    if mask.toArray[i]'(by rw [size_toArray]; exact hi) then acc.push i else acc) #[]
+
+theorem fold_maskPositions (xs : Array Bool) : ∀ (n : Nat) (hn : n ≤ xs.size),
+    (Nat.fold n (fun i hi acc => if xs[i]'(by lia) then acc.push i else acc) #[]).toList =
+      ((xs.toList.take n).zipIdx.filter (·.1)).map (·.2)
+  | 0, _ => by simp
+  | n + 1, hn => by
+    rw [Nat.fold_succ, List.take_add_one, List.zipIdx_append]
+    have ih := fold_maskPositions xs n (by lia)
+    have hl : (xs.toList.take n).length = n := by simp; lia
+    have hx : xs.toList[n]? = some xs[n] := by simp [show n < xs.size by lia]
+    rw [hx, Option.toList_some, List.zipIdx_singleton, hl, Nat.zero_add, List.filter_append,
+      List.map_append, ← ih]
+    split
+    · rename_i hx
+      simp [hx]
+    · rename_i hx
+      simp [hx]
+
+theorem toList_maskPositions (mask : NDArray Bool) :
+    (maskPositions mask).toList = ((mask.toList.zipIdx.filter (·.1)).map (·.2)) := by
+  have := fold_maskPositions mask.toArray mask.shape.size (by simp)
+  rw [List.take_of_length_le (by simp)] at this
+  simp only [maskPositions, ufold_eq_fold, NDArray.toList]
+  exact this
+
+theorem maskPositions_lt (mask : NDArray Bool) :
+    ∀ i (hi : i < (maskPositions mask).size), (maskPositions mask)[i] < mask.shape.size := by
+  intro i hi
+  have hmem : (maskPositions mask)[i] ∈ (maskPositions mask).toList := by simp
+  rw [toList_maskPositions] at hmem
+  simp only [List.mem_map, List.mem_filter] at hmem
+  obtain ⟨⟨x, k⟩, ⟨hk, -⟩, e⟩ := hmem
+  have := (List.mem_zipIdx' hk).1
+  simp only [length_toList] at this
+  simp only at e
+  lia
+
+theorem nonzeroIndicesBy_eq_maskPositions (mask : NDArray Bool) :
+    nonzeroIndicesBy id mask = (maskPositions mask).toList.map (unflattenIndex mask.shape) := by
+  rw [toList_maskPositions, List.map_map]
+  rfl
+
+theorem size_maskPositions (mask : NDArray Bool) :
+    (maskPositions mask).size = (nonzeroIndicesBy id mask).length := by
+  rw [nonzeroIndicesBy_eq_maskPositions, List.length_map, Array.length_toList]
+
+/-- Boolean-mask indexing with the positions `pos` of the `true` entries of the mask, for the subarrays
+of `B` entries. -/
+def maskIndexBy (a : NDArray α) (mask : NDArray Bool) (h : a.shape.take mask.ndim = mask.shape)
+    (pos : Array Nat) (hpos : ∀ i (hi : i < pos.size), pos[i] < mask.shape.size) (B : Nat)
+    (hB : B = Shape.size (a.shape.drop mask.ndim)) : NDArray α :=
+  a.gatherMid (pos.size :: a.shape.drop mask.ndim) 1 pos.size B a.shape.size (by simp [hB])
+    (by lia) fun k hk => ⟨pos[k] * B, by
+      have e : a.shape.size = mask.shape.size * B := by
+        rw [hB, ← h, ← size_append, List.take_append_drop]
+      rw [e]
+      exact gatherAxis_off_bound (hpos k hk)⟩
+
 /-- Boolean-mask indexing `a[mask]`, for a mask with the shape of the leading axes of `a`: the
 subarrays of `a` at the positions where `mask` is true, in row-major order, along a new first axis.
 The entry at `k :: j` is the entry of `a` at the `k`-th multi-index of `nonzeroIndicesBy id mask`
-followed by `j`. -/
+followed by `j`. Each subarray is copied as a contiguous block. -/
 def maskIndex (a : NDArray α) (mask : NDArray Bool) (h : a.shape.take mask.ndim = mask.shape) :
     NDArray α :=
-  let idx := (nonzeroIndicesBy id mask).toArray
-  ofFn ((nonzeroIndicesBy id mask).length :: a.shape.drop mask.ndim) fun j hj =>
-    have hk : j.headD 0 < idx.size := by
-      match j, hj with
-      | _ :: _, hj => simpa [idx] using hj.1
-    a[idx[j.headD 0] ++ j.tail]'(by simpa [idx] using maskIndex_inBounds h hj)
+  a.maskIndexBy mask h (maskPositions mask) (maskPositions_lt mask)
+    (Shape.size (a.shape.drop mask.ndim)) rfl
 
 /-- Boolean-mask indexing `a[mask]` as in NumPy. Returns `none` where NumPy raises: a mask with more
 axes than `a`, or whose shape is not the shape of the leading axes of `a`. NumPy also accepts an axis

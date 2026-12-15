@@ -90,6 +90,68 @@ variable {α : Type u} [Storage α]
     (hg : ∀ j, InBounds j t → InBounds (g j) a.shape) : NDArray α :=
   ofFn t fun j hj => a[g j]'(hg j hj)
 
+/-! ### Gathers along an axis -/
+
+/-- The array of shape `t` whose entries, in row-major order, are entries of `a` read by
+`Storage.gather3`: entry `(p * M + i) * B + b` is the entry of `a` at the row-major position
+`p * S + off i + b`. Each row of `B` entries is copied from a contiguous block of `a`. -/
+@[specialize] def gatherMid (a : NDArray α) (t : Shape) (P M B S : Nat) (ht : t.size = P * (M * B))
+    (hS : P * S ≤ a.shape.size) (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) : NDArray α where
+  shape := t
+  buf := Storage.gather3 a.buf P M B S (by rw [a.size_buf]; exact hS) off
+  size_buf := by rw [Storage.size_gather3, ht]
+
+end NDArray
+
+theorem take_append_getElem_cons_drop {β : Type u} (s : List β) {k : Nat} (hk : k < s.length) :
+    s.take k ++ s[k] :: s.drop (k + 1) = s := by
+  rw [← List.drop_eq_getElem_cons hk, List.take_append_drop]
+
+theorem insertIdx_eq_take_cons_drop {β : Type u} {x : β} :
+    ∀ {l : List β} {k : Nat}, k ≤ l.length → l.insertIdx k x = l.take k ++ x :: l.drop k
+  | l, 0, _ => by simp [List.insertIdx_zero]
+  | a :: l, k + 1, h => by
+    rw [List.insertIdx_succ_cons, insertIdx_eq_take_cons_drop (by simp at h; lia)]
+    simp
+  | [], _ + 1, h => by simp at h
+
+theorem size_take_mul_drop {s : Shape} {k : Nat} (hk : k < s.length) :
+    size (s.take k) * (s[k] * size (s.drop (k + 1))) = size s := by
+  conv => rhs; rw [← take_append_getElem_cons_drop s hk]
+  rw [size_append, size_cons]
+
+theorem size_gatherAxis {s mid t : Shape} {k : Nat} (ht : t = s.take k ++ (mid ++ s.drop (k + 1))) :
+    t.size = size (s.take k) * (size mid * size (s.drop (k + 1))) := by
+  rw [ht, size_append, size_append]
+
+theorem gatherAxis_off_bound {x n B : Nat} (hx : x < n) : x * B + B ≤ n * B := by
+  have := Nat.mul_le_mul_right B (Nat.succ_le_of_lt hx)
+  rwa [Nat.succ_mul] at this
+
+namespace NDArray
+
+variable {α : Type u} [Storage α]
+
+/-- `gatherAxis`, with the number `B` of entries of the axes after `k` computed once. -/
+@[specialize] def gatherAxisAux (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (mid t : Shape)
+    (ht : t = a.shape.take k ++ (mid ++ a.shape.drop (k + 1))) (B : Nat)
+    (hB : B = Shape.size (a.shape.drop (k + 1)))
+    (σ : (i : Nat) → i < mid.size → {x : Nat // x < a.shape[k]'hk}) : NDArray α :=
+  a.gatherMid t (Shape.size (a.shape.take k)) mid.size B (a.shape[k]'hk * B)
+    (by rw [hB]; exact size_gatherAxis ht)
+    (by rw [hB, size_take_mul_drop hk]; exact Nat.le_refl _)
+    fun i hi => ⟨(σ i hi).1 * B, gatherAxis_off_bound (σ i hi).2⟩
+
+/-- Replaces the axis `k` of `a` by the axes `mid`, along which the entries are those of `a` at the
+positions `σ i` of the axis `k`: the entry at `j₁ ++ j₂ ++ j₃` (`j₁` of length `k`, `j₂` of length
+`mid.length`) is the entry of `a` at `j₁ ++ σ (flatIndex mid j₂) :: j₃`. The axes before and after
+`k` are read as two merged axes, so that each output row of the axes after `k` is a contiguous
+copy. -/
+@[specialize] def gatherAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (mid t : Shape)
+    (ht : t = a.shape.take k ++ (mid ++ a.shape.drop (k + 1)))
+    (σ : (i : Nat) → i < mid.size → {x : Nat // x < a.shape[k]'hk}) : NDArray α :=
+  a.gatherAxisAux k hk mid t ht _ rfl σ
+
 /-! ### Reshape -/
 
 /-- Gives `a` the shape `s`, which must have as many entries. The entries keep their row-major
@@ -259,17 +321,15 @@ theorem dot_eraseIdx : ∀ (k : Nat) (j : List Nat) (cs : List Int), k ≤ cs.le
   | _, [], _, _, hl => by simp at hl
   | _ + 1, _ :: _, [], hk, _ => by simp at hk
 
-/-- Inserts an axis of length `1` at position `k`. This is an affine gather. -/
-@[specialize] def expandDims (a : NDArray α) (k : Nat) (hk : k ≤ a.ndim) : NDArray α :=
-  a.gatherCert (a.shape.insertIdx k 1) (fun j => j.eraseIdx k) (fun _ hj => inBounds_eraseIdx hk hj)
-    0 ((cstrides a.shape).insertIdx k 0)
-    (by rw [List.length_insertIdx_of_le_length (by simpa [ndim] using hk),
-      List.length_insertIdx_of_le_length hk]; simp)
-    fun j hj => by
-      have hl := hj.length_eq
-      rw [List.length_insertIdx_of_le_length hk] at hl
-      rw [flatIndex_eq_dot, Int.zero_add,
-        dot_eraseIdx _ _ _ (by simpa [ndim] using hk) (by simpa using hl)]
+theorem size_insertIdx_one {s : Shape} {k : Nat} (hk : k ≤ s.length) :
+    Shape.size (s.insertIdx k 1) = s.size := by
+  rw [insertIdx_eq_take_cons_drop hk, size_append, size_cons, Nat.one_mul, ← size_append,
+    List.take_append_drop]
+
+/-- Inserts an axis of length `1` at position `k`. The entries keep their row-major order: this is a
+reshape, which copies nothing. -/
+def expandDims (a : NDArray α) (k : Nat) (hk : k ≤ a.ndim) : NDArray α :=
+  a.reshape (a.shape.insertIdx k 1) (size_insertIdx_one hk)
 
 /-- Inserts an axis of length `1` at position `k`, if `k ≤ a.ndim`. -/
 def expandDims? (a : NDArray α) (k : Nat) : Option (NDArray α) :=

@@ -24,6 +24,61 @@ namespace Numeric
 
 open Shape
 
+namespace Storage
+
+universe w
+
+variable {α : Type w} [Storage α]
+
+/-- Entry `r` of row `p` of `concatRows P srcs`: entry `r` of the rows `p` of the sources, placed
+side by side. -/
+@[expose] def rowEntry {P : Nat} (p : Nat) (hp : p < P) :
+    (srcs : List (RowSrc α P)) → (r : Nat) → r < (srcs.map (·.len)).sum → α
+  | [], r, hr => absurd hr (by simp)
+  | x :: xs, r, hr =>
+    if h : r < x.len then (toArray x.buf)[p * x.len + r]'(by
+      rw [← size_eq]; have := x.bound hp; lia)
+    else rowEntry p hp xs (r - x.len) (by simp at hr; lia)
+
+theorem toArray_appendRows {P : Nat} (p : Nat) (hp : p < P) : ∀ (acc : Buf α) (srcs : List (RowSrc α P)),
+    toArray (appendRows p hp acc srcs) = toArray acc ++
+      Array.ofFn (fun r : Fin (srcs.map (·.len)).sum => rowEntry p hp srcs r.val r.isLt)
+  | acc, [] => by simp [appendRows]
+  | acc, x :: xs => by
+    rw [appendRows, toArray_appendRows, toArray_appendSlice, Array.append_assoc]
+    congr 1
+    apply Array.ext (by simp)
+    intro r h₁ h₂
+    simp only [Array.size_append, Array.size_ofFn] at h₁
+    rw [Array.getElem_ofFn]
+    simp only [rowEntry]
+    by_cases hr : r < x.len
+    · rw [Array.getElem_append_left (by simpa using hr), Array.getElem_ofFn]
+      simp only [hr, ↓reduceDIte]
+    · rw [Array.getElem_append_right (by simp; lia), Array.getElem_ofFn]
+      simp only [hr, ↓reduceDIte, Array.size_ofFn]
+
+theorem toArray_concatRows (P : Nat) (srcs : List (RowSrc α P)) :
+    toArray (concatRows P srcs) = Array.ofFn (fun k : Fin (P * (srcs.map (·.len)).sum) =>
+      rowEntry (k / (srcs.map (·.len)).sum) (div_lt_of_lt_mul' k.isLt) srcs
+        (k % (srcs.map (·.len)).sum) (mod_lt_of_lt_mul' k.isLt)) := by
+  simp only [concatRows, ufold_eq_fold]
+  rw [toArray_fold_chunks P _ (fun p hp r hr => rowEntry p hp srcs r hr)]
+  · simp
+  · intro p hp acc
+    exact toArray_appendRows p hp acc srcs
+
+/-- Entry `p * L + r` of `concatRows`, for rows of `L` entries, is entry `r` of row `p`. -/
+theorem getElem_toArray_concatRows (P : Nat) (srcs : List (RowSrc α P)) {p r : Nat} (hp : p < P)
+    (hr : r < (srcs.map (·.len)).sum)
+    (h : p * (srcs.map (·.len)).sum + r < (toArray (concatRows P srcs)).size) :
+    (toArray (concatRows P srcs))[p * (srcs.map (·.len)).sum + r] = rowEntry p hp srcs r hr := by
+  simp only [toArray_concatRows, Array.getElem_ofFn]
+  exact dep_congr (fun p hp r hr => rowEntry p hp srcs r hr) _ _ _ _ (div_of_mul_add hr)
+    (mod_of_mul_add hr)
+
+end Storage
+
 namespace NDArray
 
 universe u v

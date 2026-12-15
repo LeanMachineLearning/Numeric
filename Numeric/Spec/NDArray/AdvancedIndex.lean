@@ -47,7 +47,14 @@ theorem getElem_take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : ax
       a[j.take axis ++ wrapIndex (a.shape.getD axis 0)
           (ind[(j.drop axis).take ind.ndim]'(takeShape_parts hax (by simpa using hj)).2.1) ::
         j.drop (axis + ind.ndim)]'(take_inBounds hax h (by simpa using hj) (takeShape_parts hax (by simpa using hj)).2.1) := by
-  simp [take]
+  have hax' : axis < a.shape.length := hax
+  have hn : a.shape.getD axis 0 = a.shape[axis] := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax', Option.getD_some]
+  have e : a.take ind axis hax h = a.takeBy ind axis hax' (a.shape.getD axis 0) hn h := rfl
+  rw [getElem_of_eq e]
+  refine (getElem_gatherAxis a axis hax' ind.shape _ rfl _ j _).trans ?_
+  refine getElem_congr ?_ _
+  simp only [ndim, getElem_eq_toArray]
 
 /-- `take?` succeeds along a valid axis of an array with axes, with valid indices. -/
 theorem take?_eq {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} (hnd : a.ndim ≠ 0)
@@ -101,15 +108,42 @@ theorem takeAlongAxis?_eq {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : N
 
 @[simp] theorem shape_maskIndex (a : NDArray α) (mask : NDArray Bool)
     (h : a.shape.take mask.ndim = mask.shape) :
-    (a.maskIndex mask h).shape = (nonzeroIndicesBy id mask).length :: a.shape.drop mask.ndim := by rfl
+    (a.maskIndex mask h).shape = (nonzeroIndicesBy id mask).length :: a.shape.drop mask.ndim := by
+  show (maskPositions mask).size :: _ = _
+  rw [size_maskPositions]
 
 theorem getElem_maskIndex (a : NDArray α) (mask : NDArray Bool) (h : a.shape.take mask.ndim = mask.shape)
     (j : List Nat) (hj : InBounds j (a.maskIndex mask h).shape) :
     (a.maskIndex mask h)[j] =
       a[(nonzeroIndicesBy id mask)[j.headD 0]'(by
           match j, hj with
-          | _ :: _, hj => exact hj.1) ++ j.tail]'(maskIndex_inBounds h (by simpa using hj)) := by
-  simp [maskIndex]
+          | _ :: _, hj => exact Nat.lt_of_lt_of_eq hj.1 (size_maskPositions mask)) ++ j.tail]'(
+        maskIndex_inBounds h (by simpa using hj)) := by
+  match j, hj with
+  | k :: rest, hj =>
+    have hk : k < (maskPositions mask).size := hj.1
+    have hrest : InBounds rest (a.shape.drop mask.ndim) := hj.2
+    have hpos := maskPositions_lt mask k hk
+    have hsplit : mask.shape ++ a.shape.drop mask.ndim = a.shape := by
+      rw [← h, List.take_append_drop]
+    have hidx : (nonzeroIndicesBy id mask)[k]'(Nat.lt_of_lt_of_eq hk (size_maskPositions mask)) =
+        unflattenIndex mask.shape (maskPositions mask)[k] := by
+      simp only [nonzeroIndicesBy_eq_maskPositions, List.getElem_map, Array.getElem_toList]
+    have e1 : flatIndex (a.maskIndex mask h).shape (k :: rest) =
+        (0 * (maskPositions mask).size + k) * Shape.size (a.shape.drop mask.ndim) +
+          flatIndex (a.shape.drop mask.ndim) rest := by
+      rw [shape_maskIndex, flatIndex_cons_cons]
+      simp
+    have e2 : flatIndex a.shape (unflattenIndex mask.shape (maskPositions mask)[k] ++ rest) =
+        0 * a.shape.size + (maskPositions mask)[k] * Shape.size (a.shape.drop mask.ndim) +
+          flatIndex (a.shape.drop mask.ndim) rest := by
+      conv => lhs; rw [← hsplit]
+      rw [flatIndex_append (by simp), flatIndex_unflattenIndex hpos]
+      simp
+    rw [getElem_eq_toArray, getElem_eq_toArray]
+    simp only [List.headD_cons, List.tail_cons, hidx, e1, e2]
+    unfold maskIndex maskIndexBy
+    exact getElem_toArray_gatherMid _ _ _ _ _ _ _ _ _ (by lia) hk (flatIndex_lt hrest) _
 
 theorem maskIndex?_eq {a : NDArray α} {mask : NDArray Bool} (h : a.shape.take mask.ndim = mask.shape) :
     a.maskIndex? mask = some (a.maskIndex mask h) := by
