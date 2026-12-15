@@ -77,6 +77,39 @@ theorem foldFirst_eq (f : α → α → α) (init : α) (a : NDArray α) :
       | x :: xs => xs.foldl f x :=
   Storage.foldFirst_eq f init a.buf
 
+@[simp] theorem shape_mapSame (f : α → α) (a : NDArray α) : (mapSame f a).shape = a.shape := by
+  rfl
+
+theorem mapSame_eq_map (f : α → α) (a : NDArray α) : mapSame f a = map f a := by
+  apply ext (by rfl)
+  intro i ha hb
+  rw [getElem_eq_toArray, getElem_eq_toArray]
+  simp [toArray, mapSame, map]
+
+@[simp] theorem getElem_mapSame (f : α → α) (a : NDArray α) (i : List Nat)
+    (h : InBounds i (mapSame f a).shape) : (mapSame f a)[i] = f (a[i]'h) := by
+  rw [getElem_of_eq (mapSame_eq_map f a), getElem_map]
+  rfl
+
+@[simp] theorem shape_zipWithSameShapeSame (f : α → β → α) (a : NDArray α)
+    (b : NDArray β) (h : a.shape = b.shape) : (zipWithSameShapeSame f a b h).shape = a.shape := by
+  rfl
+
+theorem zipWithSameShapeSame_eq (f : α → β → α) (a : NDArray α)
+    (b : NDArray β) (h : a.shape = b.shape) :
+    zipWithSameShapeSame f a b h = zipWithSameShape f a b h := by
+  apply ext (by rfl)
+  intro i ha hb
+  rw [getElem_eq_toArray, getElem_eq_toArray]
+  simp [toArray, zipWithSameShapeSame, zipWithSameShape]
+
+@[simp] theorem getElem_zipWithSameShapeSame (f : α → β → α)
+    (a : NDArray α) (b : NDArray β) (h : a.shape = b.shape) (i : List Nat)
+    (hi : InBounds i (zipWithSameShapeSame f a b h).shape) :
+    (zipWithSameShapeSame f a b h)[i] = f (a[i]'hi) (b[i]'(h ▸ hi)) := by
+  rw [getElem_of_eq (zipWithSameShapeSame_eq f a b h), getElem_zipWithSameShape]
+  rfl
+
 end NDArray
 
 end Numeric

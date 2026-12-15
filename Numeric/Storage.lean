@@ -313,6 +313,9 @@ theorem toArray_fold_mapSameStep (f : α → α) (b : Buf α) : ∀ (k : Nat) (h
   have : i < size b := by simp [size_eq] at h₁ ⊢; lia
   simp [this]
 
+@[simp] theorem size_mapSame (f : α → α) (b : Buf α) : size (mapSame f b) = size b := by
+  simp [size_eq]
+
 /-- One step of `zipWithSame`: combines the entries at position `i`. -/
 @[inline] def zipWithSameStep (f : α → β → α) (b : Buf α) (c : Buf β) (h : size b = size c)
     (i : Nat) (hi : i < size b) (d : {d : Buf α // size d = size b}) :
@@ -363,6 +366,136 @@ theorem toArray_fold_zipWithSameStep (f : α → β → α) (b : Buf α) (c : Bu
   intro i h₁ h₂
   have : i < size b := by simp [size_eq] at h₁ ⊢; lia
   simp [this]
+
+@[simp] theorem size_zipWithSame (f : α → β → α) (b : Buf α) (c : Buf β) (h : size b = size c) :
+    size (zipWithSame f b c h) = size b := by
+  have h' : (toArray b).size = (toArray c).size := by rw [← size_eq, ← size_eq, h]
+  simp [size_eq, h']
+
+/-! ### Rewriting a buffer row by row, in place -/
+
+/-- `inner` divides the positions below `outer * inner` into rows. -/
+theorem lt_mul_of_row {outer inner q l : Nat} (hq : q < outer) (hl : l < inner) :
+    q * inner + l < outer * inner := by
+  have : (q + 1) * inner ≤ outer * inner := Nat.mul_le_mul_right _ hq
+  rw [Nat.succ_mul] at this
+  lia
+
+theorem div_row {inner q l : Nat} (hl : l < inner) : (q * inner + l) / inner = q := by
+  rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt hl, Nat.zero_add]
+
+theorem mod_row {inner q l : Nat} (hl : l < inner) : (q * inner + l) % inner = l := by
+  rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hl]
+
+/-- The entry of `mapRowsSame` at position `k`: `f (row q) l x` for the old entry `x` of row `q`,
+column `l`. -/
+def mapRowsEntry {β : Type v} (outer inner : Nat) (row : (q : Nat) → q < outer → β)
+    (f : β → (l : Nat) → l < inner → α → α) (k : Nat) (hk : k < outer * inner) (x : α) : α :=
+  f (row (k / inner) (div_lt_of_lt_mul' hk)) (k % inner) (mod_lt_of_lt_mul' hk) x
+
+/-- Replaces the entry at position `q * inner + l` of `b` by `f (row q) l` of it, for `q < outer`
+and `l < inner`, row by row and in place when `b` is not shared. `row q` is computed once per
+row. -/
+@[inline] def mapRowsSame {β : Type v} (outer inner : Nat) (row : (q : Nat) → q < outer → β)
+    (f : β → (l : Nat) → l < inner → α → α) (b : Buf α) (h : size b = outer * inner) : Buf α :=
+  (ufold outer (fun q hq (c : {c : Buf α // size c = outer * inner}) =>
+    let r := row q hq
+    let base := q * inner
+    ufold inner (fun l hl (c : {c : Buf α // size c = outer * inner}) =>
+      ⟨set c.1 (base + l) (f r l hl (get c.1 (base + l) (by rw [c.2]; exact lt_mul_of_row hq hl)))
+        (by rw [c.2]; exact lt_mul_of_row hq hl), by rw [size_set, c.2]⟩) c)
+    ⟨b, h⟩).1
+
+/-- The invariant of `mapRowsSame`: the entries before position `m` are rewritten. -/
+def MapRowsInv {β : Type v} (outer inner : Nat) (row : (q : Nat) → q < outer → β)
+    (f : β → (l : Nat) → l < inner → α → α) (b : Buf α) (h : size b = outer * inner) (c : Buf α)
+    (m : Nat) : Prop :=
+  toArray c = (toArray b).mapFinIdx fun k x hk =>
+    if k < m then mapRowsEntry outer inner row f k (by rw [← h, size_eq]; exact hk) x else x
+
+theorem MapRowsInv.step {β : Type v} {outer inner : Nat} {row : (q : Nat) → q < outer → β}
+    {f : β → (l : Nat) → l < inner → α → α} {b : Buf α} {h : size b = outer * inner} {c : Buf α}
+    {q l : Nat} (hq : q < outer) (hl : l < inner) (hc : size c = outer * inner)
+    (inv : MapRowsInv outer inner row f b h c (q * inner + l)) :
+    MapRowsInv outer inner row f b h
+      (set c (q * inner + l) (f (row q hq) l hl (get c (q * inner + l)
+        (by rw [hc]; exact lt_mul_of_row hq hl))) (by rw [hc]; exact lt_mul_of_row hq hl))
+      (q * inner + l + 1) := by
+  unfold MapRowsInv at inv ⊢
+  have hm := lt_mul_of_row hq hl
+  apply Array.ext (by simp [inv])
+  intro k h₁ h₂
+  simp only [toArray_set, get_eq', Array.getElem_set, inv, Array.getElem_mapFinIdx]
+  by_cases hk : q * inner + l = k
+  · subst hk
+    simp only [↓reduceIte, Nat.lt_irrefl, Nat.lt_add_one]
+    unfold mapRowsEntry
+    have e1 := div_row (q := q) hl
+    have e2 := mod_row (q := q) hl
+    congr 1 <;> first | exact (e1 ▸ rfl) | skip
+    · congr 1 <;> simp [e1]
+    · simp [e2]
+  · simp only [hk, ↓reduceIte]
+    by_cases h' : k < q * inner + l
+    · simp [h', show k < q * inner + l + 1 by lia]
+    · simp [h', show ¬ k < q * inner + l + 1 by lia]
+
+theorem mapRowsSame_inner {β : Type v} {outer inner : Nat} {row : (q : Nat) → q < outer → β}
+    {f : β → (l : Nat) → l < inner → α → α} {b : Buf α} {h : size b = outer * inner}
+    {q : Nat} (hq : q < outer) :
+    ∀ (L : Nat) (hL : L ≤ inner) (c : {c : Buf α // size c = outer * inner}),
+      MapRowsInv outer inner row f b h c.1 (q * inner) →
+      MapRowsInv outer inner row f b h (Nat.fold L (fun l hl (c : {c : Buf α // size c = outer * inner}) =>
+        (⟨set c.1 (q * inner + l) (f (row q hq) l (by lia) (get c.1 (q * inner + l)
+          (by rw [c.2]; exact lt_mul_of_row hq (by lia))))
+          (by rw [c.2]; exact lt_mul_of_row hq (by lia)), by rw [size_set, c.2]⟩ :
+            {c : Buf α // size c = outer * inner})) c).1 (q * inner + L)
+  | 0, _, c, inv => by simpa using inv
+  | L + 1, hL, c, inv => by
+    rw [Nat.fold_succ]
+    have ih := mapRowsSame_inner hq L (by lia) c inv
+    generalize Nat.fold L _ c = d at ih ⊢
+    exact MapRowsInv.step hq (by lia) d.2 ih
+
+theorem mapRowsSame_outer {β : Type v} {outer inner : Nat} {row : (q : Nat) → q < outer → β}
+    {f : β → (l : Nat) → l < inner → α → α} {b : Buf α} {h : size b = outer * inner} :
+    ∀ (Q : Nat) (hQ : Q ≤ outer),
+      MapRowsInv outer inner row f b h (Nat.fold Q (fun q hq (c : {c : Buf α // size c = outer * inner}) =>
+        Nat.fold inner (fun l hl (c : {c : Buf α // size c = outer * inner}) =>
+          (⟨set c.1 (q * inner + l) (f (row q (by lia)) l hl (get c.1 (q * inner + l)
+            (by rw [c.2]; exact lt_mul_of_row (by lia) hl)))
+            (by rw [c.2]; exact lt_mul_of_row (by lia) hl), by rw [size_set, c.2]⟩ :
+              {c : Buf α // size c = outer * inner})) c) ⟨b, h⟩).1 (Q * inner)
+  | 0, _ => by
+    unfold MapRowsInv
+    apply Array.ext (by simp)
+    intro k h₁ h₂
+    simp
+  | Q + 1, hQ => by
+    rw [Nat.fold_succ]
+    have ih := mapRowsSame_outer (row := row) (f := f) (h := h) Q (by lia)
+    generalize Nat.fold Q _ _ = d at ih ⊢
+    have := mapRowsSame_inner (row := row) (f := f) (h := h) (show Q < outer by lia) inner
+      (Nat.le_refl _) d ih
+    rwa [show Q * inner + inner = (Q + 1) * inner by rw [Nat.succ_mul]] at this
+
+@[simp] theorem toArray_mapRowsSame {β : Type v} (outer inner : Nat) (row : (q : Nat) → q < outer → β)
+    (f : β → (l : Nat) → l < inner → α → α) (b : Buf α) (h : size b = outer * inner) :
+    toArray (mapRowsSame outer inner row f b h) = (toArray b).mapFinIdx fun k x hk =>
+      mapRowsEntry outer inner row f k (by rw [← h, size_eq]; exact hk) x := by
+  have key := mapRowsSame_outer (row := row) (f := f) (h := h) outer (Nat.le_refl _)
+  unfold MapRowsInv at key
+  simp only [mapRowsSame, ufold_eq_fold]
+  rw [key]
+  apply Array.ext (by simp)
+  intro k h₁ h₂
+  have : k < outer * inner := by simp [← h, size_eq] at h₁ ⊢; lia
+  simp [this]
+
+@[simp] theorem size_mapRowsSame {β : Type v} (outer inner : Nat) (row : (q : Nat) → q < outer → β)
+    (f : β → (l : Nat) → l < inner → α → α) (b : Buf α) (h : size b = outer * inner) :
+    size (mapRowsSame outer inner row f b h) = size b := by
+  simp [size_eq]
 
 /-- Folds `f` over the entries, from the first to the last. -/
 @[inline] def foldl (f : δ → α → δ) (init : δ) (b : Buf α) : δ :=

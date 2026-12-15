@@ -228,6 +228,13 @@ def eye [Zero α] [One α] (n : Nat) (m : Nat := n) (k : Int := 0) : NDArray α 
   show Storage.get _ _ _ = f (Storage.get _ _ _)
   simp [map]
 
+/-- Applies `f` to every entry, in place when the buffer of `a` is not shared: the version of `map`
+for functions from a type to itself (`mapSame_eq_map`). -/
+@[inline] def mapSame (f : α → α) (a : NDArray α) : NDArray α where
+  shape := a.shape
+  buf := Storage.mapSame f a.buf
+  size_buf := by simp [a.size_buf]
+
 /-- Combines two arrays of the same shape entry by entry. -/
 @[inline] def zipWithSameShape (f : α → β → γ) (a : NDArray α) (b : NDArray β)
     (h : a.shape = b.shape) : NDArray γ where
@@ -243,6 +250,15 @@ def eye [Zero α] [One α] (n : Nat) (m : Nat := n) (k : Int := 0) : NDArray α 
     (zipWithSameShape f a b h)[i] = f (a[i]'hi) (b[i]'(h ▸ hi)) := by
   show Storage.get _ _ _ = f (Storage.get _ _ _) (Storage.get _ _ _)
   simp [zipWithSameShape, h]
+
+/-- Combines two arrays of the same shape entry by entry, in place in the buffer of `a` when it is
+not shared: the version of `zipWithSameShape` for functions whose result has the type of their first
+argument. -/
+@[inline] def zipWithSameShapeSame (f : α → β → α) (a : NDArray α) (b : NDArray β)
+    (h : a.shape = b.shape) : NDArray α where
+  shape := a.shape
+  buf := Storage.zipWithSame f a.buf b.buf (by rw [a.size_buf, b.size_buf, h])
+  size_buf := by simp [a.size_buf]
 
 /-- Folds `f` over the entries in row-major order. -/
 @[inline] def foldl {δ : Type v} (f : δ → α → δ) (init : δ) (a : NDArray α) : δ :=

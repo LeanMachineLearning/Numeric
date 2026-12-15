@@ -35,9 +35,33 @@ namespace NDArray
 variable {α : Type u} {β : Type v} {γ : Type w} {δ : Type x} [Storage α] [Storage β] [Storage γ]
   [Storage δ]
 
+@[simp] theorem shape_zipWith3Rows (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
+    (c : NDArray γ) (r : Shape) (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r)
+    (hc : BroadcastsTo c.shape r) (hr : r ≠ []) : (zipWith3Rows f a b c r ha hb hc hr).shape = r := by
+  rfl
+
+theorem getElem_zipWith3Rows (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
+    (c : NDArray γ) (r : Shape) (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r)
+    (hc : BroadcastsTo c.shape r) (hr : r ≠ []) (j : List Nat)
+    (hj : InBounds j (zipWith3Rows f a b c r ha hb hc hr).shape) :
+    (zipWith3Rows f a b c r ha hb hc hr)[j] =
+      f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex ha (by simpa using hj)))
+        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex hb (by simpa using hj)))
+        (c[broadcastIndex c.shape j]'(inBounds_broadcastIndex hc (by simpa using hj))) := by
+  have hj' : InBounds j r := by simpa using hj
+  rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b),
+    getElem_eq_toArray (a := c)]
+  simp only [toArray, zipWith3Rows, Storage.toArray_ofFn2, Array.getElem_ofFn, Storage.get_eq']
+  congr 1
+  · exact getElem_congr_idx (bcastPos_flatIndex ha.1 hr hj')
+  · exact getElem_congr_idx (bcastPos_flatIndex hb.1 hr hj')
+  · exact getElem_congr_idx (bcastPos_flatIndex hc.1 hr hj')
+
 @[simp] theorem shape_zipWith3 (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ)
     (r : Shape) (h : broadcastShapes3 a.shape b.shape c.shape = some r) :
-    (zipWith3 f a b c r h).shape = r := by rfl
+    (zipWith3 f a b c r h).shape = r := by
+  unfold zipWith3
+  split <;> rfl
 
 @[simp] theorem getElem_zipWith3 (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
     (c : NDArray γ) (r : Shape) (h : broadcastShapes3 a.shape b.shape c.shape = some r)
@@ -48,8 +72,16 @@ variable {α : Type u} {β : Type v} {γ : Type w} {δ : Type x} [Storage α] [S
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex
           (broadcastsTo_of_broadcastShapes3 h).2.1 (by simpa using hj)))
         (c[broadcastIndex c.shape j]'(inBounds_broadcastIndex
-          (broadcastsTo_of_broadcastShapes3 h).2.2 (by simpa using hj))) :=
-  getElem_ofFn _ _ j hj
+          (broadcastsTo_of_broadcastShapes3 h).2.2 (by simpa using hj))) := by
+  by_cases hr : r = []
+  · have e : zipWith3 f a b c r h = zipWith3Gen f a b c r h := by
+      unfold zipWith3; simp only [hr, ↓reduceDIte]
+    rw [getElem_of_eq e]
+    exact getElem_ofFn _ _ j _
+  · have e : zipWith3 f a b c r h = zipWith3Rows f a b c r (broadcastsTo_of_broadcastShapes3 h).1
+        (broadcastsTo_of_broadcastShapes3 h).2.1 (broadcastsTo_of_broadcastShapes3 h).2.2 hr := by
+      unfold zipWith3; simp only [hr, ↓reduceDIte]
+    rw [getElem_of_eq e, getElem_zipWith3Rows]
 
 theorem zipWith3!_eq (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ)
     {r : Shape} (h : broadcastShapes3 a.shape b.shape c.shape = some r) :
@@ -120,31 +152,31 @@ variable [NumOps α]
 
 @[simp] theorem getElem_abs (a : NDArray α) (j : List Nat) (hj : InBounds j (abs a).shape) :
     (abs a)[j] = NumOps.abs (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_floor (a : NDArray α) : (floor a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_floor (a : NDArray α) (j : List Nat) (hj : InBounds j (floor a).shape) :
     (floor a)[j] = NumOps.floor (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_ceil (a : NDArray α) : (ceil a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_ceil (a : NDArray α) (j : List Nat) (hj : InBounds j (ceil a).shape) :
     (ceil a)[j] = NumOps.ceil (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_trunc (a : NDArray α) : (trunc a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_trunc (a : NDArray α) (j : List Nat) (hj : InBounds j (trunc a).shape) :
     (trunc a)[j] = NumOps.trunc (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_round (a : NDArray α) : (round a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_round (a : NDArray α) (j : List Nat) (hj : InBounds j (round a).shape) :
     (round a)[j] = NumOps.round (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_isnan (a : NDArray α) : (isnan a).shape = a.shape := by rfl
 
@@ -175,7 +207,7 @@ variable [Mul α]
 
 @[simp] theorem getElem_square (a : NDArray α) (j : List Nat) (hj : InBounds j (square a).shape) :
     (square a)[j] = (a[j]'(by simpa using hj)) * (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 end
 
@@ -188,7 +220,7 @@ variable [One α] [Div α]
 @[simp] theorem getElem_reciprocal (a : NDArray α) (j : List Nat)
     (hj : InBounds j (reciprocal a).shape) :
     (reciprocal a)[j] = 1 / (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 end
 
@@ -200,7 +232,7 @@ variable [LT α] [DecidableLT α] [BEq α] [OfNat α 0] [OfNat α 1] [Neg α]
 
 @[simp] theorem getElem_sign (a : NDArray α) (j : List Nat) (hj : InBounds j (sign a).shape) :
     (sign a)[j] = Scalar.sign (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 end
 
@@ -218,115 +250,115 @@ variable [FloatOps α]
 
 @[simp] theorem getElem_sqrt (a : NDArray α) (j : List Nat) (hj : InBounds j (sqrt a).shape) :
     (sqrt a)[j] = FloatOps.sqrt (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_exp (a : NDArray α) : (exp a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_exp (a : NDArray α) (j : List Nat) (hj : InBounds j (exp a).shape) :
     (exp a)[j] = FloatOps.exp (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_expm1 (a : NDArray α) : (expm1 a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_expm1 (a : NDArray α) (j : List Nat) (hj : InBounds j (expm1 a).shape) :
     (expm1 a)[j] = FloatOps.expm1 (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_log (a : NDArray α) : (log a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_log (a : NDArray α) (j : List Nat) (hj : InBounds j (log a).shape) :
     (log a)[j] = FloatOps.log (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_log1p (a : NDArray α) : (log1p a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_log1p (a : NDArray α) (j : List Nat) (hj : InBounds j (log1p a).shape) :
     (log1p a)[j] = FloatOps.log1p (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_log2 (a : NDArray α) : (log2 a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_log2 (a : NDArray α) (j : List Nat) (hj : InBounds j (log2 a).shape) :
     (log2 a)[j] = FloatOps.log2 (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_log10 (a : NDArray α) : (log10 a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_log10 (a : NDArray α) (j : List Nat) (hj : InBounds j (log10 a).shape) :
     (log10 a)[j] = FloatOps.log10 (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_sin (a : NDArray α) : (sin a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_sin (a : NDArray α) (j : List Nat) (hj : InBounds j (sin a).shape) :
     (sin a)[j] = FloatOps.sin (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_cos (a : NDArray α) : (cos a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_cos (a : NDArray α) (j : List Nat) (hj : InBounds j (cos a).shape) :
     (cos a)[j] = FloatOps.cos (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_tan (a : NDArray α) : (tan a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_tan (a : NDArray α) (j : List Nat) (hj : InBounds j (tan a).shape) :
     (tan a)[j] = FloatOps.tan (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_asin (a : NDArray α) : (asin a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_asin (a : NDArray α) (j : List Nat) (hj : InBounds j (asin a).shape) :
     (asin a)[j] = FloatOps.asin (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_acos (a : NDArray α) : (acos a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_acos (a : NDArray α) (j : List Nat) (hj : InBounds j (acos a).shape) :
     (acos a)[j] = FloatOps.acos (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_atan (a : NDArray α) : (atan a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_atan (a : NDArray α) (j : List Nat) (hj : InBounds j (atan a).shape) :
     (atan a)[j] = FloatOps.atan (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_sinh (a : NDArray α) : (sinh a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_sinh (a : NDArray α) (j : List Nat) (hj : InBounds j (sinh a).shape) :
     (sinh a)[j] = FloatOps.sinh (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_cosh (a : NDArray α) : (cosh a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_cosh (a : NDArray α) (j : List Nat) (hj : InBounds j (cosh a).shape) :
     (cosh a)[j] = FloatOps.cosh (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_tanh (a : NDArray α) : (tanh a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_tanh (a : NDArray α) (j : List Nat) (hj : InBounds j (tanh a).shape) :
     (tanh a)[j] = FloatOps.tanh (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_asinh (a : NDArray α) : (asinh a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_asinh (a : NDArray α) (j : List Nat) (hj : InBounds j (asinh a).shape) :
     (asinh a)[j] = FloatOps.asinh (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_acosh (a : NDArray α) : (acosh a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_acosh (a : NDArray α) (j : List Nat) (hj : InBounds j (acosh a).shape) :
     (acosh a)[j] = FloatOps.acosh (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 @[simp] theorem shape_atanh (a : NDArray α) : (atanh a).shape = a.shape := by rfl
 
 @[simp] theorem getElem_atanh (a : NDArray α) (j : List Nat) (hj : InBounds j (atanh a).shape) :
     (atanh a)[j] = FloatOps.atanh (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 end
 
@@ -339,7 +371,7 @@ variable [BitOps α]
 @[simp] theorem getElem_bitwiseInvert (a : NDArray α) (j : List Nat)
     (hj : InBounds j (bitwiseInvert a).shape) :
     (bitwiseInvert a)[j] = BitOps.bitwiseInvert (a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 end
 
@@ -351,7 +383,7 @@ variable [Div α]
 
 theorem shape_divide {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (divide a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_divide {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -361,7 +393,7 @@ theorem getElem_divide {a b : NDArray α} {r : Shape}
           (shape_divide h ▸ hj))) /
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_divide h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 end
 
@@ -371,7 +403,7 @@ variable [NumOps α]
 
 theorem shape_floorDivide {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (floorDivide a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_floorDivide {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -382,11 +414,11 @@ theorem getElem_floorDivide {a b : NDArray α} {r : Shape}
           (shape_floorDivide h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_floorDivide h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_remainder {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (remainder a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_remainder {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -397,11 +429,11 @@ theorem getElem_remainder {a b : NDArray α} {r : Shape}
           (shape_remainder h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_remainder h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_pow {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (pow a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_pow {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -412,7 +444,7 @@ theorem getElem_pow {a b : NDArray α} {r : Shape}
           (shape_pow h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_pow h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 end
 
@@ -422,7 +454,7 @@ variable [LT α] [DecidableLT α] [BEq α]
 
 theorem shape_maximum {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (maximum a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_maximum {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -433,11 +465,11 @@ theorem getElem_maximum {a b : NDArray α} {r : Shape}
           (shape_maximum h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_maximum h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_minimum {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (minimum a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_minimum {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -448,7 +480,7 @@ theorem getElem_minimum {a b : NDArray α} {r : Shape}
           (shape_minimum h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_minimum h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 end
 
@@ -458,7 +490,7 @@ variable [FloatOps α]
 
 theorem shape_atan2 {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (atan2 a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_atan2 {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -469,11 +501,11 @@ theorem getElem_atan2 {a b : NDArray α} {r : Shape}
           (shape_atan2 h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_atan2 h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_hypot {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (hypot a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_hypot {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -484,11 +516,11 @@ theorem getElem_hypot {a b : NDArray α} {r : Shape}
           (shape_hypot h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_hypot h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_copysign {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (copysign a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_copysign {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -499,11 +531,11 @@ theorem getElem_copysign {a b : NDArray α} {r : Shape}
           (shape_copysign h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_copysign h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_nextafter {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (nextafter a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_nextafter {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -514,11 +546,11 @@ theorem getElem_nextafter {a b : NDArray α} {r : Shape}
           (shape_nextafter h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_nextafter h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_logaddexp {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (logaddexp a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_logaddexp {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -529,7 +561,7 @@ theorem getElem_logaddexp {a b : NDArray α} {r : Shape}
           (shape_logaddexp h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_logaddexp h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 end
 
@@ -641,7 +673,7 @@ variable [BitOps α]
 
 theorem shape_bitwiseAnd {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (bitwiseAnd a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_bitwiseAnd {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -652,11 +684,11 @@ theorem getElem_bitwiseAnd {a b : NDArray α} {r : Shape}
           (shape_bitwiseAnd h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_bitwiseAnd h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_bitwiseOr {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (bitwiseOr a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_bitwiseOr {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -667,11 +699,11 @@ theorem getElem_bitwiseOr {a b : NDArray α} {r : Shape}
           (shape_bitwiseOr h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_bitwiseOr h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_bitwiseXor {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (bitwiseXor a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_bitwiseXor {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -682,7 +714,7 @@ theorem getElem_bitwiseXor {a b : NDArray α} {r : Shape}
           (shape_bitwiseXor h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_bitwiseXor h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 end
 
@@ -692,7 +724,7 @@ variable [ShiftOps α]
 
 theorem shape_bitwiseLeftShift {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (bitwiseLeftShift a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_bitwiseLeftShift {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -703,11 +735,11 @@ theorem getElem_bitwiseLeftShift {a b : NDArray α} {r : Shape}
           (shape_bitwiseLeftShift h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_bitwiseLeftShift h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_bitwiseRightShift {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (bitwiseRightShift a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_bitwiseRightShift {a b : NDArray α} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -718,7 +750,7 @@ theorem getElem_bitwiseRightShift {a b : NDArray α} {r : Shape}
           (shape_bitwiseRightShift h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_bitwiseRightShift h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 end
 
@@ -727,11 +759,11 @@ end
 @[simp] theorem getElem_logicalNot (a : NDArray Bool) (j : List Nat)
     (hj : InBounds j (logicalNot a).shape) :
     (logicalNot a)[j] = !(a[j]'(by simpa using hj)) :=
-  getElem_map _ a j hj
+  getElem_mapSame _ a j hj
 
 theorem shape_logicalAnd {a b : NDArray Bool} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (logicalAnd a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_logicalAnd {a b : NDArray Bool} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -741,11 +773,11 @@ theorem getElem_logicalAnd {a b : NDArray Bool} {r : Shape}
           (shape_logicalAnd h ▸ hj))) &&
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_logicalAnd h ▸ hj)))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_logicalOr {a b : NDArray Bool} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (logicalOr a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_logicalOr {a b : NDArray Bool} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -755,11 +787,11 @@ theorem getElem_logicalOr {a b : NDArray Bool} {r : Shape}
           (shape_logicalOr h ▸ hj))) ||
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_logicalOr h ▸ hj)))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_logicalXor {a b : NDArray Bool} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : (logicalXor a b).shape = r :=
-  shape_zipWith! _ a b h
+  shape_zipWithSame! _ a b h
 
 theorem getElem_logicalXor {a b : NDArray Bool} {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -770,7 +802,7 @@ theorem getElem_logicalXor {a b : NDArray Bool} {r : Shape}
           (shape_logicalXor h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
           (shape_logicalXor h ▸ hj))) :=
-  getElem_zipWith! _ a b h j hj
+  getElem_zipWithSame! _ a b h j hj
 
 theorem shape_where {c : NDArray Bool} {x y : NDArray α} {r : Shape}
     (h : broadcastShapes3 c.shape x.shape y.shape = some r) : (NDArray.where c x y).shape = r :=
