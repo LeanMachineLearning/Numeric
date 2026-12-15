@@ -1,0 +1,215 @@
+# Numeric: plan
+
+Numeric is meant to be Lean's NumPy: an n-dimensional array library that people use for
+numerical work, where every operation comes with theorems that say what it computes.
+The work is split across two repositories, following
+[Hex](https://github.com/leanprover/hex):
+
+- [`Numeric`](https://github.com/LeanMachineLearning/Numeric) is Mathlib-free. It holds the
+  arrays, the operations, the I/O and the proofs that need no Mathlib.
+- [`NumericTheory`](https://github.com/LeanMachineLearning/NumericTheory) depends on Numeric
+  and Mathlib. It identifies Numeric's arrays with Mathlib's objects and transfers Mathlib's
+  results to them.
+
+The first coverage target is the
+[Python array API standard](https://data-apis.org/array-api/latest/), which NumPy 2 follows.
+NumPy-specific functions come after it.
+
+## Scope
+
+In scope for the first release:
+
+- the array object, its dtypes, creation, indexing, broadcasting, elementwise functions,
+  reductions, manipulation, searching, sorting, sets and the core linear algebra functions of
+  the array API standard;
+- reading and writing `.npy` files;
+- printing that looks like NumPy's, and Lean syntax for array literals and slicing.
+
+Out of scope for now:
+
+- bounds on floating-point error (planned later, see [Later](#later));
+- the optional `linalg` and `fft` extensions of the standard;
+- object, string, datetime and structured dtypes, and masked arrays;
+- aliasing through in-place writes (`out=`, or `+=` on a view). Numeric arrays are values:
+  an update never changes another array. This is a documented difference from NumPy.
+
+The NumPy version used as the reference is pinned. PCG64 pins `numpy==2.5.5`, and Numeric
+starts from the same pin. The array API revision is pinned too (2025.12 when this plan was
+written).
+
+## What is verified
+
+Lean cannot prove facts about the results of `Float` arithmetic, which is implemented in C
+and opaque to the kernel. Verification therefore targets everything around the arithmetic,
+which is where array code goes wrong: index computations, strides, broadcasting, slicing,
+axis handling and the order of evaluation.
+
+1. **Entrywise specification, in Numeric.** Every operation has a theorem that gives each
+   entry of the result, stated with `NDArray.get` on multi-indices, for example
+   `(a.permuteDims p).get i = a.get (i.permute p⁻¹)`. Every operation also has a theorem
+   for the shape of its result. An operation that can fail has a theorem saying exactly when
+   it succeeds.
+2. **Proofs generic in the element type.** These theorems hold for every element type `α`
+   and every element function. In particular they hold for `Float`, with no assumption
+   about floating point. A reduction specifies its order of evaluation as part of its
+   specification.
+3. **Correspondence with Mathlib, in NumericTheory.** It contains:
+   - an equivalence between arrays of a fixed shape and functions on the multi-indices of
+     that shape;
+   - the special cases `Fin n → α` for one dimension and `Matrix (Fin m) (Fin n) α` for two;
+   - `sum` equal to `Finset.sum` over a commutative monoid;
+   - `matmul` equal to `Matrix.mul` over a semiring;
+   - `tensordot` and `vecdot` equal to the corresponding finite sums;
+   - algebraic instances transported along the equivalence, with `@[simp, grind]` transfer
+     lemmas.
+4. **Agreement with NumPy, tested.** This part cannot be proved. A Python harness in Numeric
+   uses `hypothesis` to generate shapes, indices and data. It runs each operation in NumPy and
+   in a Lean executable, and compares the two results through `.npy` files. Comparisons are
+   bitwise for exact operations, and use a tolerance for floating-point reductions. NumPy sums
+   along the contiguous axis pairwise, so its sums need not match a left fold bit for bit.
+
+Before an operation's proofs are written, `plausible` property tests compare the
+implementation with the specification on small random arrays.
+
+## Repositories
+
+```
+                    pinned NumPy (Python)
+                            ▲
+                            │ differential tests (.npy files)
+┌───────────────────────────┴──────────────────────────────┐
+│ Numeric                         (no Mathlib)             │
+│   Numeric/Shape     shapes, strides, multi-indices       │
+│   Numeric/Storage   FloatArray / ByteArray / Array α     │
+│   Numeric/NDArray   buffer + shape + strides + offset    │
+│   Numeric/Ops/…     views, elementwise, reductions, …    │
+│   Numeric/DType     dtypes, promotion, casting           │
+│   Numeric/IO/Npy    .npy reader and writer               │
+│   NumericTests/     Lean tests                           │
+│   python/           hypothesis + pytest harness          │
+└───────────────────────────▲──────────────────────────────┘
+                            │ requires
+┌───────────────────────────┴──────────────────────────────┐
+│ NumericTheory                   (Numeric + Mathlib)      │
+│   equivalences with Pi types and Matrix, transfer        │
+│   lemmas, transported algebraic instances                │
+└──────────────────────────────────────────────────────────┘
+```
+
+Numeric depends on Lean core only. Batteries can be added if a need for it appears.
+NumericTheory requires Numeric and Mathlib, and contains only the Mathlib correspondence and
+the Mathlib-facing API.
+
+## Design decisions
+
+- **Main type.** `Numeric.NDArray α` has its shape as data and its element type as a Lean type.
+  It is stored as NumPy stores an ndarray: a flat buffer, a shape, strides and an offset. So
+  `permuteDims`, basic slicing, `broadcastTo` and `reshape` on contiguous arrays are views
+  that copy nothing. The representation is private, and users go through the API.
+- **Shapes are checked when the program runs.** Many NumPy shapes depend on data: a loaded
+  `.npy` file, `reshape(-1)`, a boolean mask.
+  - Operators (`+`, `*`, matrix product, indexing) are total. Like `arr[i]!`, they panic on
+    incompatible shapes.
+  - Checked variants return `Except ShapeError`.
+  - Theorems about an operator take the shape-compatibility hypothesis.
+  - A wrapper `{a : NDArray α // a.shape = s}` with static shapes can come later.
+- **Shapes and indices are plain lists of naturals.** A multi-index is a list of naturals with a
+  bounds predicate, not a nested `Fin` type. This keeps the proofs about `reshape`,
+  `permuteDims` and `tensordot` free of casts between types.
+- **Storage.** A `Storage` class with lawful `get`, `set` and `ofFn` has three instances:
+  - `FloatArray` for `float64`. It is unboxed, whereas `Array Float` boxes every element.
+  - `ByteArray` for the integer types, `bool` and `float32`. Core Lean has `Float32` but no
+    `Float32Array`.
+  - `Array α` for any other `α`, such as `Int` or `Rat`.
+
+  Generic code is marked `@[specialize]`.
+- **dtypes.** The array API dtypes: `bool`, `int8` to `int64`, `uint8` to `uint64`,
+  `float32`, `float64`, `complex64` and `complex128`.
+  - Lean core has no complex floats, so Numeric defines them.
+  - A `DType` enumeration and `AnyNDArray := Σ dt : DType, NDArray dt.type` serve `.npy`
+    I/O and code that does not know its dtype in advance.
+  - The promotion rules of the array API standard are implemented and verified: they are
+    commutative, and promotion never loses values.
+- **Reductions.** The specification fixes a left fold in row-major order. NumericTheory proves
+  that it equals `Finset.sum` over commutative monoids, which is false for `Float`, as it should
+  be. Pairwise summation like NumPy's can come later, with its own specification.
+- **Performance.** Numeric is a library to run, so performance is measured from M2 on:
+  elementwise operations, reductions and matrix product on 10³ to 10⁷ elements, against NumPy.
+  - Updates happen in place when the buffer has a single reference.
+  - A BLAS binding for the matrix product may come later. It would be an unverified fast path,
+    tested against the verified one.
+- **Ergonomics.**
+  - `#eval` prints arrays as NumPy does.
+  - A literal syntax for nested arrays.
+  - Slicing syntax close to Python's (`a[1:3, :, ::-1]`).
+  - `NDArray.load` and `NDArray.save` for `.npy` files.
+- **Trusted base, written down.** It contains:
+  - the Lean compiler;
+  - the C implementations behind `FloatArray`, `ByteArray` and float operations;
+  - the conversions between floats and their bits, where NaN payloads need care;
+  - any binding to C or BLAS.
+
+  `native_decide` is not used in either repository. CI runs `#print axioms` on the main theorems.
+
+## Milestones
+
+The first milestones build a thin slice through every layer. Later ones widen the coverage.
+
+| # | Content | Done when |
+|---|---|---|
+| M0 | Both repositories, CI with a check that Numeric is Mathlib-free, this plan. Pinned NumPy and array API revision. Python harness skeleton, and a `float64` `.npy` reader and writer. | One array makes a round trip between Lean and NumPy in CI. |
+| M1 | Core: shapes, row-major strides, multi-indices, the bijection between flat and multi-indices, `NDArray`, `get`, `ofFn`, `toList`, printing. | The bijection and every buffer access are proved in bounds. |
+| M2 | **First slice**: `float64` and `int64`, `reshape`, `permuteDims`, basic slicing, `broadcastTo`, arithmetic with broadcasting, `sum` with `axis` and `keepdims`, 2-D `matmul`, `.npy` I/O. In NumericTheory: the equivalence with `Matrix`, and `matmul` equal to `Matrix.mul`. | Entrywise theorems proved, differential tests pass, first benchmark numbers. |
+| M3 | Views and indexing in full: integers, slices with negative steps, `...`, `None`; `expandDims`, `squeeze`, `flip`, `roll`, `moveaxis`; slicing syntax. | Proved and tested against NumPy. |
+| M4 | Elementwise functions of the standard (arithmetic, comparison, logical, bitwise, exponential, trigonometric, rounding), `where`, and the statistical reductions (`sum`, `prod`, `min`, `max`, `mean`, `var`, `std`, `cumulativeSum`, `cumulativeProd`), `argmin`, `argmax`, `all`, `any`. | Proved and tested against NumPy. |
+| M5 | Linear algebra of the main namespace: `matmul` with promotion of 1-D operands and broadcasting of batch dimensions, `tensordot`, `vecdot`, `matrixTranspose`. In NumericTheory: these as finite sums. | Proved and tested against NumPy. |
+| M6 | Indexing by integer arrays and boolean masks; `concat`, `stack`, `unstack`, `tile`, `repeat`; stable `sort` and `argsort`; `searchsorted`, `nonzero`, `unique*`, `isin`. | Proved and tested against NumPy. |
+| M7 | All array API dtypes, complex numbers included; type promotion, `astype`, `finfo`, `iinfo`; `.npy` for every dtype, with a proof that reading back a written array gives it back. | Proved and tested against NumPy. |
+| M8 | First release: performance work driven by the benchmarks, documentation, a tagged `v0.1.0` of both repositories. | Benchmarks published next to NumPy's. |
+
+## Conventions
+
+These are adapted from Hex.
+
+- Numeric never depends on Mathlib. CI fails if Mathlib appears among the built packages or in an
+  import.
+- NumericTheory contains the Mathlib correspondence and Mathlib-facing API, and nothing that could
+  live in Numeric.
+- The array representation stays private. The `get` lemmas are the simp normal form.
+- `native_decide` is banned in both repositories.
+- Both repositories are tagged together. NumericTheory pins Numeric at the same tag.
+- Both track Lean and Mathlib releases together. They start on `v4.37.0-rc1`, like RandomDo, PCG64
+  and Variates.
+
+## Risks
+
+- **Friction with dependent types** in the proofs about `reshape`, `permuteDims` and `tensordot`.
+  Lists of naturals as shapes and indices keep it low.
+- **Speed of pure Lean loops** compared with NumPy's C loops. It is measured in M2, before
+  much code depends on the design.
+- **NumPy and the standard change.** Both are pinned and updated deliberately.
+- **Scope growth.** An operation counts as done only when it has its specification, its proofs and
+  its differential tests.
+
+## Later
+
+- Bounds on floating-point error for `sum`, `dot` and `matmul` (Higham's γₙ bounds), on an IEEE
+  model. FloatLib is a candidate if it builds on our toolchain.
+- The `linalg` and `fft` extensions of the standard, correct over exact fields and tested for floats.
+- NumPy-specific functions beyond the standard (`einsum`, `pad`, `histogram`, …).
+- Random arrays (`numpy.random`) built on
+  [PCG64](https://github.com/LeanMachineLearning/PCG64) and
+  [Variates](https://github.com/LeanMachineLearning/Variates), which reproduce NumPy's generator and
+  samplers.
+
+## Prior art
+
+- [TensorLib](https://github.com/leanprover/TensorLib): a verified tensor library in Lean from the
+  Lean FRO. Its Python requirements (NumPy, `hypothesis`, `pytest`) point to tests against NumPy.
+  It is being archived, and serves as reference only.
+- [SciLean](https://github.com/lecopivo/SciLean): scientific computing in Lean, with `DataArray`
+  and OpenBLAS bindings. It does not aim at NumPy semantics or at proofs of correctness.
+- [Hex](https://github.com/leanprover/hex): verified computational algebra, the model for the
+  split between a Mathlib-free library and its theory companion.
+- [FloatLib](https://arxiv.org/abs/2609.19352): verified floating-point arithmetic in Lean, for
+  the later floating-point work.

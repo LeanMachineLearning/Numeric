@@ -1,0 +1,37 @@
+name: Build project
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build project
+        uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64 # v1.7.0
+        with:
+          build: true
+          build-args: "--wfail"
+
+      # Numeric must stay Mathlib-free: its Mathlib correspondence lives in NumericTheory.
+      - name: Check that Numeric is Mathlib-free
+        run: |
+          if find .lake -type d -iname mathlib 2>/dev/null | grep -q .; then
+            echo "ERROR: the build pulled in Mathlib"; exit 1; fi
+          if grep -rqE '^[[:space:]]*((public|private|meta)[[:space:]]+)*import[[:space:]]+Mathlib' Numeric.lean Numeric 2>/dev/null; then
+            echo "ERROR: a source file imports Mathlib"; exit 1; fi
+          echo "Mathlib-free: OK"

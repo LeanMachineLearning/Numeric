@@ -1,0 +1,13 @@
+name = "Numeric"
+defaultTargets = ["Numeric"]
+
+# Numeric has no dependencies, and must never depend on Mathlib: the Mathlib correspondence lives
+# in NumericTheory (https://github.com/LeanMachineLearning/NumericTheory).
+
+[leanOptions]
+pp.unicode.fun = true
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[lean_lib]]
+name = "Numeric"
