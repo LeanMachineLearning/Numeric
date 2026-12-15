@@ -28,7 +28,7 @@ result.
 
 public section
 
-universe u v
+universe u v w
 
 namespace Numeric
 
@@ -181,6 +181,234 @@ theorem dot_interleave : {m : List Bool} → {s : Shape} → {cs : List Int} →
   | false :: _, _ :: _, _ :: _, [], _, _, _, hj, _ => by simp [keptShape] at hj
   | true :: _, _ :: _, _ :: _, _, [], _, _, _, hk => by simp [reducedShape] at hk
 
+/-! ### Kernels -/
+
+theorem lt_mul_of_lt_of_lt {o outer inner i : Nat} (ho : o < outer) (hi : i < inner) :
+    o * inner + i < outer * inner := by
+  have : (o + 1) * inner ≤ outer * inner := Nat.mul_le_mul_right _ ho
+  rw [Nat.succ_mul] at this
+  lia
+
+theorem mul_add_le_mul_of_lt {o outer k : Nat} (ho : o < outer) : o * k + k ≤ outer * k := by
+  have : (o + 1) * k ≤ outer * k := Nat.mul_le_mul_right _ ho
+  rwa [Nat.succ_mul] at this
+
+theorem mul_add_le_mul_of_lt_of_le {o outer n r cnt : Nat} (ho : o < outer) (hr : r + cnt ≤ n) :
+    o * n + r + cnt ≤ outer * n := by
+  have := mul_add_le_mul_of_lt (k := n) ho
+  lia
+
+/-- The position of entry `i` of slice `r` of block `o`, in a buffer of `outer` blocks of `n`
+slices of `inner` entries, is in the buffer. -/
+theorem block_pos_lt {o outer n r inner i : Nat} (ho : o < outer) (hr : r < n) (hi : i < inner) :
+    (o * n + r) * inner + i < outer * n * inner :=
+  lt_mul_of_lt_of_lt (lt_mul_of_lt_of_lt ho hr) hi
+
+theorem block_row_le {o outer n r inner : Nat} (ho : o < outer) (hr : r < n) :
+    (o * n + r) * inner + inner ≤ outer * n * inner :=
+  mul_add_le_mul_of_lt (lt_mul_of_lt_of_lt (i := r) ho hr)
+
+namespace Storage
+
+variable {α : Type u} {β : Type v} [Storage α] [Storage β]
+
+/-- Folds `op` over the entries of `b` at the positions `lo, lo + 1, …, lo + len - 1`, counting
+with a `USize` that runs over the positions themselves (`foldRange_eq`). -/
+@[inline] def foldRange {δ : Type w} (op : δ → α → δ) (init : δ) (b : Buf α) (lo len : Nat)
+    (h : lo + len ≤ size b) : δ :=
+  if hn : lo + len < USize.size then
+    uloop (lo + len) (lo + len).toUSize (USize.toNat_ofNat_of_lt' hn)
+      (fun p hp acc => op acc (get b p (by lia))) lo.toUSize init
+  else Nat.fold len (fun r _ acc => op acc (get b (lo + r) (by lia))) init
+
+theorem toNat_add_one_of_lt {x : USize} (h : x.toNat + 1 < USize.size) :
+    (x + 1).toNat = x.toNat + 1 := by
+  rw [USize.toNat_add, USize.toNat_one, Nat.mod_eq_of_lt h]
+
+/-- One step of `accumRow`: replaces `out[q]` by `op q out[q] b[p]`. -/
+@[inline] def accumStep {N : Nat} (op : (q : Nat) → q < N → β → α → β) (b : Buf α) (q p : Nat)
+    (hq : q < N) (hp : p < size b) (out : {c : Buf β // size c = N}) :
+    {c : Buf β // size c = N} :=
+  ⟨set out.1 q (op q hq (get out.1 q (by rw [out.2]; exact hq)) (get b p hp))
+    (by rw [out.2]; exact hq), by rw [size_set, out.2]⟩
+
+/-- The loop of `accumRow`, with `USize` counters: `accumStep` at the positions `q, q + 1, …` below
+`qEnd` of `out` and `p, p + 1, …` of `b` (`accumLoop_eq_fold`). -/
+@[specialize] def accumLoop {N : Nat} (op : (q : Nat) → q < N → β → α → β) (b : Buf α)
+    (qEnd : USize) (hqEnd : qEnd.toNat ≤ N) (hb : size b < USize.size) (q p : USize)
+    (hp : p.toNat + (qEnd.toNat - q.toNat) ≤ size b) (out : {c : Buf β // size c = N}) :
+    {c : Buf β // size c = N} :=
+  if h : q < qEnd then
+    have hq : q.toNat < qEnd.toNat := USize.lt_iff_toNat_lt.1 h
+    accumLoop op b qEnd hqEnd hb (q + 1) (p + 1) (by
+        rw [toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia),
+          toNat_add_one_of_lt (by lia)]
+        lia)
+      (accumStep op b q.toNat p.toNat (by lia) (by lia) out)
+  else out
+termination_by qEnd.toNat - q.toNat
+decreasing_by
+  rw [toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)]
+  lia
+
+/-- Replaces the entries of `out` at the positions `qb + i`, for `i < len`, by
+`op (qb + i) out[qb + i] b[pb + i]`, in place when `out` is not shared (`accumRow_eq_fold`). -/
+@[inline] def accumRow {N : Nat} (op : (q : Nat) → q < N → β → α → β) (b : Buf α)
+    (qb pb len : Nat) (hq : qb + len ≤ N) (hp : pb + len ≤ size b)
+    (out : {c : Buf β // size c = N}) : {c : Buf β // size c = N} :=
+  if h : size b < USize.size ∧ qb + len < USize.size then
+    accumLoop op b (qb + len).toUSize (by rw [USize.toNat_ofNat_of_lt' h.2]; exact hq) h.1
+      qb.toUSize pb.toUSize (by
+        rw [USize.toNat_ofNat_of_lt' h.2, USize.toNat_ofNat_of_lt' (by lia),
+          USize.toNat_ofNat_of_lt' (by lia)]
+        lia) out
+  else Nat.fold len (fun i _ out => accumStep op b (qb + i) (pb + i) (by lia) (by lia) out) out
+
+/-- The step of `reduceBlock` for block `o` when `inner = 1`: the entry `o` of `out` becomes the
+fold of `op o` from it over the entries `r0, …, r0 + cnt - 1` of slice `o` of `b`. -/
+@[inline] def reduceRowStep (outer n inner r0 cnt : Nat)
+    (op : (q : Nat) → q < outer * inner → β → α → β) (b : Buf α) (hr : r0 + cnt ≤ n)
+    (hb : outer * n * inner ≤ size b) (h1 : inner = 1) (o : Nat) (ho : o < outer)
+    (out : {c : Buf β // size c = outer * inner}) : {c : Buf β // size c = outer * inner} :=
+  have ho' : o < outer * inner := by rw [h1, Nat.mul_one]; exact ho
+  ⟨set out.1 o
+    (foldRange (op o ho') (get out.1 o (by rw [out.2]; exact ho')) b (o * n + r0) cnt (by
+      have := mul_add_le_mul_of_lt_of_le ho hr
+      rw [h1, Nat.mul_one] at hb
+      lia))
+    (by rw [out.2]; exact ho'), by rw [size_set, out.2]⟩
+
+/-- The step of `reduceBlock` for slice `r0 + r` of block `o`: adds the slice to block `o` of
+`out` with `op`. -/
+@[inline] def reduceSliceStep (outer n inner r0 cnt : Nat)
+    (op : (q : Nat) → q < outer * inner → β → α → β) (b : Buf α) (hr : r0 + cnt ≤ n)
+    (hb : outer * n * inner ≤ size b) (o : Nat) (ho : o < outer) (r : Nat) (hr' : r < cnt)
+    (out : {c : Buf β // size c = outer * inner}) : {c : Buf β // size c = outer * inner} :=
+  accumRow op b (o * inner) ((o * n + (r0 + r)) * inner) inner (mul_add_le_mul_of_lt ho)
+    (Nat.le_trans (block_row_le ho (by lia)) hb) out
+
+/-- A reduction of `b`, viewed as `outer` blocks of `n` slices of `inner` entries, along the
+slices: the entry `q = o * inner + i` of `out` becomes the fold of `op q` from `out[q]` over the
+entries `i` of the slices `r0, …, r0 + cnt - 1` of block `o` (`toArray_reduceBlock`). It is
+computed in place in `out`, reading `b` in order: along the slices when `inner = 1`, otherwise
+adding the slices one by one to the block of `out`. -/
+@[inline] def reduceBlock (outer n inner r0 cnt : Nat)
+    (op : (q : Nat) → q < outer * inner → β → α → β) (b : Buf α) (hr : r0 + cnt ≤ n)
+    (hb : outer * n * inner ≤ size b) (out : Buf β) (hout : size out = outer * inner) : Buf β :=
+  if h1 : inner = 1 then
+    (ufold outer (reduceRowStep outer n inner r0 cnt op b hr hb h1)
+      (⟨out, hout⟩ : {c : Buf β // size c = outer * inner})).1
+  else
+    (ufold outer (fun o ho out => ufold cnt (reduceSliceStep outer n inner r0 cnt op b hr hb o ho) out)
+      (⟨out, hout⟩ : {c : Buf β // size c = outer * inner})).1
+
+end Storage
+
+/-! ### Blocks of axes
+
+When the reduced axes are consecutive, the axes `p ≤ k < p + c`, the entries of `a` form `outer`
+blocks of `n` slices of `inner` entries, where `outer`, `n` and `inner` are the numbers of entries of
+the axes before, in and after the block. The fiber of the output entry `o * inner + i` is then the
+entry `i` of the slices of block `o`, in order, and the reduction runs over the buffer of `a` without
+building multi-indices (`Storage.reduceBlock`). -/
+
+/-- The mask of `p + c + d` axes where the reduced axes are the `c` axes after the first `p`. -/
+@[expose] def blockMask (p c d : Nat) : List Bool :=
+  List.replicate p false ++ List.replicate c true ++ List.replicate d false
+
+/-- The candidate block of reduced axes of a mask: the number `p` of kept axes before the first
+reduced axis, and the number `c` of reduced axes after them. The reduced axes of `m` form a block
+exactly when `m = blockMask p c (m.length - p - c)`. -/
+@[expose] def maskBlock (m : List Bool) : Nat × Nat :=
+  let p := (m.takeWhile (! ·)).length
+  (p, ((m.drop p).takeWhile id).length)
+
+/-- The number of entries of the axes before the block. -/
+@[expose] def blockOuter (s : Shape) (p : Nat) : Nat := size (s.take p)
+
+/-- The number of entries of the axes of the block. -/
+@[expose] def blockMid (s : Shape) (p c : Nat) : Nat := size ((s.drop p).take c)
+
+/-- The number of entries of the axes after the block. -/
+@[expose] def blockInner (s : Shape) (p c : Nat) : Nat := size (s.drop (p + c))
+
+theorem eq_append_block (s : Shape) (p c : Nat) :
+    s = s.take p ++ (s.drop p).take c ++ s.drop (p + c) := by
+  rw [List.append_assoc, ← List.drop_drop, List.take_append_drop, List.take_append_drop]
+
+theorem size_eq_block (s : Shape) (p c : Nat) :
+    size s = blockOuter s p * blockMid s p c * blockInner s p c := by
+  conv => lhs; rw [eq_append_block s p c]
+  rw [size_append, size_append]
+  rfl
+
+theorem blockMask_succ_left (p c d : Nat) : blockMask (p + 1) c d = false :: blockMask p c d := by
+  simp [blockMask, List.replicate_succ]
+
+theorem blockMask_zero_succ (c d : Nat) : blockMask 0 (c + 1) d = true :: blockMask 0 c d := by
+  simp [blockMask, List.replicate_succ]
+
+theorem blockMask_zero_zero (d : Nat) : blockMask 0 0 d = List.replicate d false := by
+  simp [blockMask]
+
+@[simp] theorem length_blockMask (p c d : Nat) : (blockMask p c d).length = p + c + d := by
+  simp [blockMask, Nat.add_assoc]
+
+theorem le_length_of_eq_blockMask {m : List Bool} {p c : Nat}
+    (hb : m = blockMask p c (m.length - p - c)) : p + c ≤ m.length := by
+  have := congrArg List.length hb
+  rw [length_blockMask] at this
+  lia
+
+theorem keptShape_replicate_false : ∀ {d : Nat} {s : Shape}, d = s.length →
+    keptShape (List.replicate d false) s = s
+  | 0, [], _ => rfl
+  | d + 1, n :: s, h => by
+    rw [List.replicate_succ, keptShape, keptShape_replicate_false (by simpa using h)]
+  | 0, _ :: _, h => by simp at h
+  | _ + 1, [], h => by simp at h
+
+theorem keepdimsShape_replicate_false : ∀ {d : Nat} {s : Shape}, d = s.length →
+    keepdimsShape (List.replicate d false) s = s
+  | 0, [], _ => rfl
+  | d + 1, n :: s, h => by
+    rw [List.replicate_succ, keepdimsShape, keepdimsShape_replicate_false (by simpa using h)]
+  | 0, _ :: _, h => by simp at h
+  | _ + 1, [], h => by simp at h
+
+theorem keptShape_blockMask : ∀ {p c d : Nat} {s : Shape}, p + c + d = s.length →
+    keptShape (blockMask p c d) s = s.take p ++ s.drop (p + c)
+  | 0, 0, d, s, h => by
+    rw [blockMask_zero_zero, keptShape_replicate_false (by lia)]
+    simp
+  | 0, c + 1, d, n :: s, h => by
+    rw [blockMask_zero_succ, keptShape, keptShape_blockMask (p := 0) (by simp at h; lia)]
+    simp
+  | p + 1, c, d, n :: s, h => by
+    rw [blockMask_succ_left, keptShape, keptShape_blockMask (by simp at h; lia)]
+    simp [show p + 1 + c = p + c + 1 by lia]
+  | 0, _ + 1, _, [], h => by simp at h
+  | _ + 1, _, _, [], h => by simp at h
+
+theorem keepdimsShape_blockMask : ∀ {p c d : Nat} {s : Shape}, p + c + d = s.length →
+    keepdimsShape (blockMask p c d) s = s.take p ++ List.replicate c 1 ++ s.drop (p + c)
+  | 0, 0, d, s, h => by
+    rw [blockMask_zero_zero, keepdimsShape_replicate_false (by lia)]
+    simp
+  | 0, c + 1, d, n :: s, h => by
+    rw [blockMask_zero_succ, keepdimsShape, keepdimsShape_blockMask (p := 0) (by simp at h; lia)]
+    simp [List.replicate_succ]
+  | p + 1, c, d, n :: s, h => by
+    rw [blockMask_succ_left, keepdimsShape, keepdimsShape_blockMask (by simp at h; lia)]
+    simp [show p + 1 + c = p + c + 1 by lia]
+  | 0, _ + 1, _, [], h => by simp at h
+  | _ + 1, _, _, [], h => by simp at h
+
+@[simp] theorem size_replicate_one (c : Nat) : size (List.replicate c 1) = 1 := by
+  induction c with
+  | zero => rfl
+  | succ c ih => rw [List.replicate_succ, size_cons, ih]
+
 namespace NDArray
 
 variable {α : Type u} {β : Type v} [Storage α] [Storage β]
@@ -236,17 +464,95 @@ theorem fiber_affineValid (a : NDArray α) (m : List Bool) (hm : m.length = a.nd
   affineValid_of_cert a (g := interleave m j) (fun _ hk => inBounds_interleave hm hj hk)
     fun _ hk => by rw [flatIndex_eq_dot, dot_interleave hm (length_cstrides _) hj hk]
 
+theorem size_reduceShape_block {m : List Bool} {s : Shape} {p c : Nat} (hm : m.length = s.length)
+    (hb : m = blockMask p c (m.length - p - c)) (keepdims : Bool) :
+    Shape.size (reduceShape m s keepdims) = blockOuter s p * blockInner s p c := by
+  have hl := le_length_of_eq_blockMask hb
+  rw [hb]
+  unfold reduceShape
+  split
+  · rw [keepdimsShape_blockMask (by lia), size_append, size_append, size_replicate_one,
+      Nat.mul_one]
+    rfl
+  · rw [keptShape_blockMask (by lia), size_append]
+    rfl
+
+theorem Storage.size_reduceBlock {α : Type u} {β : Type v} [Storage α] [Storage β]
+    (outer n inner r0 cnt : Nat) (op : (q : Nat) → q < outer * inner → β → α → β)
+    (b : Storage.Buf α) (hr : r0 + cnt ≤ n) (hb : outer * n * inner ≤ Storage.size b)
+    (out : Storage.Buf β) (hout : Storage.size out = outer * inner) :
+    Storage.size (Storage.reduceBlock outer n inner r0 cnt op b hr hb out hout) = outer * inner := by
+  unfold Storage.reduceBlock
+  split
+  · exact Subtype.property (p := fun c => Storage.size c = outer * inner) _
+  · exact Subtype.property (p := fun c => Storage.size c = outer * inner) _
+
+/-- A reduction of `a` along the block of axes `p ≤ k < p + c` (`hb`), computed in place in `out`
+with `Storage.reduceBlock`: the entry at position `q` of the result is the fold of `op q`, from
+`out[q]`, over the entries `r0, …, r0 + cnt - 1` of the fiber of the entry
+(`getElem_reduceBlockWith`). -/
+@[specialize] def reduceBlockWith (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c)) (r0 cnt : Nat)
+    (hr : r0 + cnt ≤ blockMid a.shape p c) (out : Storage.Buf β)
+    (hout : Storage.size out = blockOuter a.shape p * blockInner a.shape p c)
+    (op : (q : Nat) → q < blockOuter a.shape p * blockInner a.shape p c → β → α → β) :
+    NDArray β where
+  shape := reduceShape m a.shape keepdims
+  buf := Storage.reduceBlock (blockOuter a.shape p) (blockMid a.shape p c) (blockInner a.shape p c)
+    r0 cnt op a.buf hr (by rw [a.size_buf, ← size_eq_block]; exact Nat.le_refl _) out hout
+  size_buf := by
+    rw [Storage.size_reduceBlock, size_reduceShape_block hm hb]
+
+/-- The first slice of every block of `a` along the axes `p ≤ k < p + c`: the starting points of
+the reductions without initial value. -/
+@[inline] def firstSlices (a : NDArray α) (p c : Nat) (hn : 0 < blockMid a.shape p c) :
+    Storage.Buf α :=
+  Storage.ofFn2 (blockOuter a.shape p) (blockInner a.shape p c)
+    (fun o ho => (⟨o * blockMid a.shape p c * blockInner a.shape p c, by
+      have := block_row_le (inner := blockInner a.shape p c) ho hn
+      rw [a.size_buf, size_eq_block]
+      simpa [Nat.add_zero] using this⟩ :
+        {x : Nat // x + blockInner a.shape p c ≤ Storage.size a.buf}))
+    fun x i hi => Storage.get a.buf (x.1 + i) (by have := x.2; lia)
+
+theorem size_firstSlices (a : NDArray α) (p c : Nat) (hn : 0 < blockMid a.shape p c) :
+    Storage.size (a.firstSlices p c hn) = blockOuter a.shape p * blockInner a.shape p c := by
+  simp [firstSlices, Storage.size_eq]
+
 /-- `reduce` with a left fold of `op` from `init` over each fiber, computed without building the
-fibers (`reduceFold_eq`). -/
+fibers (`reduceFold_eq`). When the reduced axes are consecutive, the buffer of `a` is read in order
+(`reduceBlockWith`). -/
 @[specialize] def reduceFold (op : β → α → β) (init : β) (a : NDArray α) (m : List Bool)
     (hm : m.length = a.ndim) (keepdims : Bool := false) : NDArray β :=
   if m.all id && !keepdims then scalar (a.foldl op init)
   else
-    ofFn (reduceShape m a.shape keepdims) fun j hj =>
-      a.foldAffine (reducedShape m a.shape)
-        (dot (reduceKept m keepdims j) (keptStrides m (cstrides a.shape)))
-        (reducedStrides m (cstrides a.shape)) (length_reducedStrides hm (length_cstrides _))
-        (fiber_affineValid a m hm _ (inBounds_reduceKept hj)) op init
+    let pc := maskBlock m
+    if hb : m = blockMask pc.1 pc.2 (m.length - pc.1 - pc.2) then
+      a.reduceBlockWith m hm keepdims pc.1 pc.2 hb 0 (blockMid a.shape pc.1 pc.2) (by lia)
+        (Storage.ofFn _ fun _ => init) (Storage.size_ofFn _ _) fun _ _ acc x => op acc x
+    else
+      ofFn (reduceShape m a.shape keepdims) fun j hj =>
+        a.foldAffine (reducedShape m a.shape)
+          (dot (reduceKept m keepdims j) (keptStrides m (cstrides a.shape)))
+          (reducedStrides m (cstrides a.shape)) (length_reducedStrides hm (length_cstrides _))
+          (fiber_affineValid a m hm _ (inBounds_reduceKept hj)) op init
+
+/-- `reduce` with `foldFirst f init` on each fiber: each fiber is folded with `f` from its first
+entry, or is `init` if it is empty (`reduceFoldFirst_eq`). When the reduced axes are consecutive,
+the fibers are not built and the buffer of `a` is read in order (`reduceBlockWith`). -/
+@[specialize] def reduceFoldFirst (f : α → α → α) (init : α) (a : NDArray α) (m : List Bool)
+    (hm : m.length = a.ndim) (keepdims : Bool := false) : NDArray α :=
+  if m.all id && !keepdims then scalar (a.foldFirst f init)
+  else
+    let pc := maskBlock m
+    if hb : m = blockMask pc.1 pc.2 (m.length - pc.1 - pc.2) then
+      if hn : 0 < blockMid a.shape pc.1 pc.2 then
+        a.reduceBlockWith m hm keepdims pc.1 pc.2 hb 1 (blockMid a.shape pc.1 pc.2 - 1) (by lia)
+          (a.firstSlices pc.1 pc.2 hn) (size_firstSlices a _ _ hn) fun _ _ acc x => f acc x
+      else
+        a.reduceBlockWith m hm keepdims pc.1 pc.2 hb 0 0 (by lia)
+          (Storage.ofFn _ fun _ => init) (Storage.size_ofFn _ _) fun _ _ acc x => f acc x
+    else a.reduce (·.foldFirst f init) m hm keepdims
 
 /-- `reduceAxes` with a left fold of `op` from `init`, computed without building the fibers. -/
 @[specialize] def reduceAxesFold (op : β → α → β) (init : β) (a : NDArray α)
@@ -267,15 +573,17 @@ multiplied from `1`, in row-major order (`prod_eq_reduceAxes`). -/
     (keepdims : Bool := false) : NDArray α :=
   a.reduceAxesFold (· * ·) 1 axis keepdims
 
-/-- Whether all entries along the axes `axis` (all of them if `none`) are true. -/
+/-- Whether all entries along the axes `axis` (all of them if `none`) are true: each fiber is
+folded with `&&` from `true` (`all_eq_reduceAxes`). -/
 def all (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool := false) :
     NDArray Bool :=
-  a.reduceAxes (·.foldl (· && ·) true) axis keepdims
+  a.reduceAxesFold (· && ·) true axis keepdims
 
-/-- Whether some entry along the axes `axis` (all of them if `none`) is true. -/
+/-- Whether some entry along the axes `axis` (all of them if `none`) is true: each fiber is folded
+with `||` from `false` (`any_eq_reduceAxes`). -/
 def any (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool := false) :
     NDArray Bool :=
-  a.reduceAxes (·.foldl (· || ·) false) axis keepdims
+  a.reduceAxesFold (· || ·) false axis keepdims
 
 end NDArray
 

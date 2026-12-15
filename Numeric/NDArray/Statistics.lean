@@ -99,6 +99,91 @@ NaN and `b` is not. -/
 
 end Scalar
 
+/-! ### Kernels of the cumulative folds -/
+
+theorem scan_bound {o outer L inner x len : Nat} (ho : o < outer) (h : x + len ≤ L) :
+    (o * L + x) * inner + len * inner ≤ outer * L * inner := by
+  rw [← Nat.add_mul]
+  apply Nat.le_trans (Nat.mul_le_mul_right inner (show o * L + x + len ≤ o * L + L by lia))
+  exact Nat.mul_le_mul_right inner (mul_add_le_mul_of_lt ho)
+
+namespace Storage
+
+variable {α : Type u} [Storage α]
+
+/-- One step of `shiftRange`: replaces `out[q]` by `f out[p] out[q]`. -/
+@[inline] def shiftStep {N : Nat} (f : α → α → α) (q p : Nat) (hq : q < N) (hp : p < N)
+    (out : {c : Buf α // size c = N}) : {c : Buf α // size c = N} :=
+  ⟨set out.1 q (f (get out.1 p (by rw [out.2]; exact hp)) (get out.1 q (by rw [out.2]; exact hq)))
+    (by rw [out.2]; exact hq), by rw [size_set, out.2]⟩
+
+/-- The loop of `shiftRange`, with `USize` counters: `shiftStep` at the positions `q, q + 1, …`
+below `qEnd`, reading the positions `p, p + 1, …` (`shiftLoop_eq_fold`). -/
+@[specialize] def shiftLoop {N : Nat} (f : α → α → α) (hN : N < USize.size) (qEnd : USize)
+    (hqEnd : qEnd.toNat ≤ N) (q p : USize) (hp : p.toNat + (qEnd.toNat - q.toNat) ≤ N)
+    (out : {c : Buf α // size c = N}) : {c : Buf α // size c = N} :=
+  if h : q < qEnd then
+    have hq : q.toNat < qEnd.toNat := USize.lt_iff_toNat_lt.1 h
+    shiftLoop f hN qEnd hqEnd (q + 1) (p + 1) (by
+        rw [toNat_add_one_of_lt (by lia), toNat_add_one_of_lt (by lia)]
+        lia)
+      (shiftStep f q.toNat p.toNat (by lia) (by lia) out)
+  else out
+termination_by qEnd.toNat - q.toNat
+decreasing_by
+  rw [toNat_add_one_of_lt (by lia)]
+  lia
+
+/-- For `i < len` in order, replaces `out[qb + i]` by `f out[pb + i] out[qb + i]`, in place when
+`out` is not shared (`shiftRange_eq_fold`). With `pb < qb`, it reads entries it has already
+replaced: with `pb + 1 = qb`, it scans the range. -/
+@[inline] def shiftRange {N : Nat} (f : α → α → α) (qb pb len : Nat) (hq : qb + len ≤ N)
+    (hp : pb + len ≤ N) (out : {c : Buf α // size c = N}) : {c : Buf α // size c = N} :=
+  if hN : N < USize.size then
+    shiftLoop f hN (qb + len).toUSize (by rw [USize.toNat_ofNat_of_lt' (by lia)]; exact hq)
+      qb.toUSize pb.toUSize (by
+        rw [USize.toNat_ofNat_of_lt' (by lia), USize.toNat_ofNat_of_lt' (by lia),
+          USize.toNat_ofNat_of_lt' (by lia)]
+        lia) out
+  else Nat.fold len (fun i _ out => shiftStep f (qb + i) (pb + i) (by lia) (by lia) out) out
+
+/-- The step of `scanBlock` for block `o`: a single `shiftRange` over the rows
+`tStart, …, L - 1` of the block, since the entry above an entry is `inner` positions before it. -/
+@[inline] def scanBlockStep (f : α → α → α) (outer L inner tStart : Nat) (o : Nat) (ho : o < outer)
+    (out : {c : Buf α // size c = outer * L * inner}) : {c : Buf α // size c = outer * L * inner} :=
+  if h : tStart < L then
+    shiftRange f ((o * L + tStart) * inner) ((o * L + (tStart - 1)) * inner)
+      ((L - tStart) * inner) (scan_bound ho (by lia)) (scan_bound ho (by lia)) out
+  else out
+
+/-- The scans along the rows of `out`, in place, viewed as `outer` blocks of `L` rows of `inner`
+entries: in each block, the entries of the rows `tStart, …, L - 1` are replaced in order by `f` of
+the entry above them, in the previous row, and themselves (`toArray_scanBlock`). -/
+@[inline] def scanBlock (f : α → α → α) (outer L inner tStart : Nat) (_ht : 1 ≤ tStart)
+    (out : Buf α) (hout : size out = outer * L * inner) : Buf α :=
+  (ufold outer (scanBlockStep f outer L inner tStart)
+    (⟨out, hout⟩ : {c : Buf α // size c = outer * L * inner})).1
+
+theorem size_scanBlock (f : α → α → α) (outer L inner tStart : Nat) (ht : 1 ≤ tStart)
+    (out : Buf α) (hout : size out = outer * L * inner) :
+    size (scanBlock f outer L inner tStart ht out hout) = outer * L * inner := by
+  unfold scanBlock
+  exact Subtype.property (p := fun c => size c = outer * L * inner) _
+
+end Storage
+
+theorem blockMid_one {s : Shape} {k : Nat} (hk : k < s.length) : blockMid s k 1 = s[k] := by
+  rw [blockMid, List.drop_eq_getElem_cons hk, List.take_succ_cons, List.take_zero, size_cons,
+    size_nil, Nat.mul_one]
+
+theorem size_set_eq_block {s : Shape} {k : Nat} (hk : k < s.length) (x : Nat) :
+    Shape.size (s.set k x) = blockOuter s k * x * blockInner s k 1 := by
+  rw [List.set_eq_take_append_cons_drop]
+  simp only [hk, ↓reduceIte]
+  rw [show List.take k s ++ x :: List.drop (k + 1) s = List.take k s ++ [x] ++ List.drop (k + 1) s
+    by simp, size_append, size_append]
+  simp [blockOuter, blockInner]
+
 namespace NDArray
 
 variable {α : Type u} {β : Type v} [Storage α] [Storage β]
@@ -114,6 +199,24 @@ identity (`maximum`, `argmax`, …) raise then. -/
     if (reducedShape m a.shape).size = 0 then none
     else some (a.reduce φ m (length_axisMask h) keepdims)
 
+/-- Applies `f` to every entry, in place when the buffer of `a` is not shared. -/
+@[inline] def mapInPlace (f : α → α) (a : NDArray α) : NDArray α where
+  shape := a.shape
+  buf := Storage.mapSame f a.buf
+  size_buf := by rw [Storage.size_eq, Storage.toArray_mapSame, Array.size_map, ← Storage.size_eq,
+    a.size_buf]
+
+/-- Folds each fiber along the axes `axis` (all of them if `none`) with `f` from its first entry, like
+`reduceNonempty? (·.foldFirst f init)`, without building the fibers (`reduceFoldFirst`). Returns
+`none` if an axis is out of range or repeated, or if the fibers are empty. -/
+@[specialize] def reduceFoldFirstNonempty? (f : α → α → α) (init : α) (a : NDArray α)
+    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray α) :=
+  match h : axisMask a.ndim axis with
+  | none => none
+  | some m =>
+    if (reducedShape m a.shape).size = 0 then none
+    else some (a.reduceFoldFirst f init m (length_axisMask h) keepdims)
+
 /-! ### Maximum and minimum -/
 
 section MaxMin
@@ -125,14 +228,14 @@ with `Scalar.maximum` in row-major order, from its first entry, so that NaNs pro
 `none` if an axis is out of range or repeated, or if the fibers are empty, where NumPy raises. -/
 @[specialize] def max? (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : Option (NDArray α) :=
-  a.reduceNonempty? (·.foldFirst Scalar.maximum default) axis keepdims
+  a.reduceFoldFirstNonempty? Scalar.maximum default axis keepdims
 
 /-- The minimum of the entries along the axes `axis` (all of them if `none`): each fiber is folded
 with `Scalar.minimum` in row-major order, from its first entry, so that NaNs propagate. Returns
 `none` if an axis is out of range or repeated, or if the fibers are empty, where NumPy raises. -/
 @[specialize] def min? (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : Option (NDArray α) :=
-  a.reduceNonempty? (·.foldFirst Scalar.minimum default) axis keepdims
+  a.reduceFoldFirstNonempty? Scalar.minimum default axis keepdims
 
 /-- The maximum of the entries along the axes `axis`, as `max?`. Panics if an axis is out of range
 or repeated, or if the fibers are empty. -/
@@ -226,12 +329,21 @@ variable [FloatOps α] [Add α] [Div α] [Zero α]
 number. NaN if there are none (`0 / 0`). -/
 @[expose] def meanAll (a : NDArray α) : α := a.foldl (· + ·) 0 / FloatOps.ofNat a.size
 
+/-- The mean of the entries along the axes of the mask `m`: the sums of the fibers
+(`reduceFold`), each divided by the number of entries of a fiber. -/
+@[specialize] def meanMask (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (keepdims : Bool) : NDArray α :=
+  (a.reduceFold (· + ·) 0 m hm keepdims).mapInPlace
+    (· / FloatOps.ofNat (reducedShape m a.shape).size)
+
 /-- The mean of the entries along the axes `axis` (all of them if `none`): `meanAll` of each fiber.
 Panics if an axis is out of range or repeated. NumPy's `mean` of an integer array converts it to
 `float64` first. -/
 @[specialize] def mean (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : NDArray α :=
-  a.reduceAxes meanAll axis keepdims
+  match h : axisMask a.ndim axis with
+  | some m => a.meanMask m (length_axisMask h) keepdims
+  | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
 
 end Mean
 
@@ -247,12 +359,47 @@ the number of entries, as NumPy computes it. -/
   let μ := a.meanAll
   a.foldl (fun s x => s + (x - μ) * (x - μ)) 0 / Scalar.maximum (FloatOps.ofNat a.size - c) 0
 
+/-- The means of the fibers along the block of axes `p ≤ k < p + c` (`hb`): their sums
+(`reduceBlockWith`), each divided by the number of entries of a fiber. -/
+@[specialize] def meanBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c)) : NDArray α :=
+  (a.reduceBlockWith m hm keepdims p c hb 0 (blockMid a.shape p c) (by lia)
+    (Storage.ofFn _ fun _ => 0) (Storage.size_ofFn _ _) fun _ _ acc x => acc + x).mapInPlace
+      (· / FloatOps.ofNat (blockMid a.shape p c))
+
+omit [Sub α] [Mul α] [LT α] [DecidableLT α] [BEq α] in
+theorem size_buf_meanBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c)) :
+    Storage.size (a.meanBlock m hm keepdims p c hb).buf =
+      blockOuter a.shape p * blockInner a.shape p c := by
+  rw [(a.meanBlock m hm keepdims p c hb).size_buf]
+  exact size_reduceShape_block hm hb keepdims
+
+/-- The variance of the entries along the axes of the mask `m`, with the correction `c`: `varAll`
+of each fiber. When the reduced axes are consecutive, the fibers are not built: the means are
+computed by `meanBlock`, then the sums of the squared deviations (`reduceBlockWith`). -/
+@[specialize] def varMask (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (c : α)
+    (keepdims : Bool) : NDArray α :=
+  if m.all id && !keepdims then scalar (varAll a c)
+  else
+    let pc := maskBlock m
+    if hb : m = blockMask pc.1 pc.2 (m.length - pc.1 - pc.2) then
+      let μ := a.meanBlock m hm keepdims pc.1 pc.2 hb
+      (a.reduceBlockWith m hm keepdims pc.1 pc.2 hb 0 (blockMid a.shape pc.1 pc.2) (by lia)
+        (Storage.ofFn _ fun _ => 0) (Storage.size_ofFn _ _) fun q hq acc x =>
+          let y := Storage.get μ.buf q (by rw [size_buf_meanBlock]; exact hq)
+          acc + (x - y) * (x - y)).mapInPlace
+        (· / Scalar.maximum (FloatOps.ofNat (blockMid a.shape pc.1 pc.2) - c) 0)
+    else a.reduce (varAll · c) m hm keepdims
+
 /-- The variance of the entries along the axes `axis` (all of them if `none`), with the correction
 `correction` (NumPy's `ddof`): `varAll` of each fiber. Panics if an axis is out of range or
 repeated. -/
 @[specialize] def var (a : NDArray α) (axis : Option (List Int) := none) (correction : α := 0)
     (keepdims : Bool := false) : NDArray α :=
-  a.reduceAxes (varAll · correction) axis keepdims
+  match h : axisMask a.ndim axis with
+  | some m => a.varMask m (length_axisMask h) correction keepdims
+  | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
 
 /-- The standard deviation of the entries along the axes `axis` (all of them if `none`), with the
 correction `correction`: the square root of `var`. Panics if an axis is out of range or
@@ -295,22 +442,50 @@ theorem inBounds_set_zero_of_cumulativeShape {s : Shape} {k : Nat} {hk : k < s.l
     (hj : InBounds j (cumulativeShape s k hk includeInitial)) : InBounds (j.set k 0) (s.set k 1) :=
   InBounds.set_set (s := s) (k := k) hj Nat.one_pos
 
+/-- The buffer of a cumulative fold with `includeInitial` before the scans of `Storage.scanBlock`:
+in each of the `outer` blocks, a row of `init`, then the `L` rows of the block of `a`. -/
+@[inline] def withInitialRows (a : NDArray α) (init : α) (outer L inner : Nat)
+    (h : a.shape.size = outer * L * inner) : Storage.Buf α :=
+  Storage.ofFn2 (outer * (L + 1)) inner
+    (fun ρ hρ => if h0 : ρ % (L + 1) = 0 then none
+      else some (⟨(ρ / (L + 1) * L + (ρ % (L + 1) - 1)) * inner, by
+        have h1 : ρ / (L + 1) < outer := Storage.div_lt_of_lt_mul' hρ
+        have h2 : ρ % (L + 1) < L + 1 := Nat.mod_lt _ (by lia)
+        rw [a.size_buf, h]
+        exact block_row_le h1 (by lia)⟩ : {x : Nat // x + inner ≤ Storage.size a.buf}))
+    fun r i hi => match r with
+      | none => init
+      | some x => Storage.get a.buf (x.1 + i) (by have := x.2; lia)
+
 /-- The cumulative fold of `f` along the axis `k`: the shape is that of `a`, with one more entry
 along `k` with `includeInitial`; the entry at `j` folds the first `j[k]` entries (`j[k] + 1`
 without `includeInitial`) of the line of `a` through `j` along `k`, from the first one, and is
 `init` for an empty prefix (`getElem_cumulative`).
 
-Each line is scanned once: the result is computed in time proportional to its size. -/
+The entries of `a` form `outer` blocks of `L = a.shape[k]` rows of `inner` entries, and the lines
+along `k` are the columns of the blocks. The columns are scanned in place (`Storage.scanBlock`), in
+the buffer of `a` (copied if it is shared), or, with `includeInitial`, in a copy with a row of
+`init` at the start of each block. -/
 @[specialize] def cumulative (f : α → α → α) (init : α) (a : NDArray α) (k : Nat) (hk : k < a.ndim)
     (includeInitial : Bool := false) : NDArray α :=
-  let t : Shape := a.shape.set k 1
-  -- The scan of each line, indexed by the multi-indices of `t`.
-  let scans : Array (Array α) := Array.ofFn fun p : Fin t.size =>
-    (scanFirst f init (a.line k hk (unflattenIndex t p) (inBounds_unflattenIndex p.2))).toArray
-  ofFn (cumulativeShape a.shape k hk includeInitial) fun j hj =>
-    (scans[flatIndex t (j.set k 0)]'(by
-      simpa [scans] using flatIndex_lt (inBounds_set_zero_of_cumulativeShape hj))).getD
-      (j[k]'(lt_length_of_inBounds_set hk hj) + if includeInitial then 0 else 1) init
+  if hi : includeInitial = true then
+    { shape := cumulativeShape a.shape k hk includeInitial
+      buf := Storage.scanBlock f (blockOuter a.shape k) (a.shape[k] + 1) (blockInner a.shape k 1) 2
+        (by lia) (a.withInitialRows init (blockOuter a.shape k) (a.shape[k]) (blockInner a.shape k 1)
+          (by rw [size_eq_block a.shape k 1, blockMid_one hk]))
+        (by simp [withInitialRows, Storage.size_eq, Nat.mul_assoc])
+      size_buf := by
+        rw [Storage.size_scanBlock]
+        simp only [cumulativeShape, hi, ↓reduceIte]
+        rw [size_set_eq_block hk] }
+  else
+    { shape := cumulativeShape a.shape k hk includeInitial
+      buf := Storage.scanBlock f (blockOuter a.shape k) (a.shape[k]) (blockInner a.shape k 1) 1
+        (Nat.le_refl _) a.buf (by rw [a.size_buf, size_eq_block a.shape k 1, blockMid_one hk])
+      size_buf := by
+        rw [Storage.size_scanBlock]
+        simp only [cumulativeShape, hi, Bool.false_eq_true, ↓reduceIte]
+        rw [size_set_eq_block hk] }
 
 /-- The cumulative sum along the axis `k`: the entry at `j` is the sum of the entries of the line
 through `j` along `k` up to `j[k]` (below `j[k]` with `includeInitial`), in order from the first
@@ -340,7 +515,7 @@ def atLeast1d (a : NDArray α) : NDArray α :=
 
 /-- The cumulative fold of `f` along the axis `axis`, given as in the array API, or `none` if the
 axis is invalid. A 0-dimensional array is first made 1-dimensional (`atLeast1d`), as in NumPy. -/
-def cumulative? (f : α → α → α) (init : α) (a : NDArray α) (axis : Option Int := none)
+@[specialize] def cumulative? (f : α → α → α) (init : α) (a : NDArray α) (axis : Option Int := none)
     (includeInitial : Bool := false) : Option (NDArray α) :=
   match cumulativeAxis? a.atLeast1d.ndim axis with
   | none => none
@@ -350,13 +525,13 @@ def cumulative? (f : α → α → α) (init : α) (a : NDArray α) (axis : Opti
 
 /-- The cumulative sum along the axis `axis`, given as in the array API, or `none` if the axis is
 invalid (`cumulative?`). -/
-def cumulativeSum? [Add α] [Zero α] (a : NDArray α) (axis : Option Int := none)
+@[specialize] def cumulativeSum? [Add α] [Zero α] (a : NDArray α) (axis : Option Int := none)
     (includeInitial : Bool := false) : Option (NDArray α) :=
   a.cumulative? (· + ·) 0 axis includeInitial
 
 /-- The cumulative product along the axis `axis`, given as in the array API, or `none` if the axis
 is invalid (`cumulative?`). -/
-def cumulativeProd? [Mul α] [One α] (a : NDArray α) (axis : Option Int := none)
+@[specialize] def cumulativeProd? [Mul α] [One α] (a : NDArray α) (axis : Option Int := none)
     (includeInitial : Bool := false) : Option (NDArray α) :=
   a.cumulative? (· * ·) 1 axis includeInitial
 
