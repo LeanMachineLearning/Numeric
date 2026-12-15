@@ -61,6 +61,41 @@ conventions that every change follows.
 * Follow NumPy's behavior, which the differential tests check, also where it departs from the array
   API standard; say so in the docstring.
 
+## Performance
+
+The code that runs is the code that is proved: no `implemented_by`, `extern` or `unsafe`. Speed
+comes from how the definitions compute, and each fast definition is proved to meet the
+specification.
+
+* Never compute a `List Nat` multi-index per entry: `NDArray.ofFn`, `gather`, `unflattenIndex` and
+  `flatIndex` cost 100–300 ns per entry. Compute index data once per call (strides, tables) or once
+  per row, then run a tight loop over positions in the buffers. `ofFn` is for specifications,
+  0-dimensional results and fallbacks.
+* Loop with `ufold` (`Storage.lean`): it is `Nat.fold` (`ufold_eq_fold`) computed with a `UInt32`
+  counter, or a `USize` one for larger bounds. A `UInt32` index converts to a small `Nat`, which
+  lets the C compiler drop the checks of `Nat` arithmetic. Do not use `Nat.fold`, `Fin.foldl`,
+  `for` loops or lists in hot loops.
+* Reuse the kernels, which carry their proofs:
+  * **Building buffers:** `Storage.ofFn`/`ofFn2`, row by row with `push`.
+  * **In-place rewrites:** `mapSame`, `zipWithSame`, `mapRowsSame`, used when the result has the
+    type of an argument. They write in place when the buffer is not shared.
+  * **Broadcasting:** `zipWithRows`, `zipWithIntoLeft`/`Right`, `zipWith3Rows`.
+  * **Copies:** `gatherAffine` (with an odometer over the outer axes), `gather3`, `gatherAxis`,
+    `concatRows`, `appendSlice`, `rollRows`.
+  * **Reductions and cumulative operations:** `reduceBlock`, `scanBlock`, `argRange`.
+  * **Products:** `matmulBuf`, four entries at a time with `UInt32` counters.
+* Keep each entry's floating-point operations in the specified order. Reordering loops is fine
+  when every output entry still sees the same sequence of operations, e.g. accumulating rows into
+  an output buffer, or computing four independent entries at once.
+* In-place writes need an unshared buffer. Start from a buffer the function owns, and read the
+  entry being replaced from that buffer itself.
+* `let rec` loops inside a `@[specialize]` function are not specialized: write loops as
+  top-level `@[specialize]` definitions or through `ufold`. Check hot loops in
+  `.lake/build/ir/*.c`. A good loop has `double` locals and no `lean_apply_*` or
+  `lean_box_float`.
+* Measure with `python/bench.py`, which compares with NumPy. Benchmarks are noisy when other builds
+  run.
+
 ## Differential tests against NumPy
 
 * `numeric-cli` (`scripts/`) runs one operation on `.npy` files. Each area registers its operations

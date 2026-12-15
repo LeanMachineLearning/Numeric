@@ -911,7 +911,7 @@ theorem insertIdx_eq_take_drop {β : Type u} {l : List β} {i : Nat} (x : β) (h
     | zero => simp
     | succ i => simp [List.insertIdx_succ_cons, ih (by simpa using h)]
 
-theorem inBounds_take_drop {s : Shape} {axis : Nat} (hax : axis < s.length) {i : List Nat}
+theorem inBounds_take_drop_eraseIdx {s : Shape} {axis : Nat} (hax : axis < s.length) {i : List Nat}
     (hi : InBounds i (s.eraseIdx axis)) :
     InBounds (i.take axis) (s.take axis) ∧ InBounds (i.drop axis) (s.drop (axis + 1)) := by
   have hl : i.length = s.length - 1 := by rw [hi.length_eq, List.length_eraseIdx_of_lt hax]
@@ -998,14 +998,14 @@ variable {i : List Nat}
 /-- Every lane of the sorted array is the sorted lane. -/
 theorem lane_sortBy (hi : InBounds i (a.shape.eraseIdx axis)) :
     (a.sortBy le axis hax).lane axis i = (a.lane axis i).mergeSort le := by
-  have hb := inBounds_take_drop hax hi
+  have hb := inBounds_take_drop_eraseIdx hax hi
   rw [lane_eq_laneA (a.sortBy le axis hax) hax hi, lane_eq_laneA a hax hi]
   exact Storage.laneA_sortLanes le _ _ _ a.buf _ (flatIndex_lt hb.1) (flatIndex_lt hb.2)
 
 /-- Every lane of `argsortBy` is `argsortList` of the lane. -/
 theorem lane_argsortBy (hi : InBounds i (a.shape.eraseIdx axis)) :
     (a.argsortBy le axis hax).lane axis i = argsortList le (a.lane axis i) := by
-  have hb := inBounds_take_drop hax hi
+  have hb := inBounds_take_drop_eraseIdx hax hi
   rw [lane_eq_laneA (a.argsortBy le axis hax) hax hi, lane_eq_laneA a hax hi]
   exact Storage.laneA_argsortLanes le _ _ _ a.buf _ (flatIndex_lt hb.1) (flatIndex_lt hb.2)
 
