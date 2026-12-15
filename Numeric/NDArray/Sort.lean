@@ -248,6 +248,29 @@ termination_by (el - pl) + (er - pr)
       by simp only [size_set, hb]⟩
   else ⟨b, hb⟩
 
+/-- The first position `p` from `i` on, below `e`, such that `le b[p] y` fails, or `e` if there is none.
+In a merge whose second run starts with `y`, the entries of the first run before `p` come first, in
+place. -/
+@[specialize] def scanLe (le : α → α → Bool) (b : Buf α) (y : α) (e : Nat) (he : e ≤ size b)
+    (i : Nat) : Nat :=
+  if h : i < e then
+    if le (get b i (by lia)) y then scanLe le b y e he (i + 1) else i
+  else i
+termination_by e - i
+
+theorem scanLe_bounds (le : α → α → Bool) (b : Buf α) (y : α) (e : Nat) (he : e ≤ size b)
+    (i : Nat) (hi : i ≤ e) : i ≤ scanLe le b y e he i ∧ scanLe le b y e he i ≤ e := by
+  fun_induction scanLe le b y e he i with
+  | case1 i h hle ih => have := ih (by lia); lia
+  | case2 i h hle => lia
+  | case3 i h => lia
+
+theorem sortSeg_bounds2 {lo n s sz m p : Nat} (hmn : m < n) (hn : lo + n ≤ s) (hsn : s + m ≤ sz)
+    (hp1 : lo ≤ p) (hp2 : p ≤ lo + m) :
+    lo + m ≤ sz ∧ s + (lo + m - p) ≤ sz ∧ lo + n ≤ sz ∧ p + (s + (lo + m - p) - s) = lo + m ∧
+      s ≤ s + (lo + m - p) ∧ lo + m ≤ lo + n ∧ lo + m < sz ∧ lo ≤ lo + m := by
+  lia
+
 theorem sortSeg_halves {n : Nat} (h4 : 4 ≤ n) :
     2 ≤ (n + 1) / 2 ∧ 2 ≤ n - (n + 1) / 2 ∧ (n + 1) / 2 < n ∧ n - (n + 1) / 2 < n ∧
       ((n + 1) / 2 + 1) / 2 ≤ (n + 1) / 2 ∧ (n - (n + 1) / 2 + 1) / 2 ≤ (n + 1) / 2 := by
@@ -257,6 +280,30 @@ theorem sortSeg_bounds {lo n s sz m : Nat} (hmn : m ≤ n) (hn : lo + n ≤ s) (
     lo + m ≤ s ∧ lo + m + (n - m) ≤ s ∧ s + m ≤ sz ∧ lo + n ≤ sz ∧ lo + (s + m - s) = lo + m ∧
       s ≤ s + m ∧ lo + m ≤ lo + n ∧ s + (lo + m - lo) ≤ sz ∧ lo + m ≤ sz := by
   lia
+
+/-- The merge of the halves `lo, …, lo + m - 1` and `lo + m, …, lo + n - 1` (`m = (n + 1) / 2`) of a
+segment, when the entries of the first half before position `p` come first: they stay in place, the
+rest of the first half is copied to the scratch positions from `s` on, and merged with the second
+half into the positions from `p` on. -/
+@[inline] def mergeFrom (le : α → α → Bool) (s sz lo n p : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
+    (hsn : s + (n + 1) / 2 ≤ sz) (hp1 : lo ≤ p) (hp2 : p ≤ lo + (n + 1) / 2) (c : Buf α)
+    (hc : size c = sz) : {c : Buf α // size c = sz} :=
+  have hb2 := sortSeg_bounds2 (sortSeg_halves h4).2.2.1 hn hsn hp1 hp2
+  let c3 := copyLoop p s (lo + (n + 1) / 2) hb2.1 hb2.2.1 c hc
+  mergeGo le sz (s + (lo + (n + 1) / 2 - p)) (lo + n) hb2.2.1 hb2.2.2.1 s (lo + (n + 1) / 2) p
+    hb2.2.2.2.1 hb2.2.2.2.2.1 hb2.2.2.2.2.2.1 c3.1 c3.2
+
+/-- The merge of the two sorted halves of a segment (see `mergeFrom`): the entries of the first half
+that come before the first entry `y` of the second half (`scanLe`) stay in place. -/
+@[inline] def mergeHalves (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
+    (hsn : s + (n + 1) / 2 ≤ sz) (c : Buf α) (hc : size c = sz) : {c : Buf α // size c = sz} :=
+  have hb0 := sortSeg_bounds2 (sortSeg_halves h4).2.2.1 hn hsn (Nat.le_refl lo)
+    (Nat.le_add_right lo ((n + 1) / 2))
+  let y := get c (lo + (n + 1) / 2) (by rw [hc]; exact hb0.2.2.2.2.2.2.1)
+  have hp := scanLe_bounds le c y (lo + (n + 1) / 2) (by rw [hc]; exact hb0.1) lo
+    hb0.2.2.2.2.2.2.2
+  mergeFrom le s sz lo n (scanLe le c y (lo + (n + 1) / 2) (by rw [hc]; exact hb0.1) lo) h4 hn hsn
+    hp.1 hp.2 c hc
 
 /-- `List.mergeSort` on the positions `lo, …, lo + n - 1` of a buffer of size `sz`, for `n ≥ 4`, with
 the scratch positions `s, …, s + (n + 1) / 2 - 1` after the segment. -/
@@ -273,9 +320,7 @@ the scratch positions `s, …, s + (n + 1) / 2 - 1` after the segment. -/
       sortSeg le s sz (lo + m) (n - m) h hb'.2.1
         (Nat.le_trans (Nat.add_le_add_left hm.2.2.2.2.2 _) hsn) c1.1 c1.2
     else sortSmall le sz (lo + m) (n - m) (by lia) c1.1 c1.2
-  let c3 := copyLoop lo s (lo + m) (hb'.2.2.2.2.2.2.2.2) hb'.2.2.2.2.2.2.2.1 c2.1 c2.2
-  mergeGo le sz (s + m) (lo + n) hb'.2.2.1 hb'.2.2.2.1 s (lo + m) lo hb'.2.2.2.2.1
-    hb'.2.2.2.2.2.1 hb'.2.2.2.2.2.2.1 c3.1 c3.2
+  mergeHalves le s sz lo n h4 hn hsn c2.1 c2.2
 termination_by n
 decreasing_by
   · exact hm.2.2.1

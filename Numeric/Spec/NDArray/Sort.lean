@@ -194,35 +194,75 @@ theorem seg_add (xs : Array α) (lo m k : Nat) :
     seg xs lo (m + k) = seg xs lo m ++ seg xs (lo + m) k := by
   simp only [seg, List.take_add, List.drop_drop]
 
+/-- Merging after a prefix of the first run that comes before the head `y` of the second run. -/
+theorem merge_append_of_le {le : α → α → Bool} {P Q ys : List α} {y : α}
+    (h : ∀ x ∈ P, le x y = true) :
+    List.merge (P ++ Q) (y :: ys) le = P ++ List.merge Q (y :: ys) le := by
+  induction P with
+  | nil => rfl
+  | cons x P ih =>
+    rw [List.cons_append, List.cons_merge_cons_pos _ _ _ (h x List.mem_cons_self),
+      ih (fun z hz => h z (List.mem_cons_of_mem _ hz))]
+    rfl
+
+/-- The merge of `mergeFrom`, on the models of the buffers: from `C2`, the first half after position
+`p` is copied to the scratch space (`C3`) and merged with the second half from position `p` on
+(`C4`). When the entries of the first half before `p` come before the first entry of the second half,
+this is the merge of the two halves. -/
+theorem merge_skip {le : α → α → Bool} {lo n s m p : Nat} {C2 C3 C4 : Array α} (hm : m < n)
+    (hn : lo + n ≤ s) (hsz : lo + n ≤ C2.size) (hp1 : lo ≤ p) (hp2 : p ≤ lo + m)
+    (hpre : ∀ k, lo ≤ k → k < p → ∀ x y, C2[k]? = some x → C2[lo + m]? = some y → le x y = true)
+    (h3f : ∀ q, (q < s ∨ s + (lo + m - p) ≤ q) → C3[q]? = C2[q]?)
+    (h3s : seg C3 s (lo + m - p) = seg C2 p (lo + m - p))
+    (h4f : ∀ q, (q < p ∨ lo + n ≤ q) → C4[q]? = C3[q]?)
+    (h4s : seg C4 p (lo + n - p) =
+      List.merge (seg C3 s (s + (lo + m - p) - s)) (seg C3 (lo + m) (lo + n - (lo + m))) le) :
+    (∀ q, (q < lo ∨ lo + n ≤ q) → (q < s ∨ s + m ≤ q) → C4[q]? = C2[q]?) ∧
+    seg C4 lo n = List.merge (seg C2 lo m) (seg C2 (lo + m) (n - m)) le := by
+  refine ⟨fun q hq hs => by rw [h4f q (by lia), h3f q (by lia)], ?_⟩
+  rw [show s + (lo + m - p) - s = lo + m - p by lia, show lo + n - (lo + m) = n - m by lia,
+    h3s, seg_congr (ys := C2) (fun q _ _ => h3f q (by lia))] at h4s
+  have e1 : seg C4 lo n = seg C4 lo (p - lo) ++ seg C4 p (lo + n - p) := by
+    have := seg_add C4 lo (p - lo) (lo + n - p)
+    rwa [show p - lo + (lo + n - p) = n by lia, show lo + (p - lo) = p by lia] at this
+  have e2 : seg C2 lo m = seg C2 lo (p - lo) ++ seg C2 p (lo + m - p) := by
+    have := seg_add C2 lo (p - lo) (lo + m - p)
+    rwa [show p - lo + (lo + m - p) = m by lia, show lo + (p - lo) = p by lia] at this
+  have e3 : seg C4 lo (p - lo) = seg C2 lo (p - lo) :=
+    seg_congr fun q _ _ => by rw [h4f q (by lia), h3f q (by lia)]
+  have hy : lo + m < C2.size := by lia
+  rw [e1, e3, h4s, e2, seg_eq_cons hy (show n - m = (n - m - 1) + 1 by lia),
+    merge_append_of_le]
+  intro x hx
+  obtain ⟨k, hkx⟩ := List.mem_iff_getElem?.1 hx
+  rw [getElem?_seg] at hkx
+  split at hkx
+  · exact hpre (lo + k) (by lia) (by lia) x _ hkx (Array.getElem?_eq_getElem hy)
+  · simp at hkx
+
 /-- One step of the merge sort of `sortSeg`, on the models of the buffers: from `B0`, the first half
-is sorted (`C1`), then the second half (`C2`), the first half is copied to the scratch space (`C3`),
-and the halves are merged (`C4`). -/
-theorem sortSeg_combine {le : α → α → Bool} {lo n s m k1 k2 : Nat} {B0 C1 C2 C3 C4 : Array α}
+is sorted (`C1`), then the second half (`C2`), and the halves are merged (`C4`). -/
+theorem sortSeg_combine {le : α → α → Bool} {lo n s m k1 k2 : Nat} {B0 C1 C2 C4 : Array α}
     (hm : m = (n + 1) / 2) (h4 : 4 ≤ n) (hn : lo + n ≤ s) (hsz : lo + n ≤ B0.size) (hk1 : k1 ≤ m)
     (hk2 : k2 ≤ m)
     (h1f : ∀ p, (p < lo ∨ lo + m ≤ p) → (p < s ∨ s + k1 ≤ p) → C1[p]? = B0[p]?)
     (h1s : seg C1 lo m = (seg B0 lo m).mergeSort le)
     (h2f : ∀ p, (p < lo + m ∨ lo + m + (n - m) ≤ p) → (p < s ∨ s + k2 ≤ p) → C2[p]? = C1[p]?)
     (h2s : seg C2 (lo + m) (n - m) = (seg C1 (lo + m) (n - m)).mergeSort le)
-    (h3f : ∀ p, (p < s ∨ s + (lo + m - lo) ≤ p) → C3[p]? = C2[p]?)
-    (h3s : seg C3 s (lo + m - lo) = seg C2 lo (lo + m - lo))
-    (h4f : ∀ p, (p < lo ∨ lo + n ≤ p) → C4[p]? = C3[p]?)
-    (h4s : seg C4 lo (lo + n - lo) =
-      List.merge (seg C3 s (s + m - s)) (seg C3 (lo + m) (lo + n - (lo + m))) le) :
+    (h4f : ∀ p, (p < lo ∨ lo + n ≤ p) → (p < s ∨ s + m ≤ p) → C4[p]? = C2[p]?)
+    (h4s : seg C4 lo n = List.merge (seg C2 lo m) (seg C2 (lo + m) (n - m)) le) :
     (∀ p, (p < lo ∨ lo + n ≤ p) → (p < s ∨ s + (n + 1) / 2 ≤ p) → C4[p]? = B0[p]?) ∧
     seg C4 lo n = (seg B0 lo n).mergeSort le := by
   subst hm
   generalize hm : (n + 1) / 2 = m at *
   have hm1 : m ≤ n := by lia
   refine ⟨fun p hp hs => ?_, ?_⟩
-  · rw [h4f p hp, h3f p (by lia), h2f p (by lia) (by lia), h1f p (by lia) (by lia)]
+  · rw [h4f p hp hs, h2f p (by lia) (by lia), h1f p (by lia) (by lia)]
   · have hl : (seg B0 lo n).length = n := length_seg hsz
-    rw [show lo + n - lo = n by lia, show s + m - s = m by lia, show lo + n - (lo + m) = n - m by lia,
-      show lo + m - lo = m by lia] at *
-    rw [h4s, h3s, mergeSort_eq_merge_take_drop le, hl, hm, seg_take hm1, seg_drop, ← h1s]
+    rw [h4s, mergeSort_eq_merge_take_drop le, hl, hm, seg_take hm1, seg_drop, ← h1s]
     congr 1
     · apply seg_congr; intro p _ _; exact h2f p (by lia) (by lia)
-    · rw [seg_congr (fun p _ _ => h3f p (by lia)), h2s]
+    · rw [h2s]
       congr 1
       apply seg_congr; intro p _ _; exact h1f p (by lia) (by lia)
 
@@ -459,6 +499,54 @@ theorem sortSmall_spec (le : α → α → Bool) (sz lo n : Nat) (hlo : lo + n �
       · rw [seg_eq_cons (by lia) rfl, seg_zero, List.mergeSort_singleton]
       · lia
 
+theorem scanLe_spec (le : α → α → Bool) (b : Buf α) (y : α) (e : Nat) (he : e ≤ size b) (i : Nat) :
+    ∀ k, i ≤ k → k < scanLe le b y e he i → ∀ x, (toArray b)[k]? = some x → le x y = true := by
+  fun_induction scanLe le b y e he i with
+  | case1 i h hle ih =>
+    intro k hik hk x hx
+    rcases Nat.lt_or_eq_of_le hik with hik | hik
+    · exact ih k (by lia) hk x hx
+    · subst hik
+      rw [Array.getElem?_eq_getElem (by rw [← size_eq]; lia), Option.some.injEq] at hx
+      rw [← hx, ← get_eq b i (by lia)]; exact hle
+  | case2 i h hle => intro k hik hk; lia
+  | case3 i h => intro k hik hk; lia
+
+theorem mergeFrom_spec (le : α → α → Bool) (s sz lo n p : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
+    (hsn : s + (n + 1) / 2 ≤ sz) (hp1 : lo ≤ p) (hp2 : p ≤ lo + (n + 1) / 2) (c : Buf α)
+    (hc : size c = sz)
+    (hpre : ∀ k, lo ≤ k → k < p → ∀ x y, (toArray c)[k]? = some x →
+      (toArray c)[lo + (n + 1) / 2]? = some y → le x y = true) :
+    (∀ q, (q < lo ∨ lo + n ≤ q) → (q < s ∨ s + (n + 1) / 2 ≤ q) →
+      (toArray (mergeFrom le s sz lo n p h4 hn hsn hp1 hp2 c hc).1)[q]? = (toArray c)[q]?) ∧
+    seg (toArray (mergeFrom le s sz lo n p h4 hn hsn hp1 hp2 c hc).1) lo n =
+      List.merge (seg (toArray c) lo ((n + 1) / 2))
+        (seg (toArray c) (lo + (n + 1) / 2) (n - (n + 1) / 2)) le := by
+  have hm := sortSeg_halves h4
+  have hsz : lo + n ≤ (toArray c).size := by rw [← size_eq]; lia
+  unfold mergeFrom
+  have i3 := copyLoop_spec p s (lo + (n + 1) / 2) (by lia) (by lia) c hc (Or.inl (by lia))
+  have i4 := mergeGo_spec le sz (s + (lo + (n + 1) / 2 - p)) (lo + n) (by lia) (by lia) s
+    (lo + (n + 1) / 2) p (by lia) (by lia) (by lia)
+    (copyLoop p s (lo + (n + 1) / 2) (by lia) (by lia) c hc).1
+    (copyLoop p s (lo + (n + 1) / 2) (by lia) (by lia) c hc).2 (by lia)
+  exact merge_skip hm.2.2.1 hn hsz hp1 hp2 hpre i3.1 i3.2 i4.1 i4.2
+
+theorem mergeHalves_spec (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
+    (hsn : s + (n + 1) / 2 ≤ sz) (c : Buf α) (hc : size c = sz) :
+    (∀ q, (q < lo ∨ lo + n ≤ q) → (q < s ∨ s + (n + 1) / 2 ≤ q) →
+      (toArray (mergeHalves le s sz lo n h4 hn hsn c hc).1)[q]? = (toArray c)[q]?) ∧
+    seg (toArray (mergeHalves le s sz lo n h4 hn hsn c hc).1) lo n =
+      List.merge (seg (toArray c) lo ((n + 1) / 2))
+        (seg (toArray c) (lo + (n + 1) / 2) (n - (n + 1) / 2)) le := by
+  have hm := sortSeg_halves h4
+  unfold mergeHalves
+  refine mergeFrom_spec le s sz lo n _ h4 hn hsn _ _ c hc ?_
+  intro k hk1 hk2 x y hx hy
+  rw [Array.getElem?_eq_getElem (by rw [← size_eq]; lia), Option.some.injEq] at hy
+  rw [← hy, ← get_eq c _ (by lia)]
+  exact scanLe_spec le c _ _ _ lo k hk1 hk2 x hx
+
 theorem sortSeg_step (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
     (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (c1 c2 : {c : Buf α // size c = sz}) (k1 k2 : Nat)
     (hk1 : k1 ≤ (n + 1) / 2) (hk2 : k2 ≤ (n + 1) / 2)
@@ -471,18 +559,11 @@ theorem sortSeg_step (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) 
       (seg (toArray c1.1) (lo + (n + 1) / 2) (n - (n + 1) / 2)).mergeSort le)
     (hsz : lo + n ≤ (toArray b).size) :
     (∀ p, (p < lo ∨ lo + n ≤ p) → (p < s ∨ s + (n + 1) / 2 ≤ p) →
-      (toArray (mergeGo le sz (s + (n + 1) / 2) (lo + n) (by lia) (by lia) s (lo + (n + 1) / 2) lo
-        (by lia) (by lia) (by lia) (copyLoop lo s (lo + (n + 1) / 2) (by lia) (by lia) c2.1 c2.2).1
-        (copyLoop lo s (lo + (n + 1) / 2) (by lia) (by lia) c2.1 c2.2).2).1)[p]? = (toArray b)[p]?) ∧
-    seg (toArray (mergeGo le sz (s + (n + 1) / 2) (lo + n) (by lia) (by lia) s (lo + (n + 1) / 2) lo
-        (by lia) (by lia) (by lia) (copyLoop lo s (lo + (n + 1) / 2) (by lia) (by lia) c2.1 c2.2).1
-        (copyLoop lo s (lo + (n + 1) / 2) (by lia) (by lia) c2.1 c2.2).2).1) lo n =
+      (toArray (mergeHalves le s sz lo n h4 hn hsn c2.1 c2.2).1)[p]? = (toArray b)[p]?) ∧
+    seg (toArray (mergeHalves le s sz lo n h4 hn hsn c2.1 c2.2).1) lo n =
       (seg (toArray b) lo n).mergeSort le := by
-  have i3 := copyLoop_spec lo s (lo + (n + 1) / 2) (by lia) (by lia) c2.1 c2.2 (Or.inl (by lia))
-  have i4 := mergeGo_spec le sz (s + (n + 1) / 2) (lo + n) (by lia) (by lia) s (lo + (n + 1) / 2) lo
-    (by lia) (by lia) (by lia) (copyLoop lo s (lo + (n + 1) / 2) (by lia) (by lia) c2.1 c2.2).1
-    (copyLoop lo s (lo + (n + 1) / 2) (by lia) (by lia) c2.1 c2.2).2 (by lia)
-  exact sortSeg_combine rfl h4 hn hsz hk1 hk2 h1f h1s h2f h2s i3.1 i3.2 i4.1 i4.2
+  have h := mergeHalves_spec le s sz lo n h4 hn hsn c2.1 c2.2
+  exact sortSeg_combine rfl h4 hn hsz hk1 hk2 h1f h1s h2f h2s h.1 h.2
 
 theorem sortSeg_spec (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
     (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) :
