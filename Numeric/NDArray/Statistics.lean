@@ -463,19 +463,20 @@ theorem inBounds_set_zero_of_cumulativeShape {s : Shape} {k : Nat} {hk : k < s.l
   InBounds.set_set (s := s) (k := k) hj Nat.one_pos
 
 /-- The buffer of a cumulative fold with `includeInitial` before the scans of `Storage.scanBlock`:
-in each of the `outer` blocks, a row of `init`, then the `L` rows of the block of `a`. -/
+in each of the `outer` blocks, a row of `init`, then the `L` rows of the block of `a`. It is built
+block by block: a block of `a` is contiguous. -/
 @[inline] def withInitialRows (a : NDArray α) (init : α) (outer L inner : Nat)
     (h : a.shape.size = outer * L * inner) : Storage.Buf α :=
-  Storage.ofFn2 (outer * (L + 1)) inner
-    (fun ρ hρ => if h0 : ρ % (L + 1) = 0 then none
-      else some (⟨(ρ / (L + 1) * L + (ρ % (L + 1) - 1)) * inner, by
-        have h1 : ρ / (L + 1) < outer := Storage.div_lt_of_lt_mul' hρ
-        have h2 : ρ % (L + 1) < L + 1 := Nat.mod_lt _ (by lia)
-        rw [a.size_buf, h]
-        exact block_row_le h1 (by lia)⟩ : {x : Nat // x + inner ≤ Storage.size a.buf}))
-    fun r i hi => match r with
-      | none => init
-      | some x => Storage.get a.buf (x.1 + i) (by have := x.2; lia)
+  Storage.ofFn2 outer ((L + 1) * inner)
+    (fun o ho => (⟨o * L * inner, by
+      have := mul_add_le_mul_of_lt (k := L * inner) ho
+      rw [a.size_buf, h, Nat.mul_assoc, Nat.mul_assoc]
+      exact this⟩ : {x : Nat // x + L * inner ≤ Storage.size a.buf}))
+    fun x k hk => if hki : k < inner then init
+      else Storage.get a.buf (x.1 + (k - inner)) (by
+        have := x.2
+        rw [Nat.succ_mul] at hk
+        lia)
 
 /-- The cumulative fold of `f` along the axis `k`: the shape is that of `a`, with one more entry
 along `k` with `includeInitial`; the entry at `j` folds the first `j[k]` entries (`j[k] + 1`

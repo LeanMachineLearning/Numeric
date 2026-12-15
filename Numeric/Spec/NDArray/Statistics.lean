@@ -850,15 +850,32 @@ theorem getElem_toArray_withInitialRows (a : NDArray α) (init : α) (outer L in
     (hi : i < inner) :
     (Storage.toArray (a.withInitialRows init outer L inner h))[(o * (L + 1) + t) * inner + i]'(by
         simp only [withInitialRows, Storage.toArray_ofFn2, Array.size_ofFn]
+        rw [← Nat.mul_assoc]
         exact block_pos_lt ho ht hi) =
       if h0 : t = 0 then init
       else a.toArray[(o * L + (t - 1)) * inner + i]'(by
         rw [size_toArray, h]; exact block_pos_lt ho (by lia) hi) := by
-  obtain ⟨h1, h2, h3, h4⟩ := Storage.div_mod_block (o := o) ht hi
-  simp only [withInitialRows, Storage.toArray_ofFn2, Array.getElem_ofFn, h1, h2, h3, h4]
-  by_cases h0 : t = 0
-  · simp only [h0, ↓reduceDIte]
-  · simp only [h0, ↓reduceDIte, Storage.get_eq', toArray]
+  have hti : t * inner + i < (L + 1) * inner := lt_mul_of_lt_of_lt ht hi
+  have e : (o * (L + 1) + t) * inner + i = (L + 1) * inner * o + (t * inner + i) := by
+    rw [Nat.add_mul, Nat.mul_comm ((L + 1) * inner) o, Nat.mul_assoc]
+    lia
+  have hpos : 0 < (L + 1) * inner := by lia
+  have h1 : ((o * (L + 1) + t) * inner + i) / ((L + 1) * inner) = o := by
+    rw [e, Nat.mul_add_div hpos, Nat.div_eq_of_lt hti, Nat.add_zero]
+  have h2 : ((o * (L + 1) + t) * inner + i) % ((L + 1) * inner) = t * inner + i := by
+    rw [e, Nat.mul_add_mod]
+    exact Nat.mod_eq_of_lt hti
+  simp only [withInitialRows, Storage.toArray_ofFn2, Array.getElem_ofFn, h1, h2]
+  cases t with
+  | zero => simp [hi]
+  | succ s =>
+    have hs : ¬ ((s + 1) * inner + i < inner) := by rw [Nat.succ_mul]; lia
+    simp only [hs, ↓reduceDIte, Nat.add_one_ne_zero, Storage.get_eq', toArray]
+    congr 1
+    rw [Nat.add_sub_cancel, Nat.add_mul (o * L), Nat.succ_mul]
+    generalize s * inner = x
+    generalize o * L * inner = y
+    lia
 
 @[simp] theorem shape_cumulative (f : α → α → α) (init : α) (a : NDArray α) (k : Nat)
     (hk : k < a.ndim) (includeInitial : Bool) :
