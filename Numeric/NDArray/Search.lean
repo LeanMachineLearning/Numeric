@@ -139,7 +139,8 @@ variable {α : Type u} [Storage α]
 /-- The positions at which the entries of `x2` would be inserted in `x1`, sorted for the comparison
 `le`, to keep it sorted: before the first entry not below them (`right = false`, NumPy's
 `side='left'`) or after the last entry not above them (`right = true`). The entries of `x1` are
-taken in row-major order. -/
+taken in row-major order. When `x1` is not sorted, the result is that of the bisection, which need
+not be NumPy's (NumPy's bisection starts from the result for the previous entry of `x2`). -/
 def searchsortedBy (le : α → α → Bool) (x1 x2 : NDArray α) (right : Bool := false) : NDArray Nat :=
   let xs := x1.toArray
   x2.map fun v => bisect xs (fun e => if right then le e v else !le v e) 0 xs.size (Nat.le_refl _)

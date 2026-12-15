@@ -91,6 +91,25 @@ theorem InBounds.insertIdx : {i : List Nat} → {s : Shape} → InBounds i s →
   | [], _ :: _, h, _ + 1, _, _, _, _ => h.elim
   | _ :: _, [], h, _ + 1, _, _, _, _ => h.elim
 
+/-- Replacing a coordinate is removing it and inserting the new one. -/
+theorem eraseIdx_insertIdx_eq_set {β : Type u} {j : List β} {axis : Nat} (h : axis < j.length) (x : β) :
+    (j.eraseIdx axis).insertIdx axis x = j.set axis x := by
+  apply List.ext_getElem
+  · simp [List.length_insertIdx, List.length_eraseIdx_of_lt h]; lia
+  · intro k h1 h2
+    simp only [List.getElem_insertIdx, List.getElem_eraseIdx, List.getElem_set]
+    split
+    · split
+      · lia
+      · rfl
+    · split
+      · rename_i h3 h4; simp only [h4, ↓reduceIte]
+      · split
+        · lia
+        · split
+          · lia
+          · congr 1; lia
+
 /-! ### Locating a position in a concatenation -/
 
 /-- `locate ns i`: position `i` of the concatenation of pieces of lengths `ns` is position
@@ -400,6 +419,27 @@ theorem unstack?_eq {a : NDArray α} {axis : Int} {k : Nat} (hk : normalizeAxis 
 /-- `unstack` as in the array API. Panics where NumPy raises. -/
 def unstack! (a : NDArray α) (axis : Int := 0) : List (NDArray α) :=
   getOrPanic (a.unstack? axis) "unstack: axis out of range"
+
+theorem shape_of_mem_unstack {a : NDArray α} {axis : Nat} :
+    ∀ b ∈ a.unstack axis, b.shape = a.shape.eraseIdx axis := by
+  intro b hb
+  obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hb
+  simp
+
+/-- Stacking the subarrays of `a` along `axis` gives `a` back. -/
+theorem stack_unstack (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) :
+    stack (a.unstack axis) (a.shape.eraseIdx axis) shape_of_mem_unstack axis
+      (by have : axis < a.shape.length := hax; rw [List.length_eraseIdx_of_lt this]; lia) = a := by
+  have hax' : axis < a.shape.length := hax
+  have hs : (a.shape.eraseIdx axis).insertIdx axis (a.unstack axis).length = a.shape := by
+    rw [length_unstack, eraseIdx_insertIdx_eq_set hax', List.getD_eq_getElem?_getD,
+      List.getElem?_eq_getElem hax', Option.getD_some, List.set_getElem_self]
+  refine NDArray.ext hs fun j h1 h2 => ?_
+  have hlen : axis < j.length := by rw [h2.length_eq]; exact hax'
+  rw [getElem_stack]
+  simp only [getElem_unstack, getElem_select]
+  exact getElem_congr (by rw [eraseIdx_insertIdx_eq_set hlen, List.getD_eq_getElem?_getD,
+    List.getElem?_eq_getElem hlen, Option.getD_some, List.set_getElem_self]) _
 
 end NDArray
 

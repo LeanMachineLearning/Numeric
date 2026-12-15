@@ -191,11 +191,7 @@ theorem getElem_getElem_argsortList {k : Nat} (hk : k < (argsortList le l).lengt
   rw [h]
   simp only [← map_fst_mergeSort_zipIdx le l, List.getElem_map]
 
-/-- A sorted list is sorted, when `le` is transitive and total. -/
-theorem pairwise_mergeSort' (trans : ∀ a b c : α, le a b → le b c → le a c)
-    (total : ∀ a b : α, le a b || le b a) : (l.mergeSort le).Pairwise fun a b => le a b :=
-  List.pairwise_mergeSort trans total l
-
+/-- Two entries of a list, in order, form a sublist. -/
 theorem pair_sublist {β : Type v} (l : List β) {p q : Nat} (hpq : p < q) (hq : q < l.length) :
     [l[p], l[q]].Sublist l := by
   have hp : l[p] ∈ l.take q := List.mem_take_iff_getElem.2 ⟨p, by grind, rfl⟩
@@ -240,24 +236,6 @@ theorem insertIdx_getD {i : List Nat} {axis : Nat} (x : Nat) (h : axis ≤ i.len
     (i.insertIdx axis x).getD axis 0 = x := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [List.length_insertIdx, h]; lia)]
   simp
-
-theorem eraseIdx_insertIdx_eq_set {j : List Nat} {axis : Nat} (h : axis < j.length) (x : Nat) :
-    (j.eraseIdx axis).insertIdx axis x = j.set axis x := by
-  apply List.ext_getElem
-  · simp [List.length_insertIdx, List.length_eraseIdx_of_lt h]; lia
-  · intro k h1 h2
-    simp only [List.getElem_insertIdx, List.getElem_eraseIdx, List.getElem_set]
-    split
-    · split
-      · lia
-      · rfl
-    · split
-      · rename_i h3 h4; simp only [h4, ↓reduceIte]
-      · split
-        · lia
-        · split
-          · lia
-          · congr 1; lia
 
 namespace NDArray
 
