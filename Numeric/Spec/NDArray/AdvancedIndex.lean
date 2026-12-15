@@ -79,7 +79,44 @@ variable {α : Type u} [Storage α]
 @[simp] theorem shape_takeAlongAxis (a : NDArray α) (ind : NDArray Int) (axis : Nat) (r : Shape)
     (ha : BroadcastCompat (a.shape.set axis 1) r) (hi : BroadcastCompat (ind.shape.set axis 1) r)
     (hax : axis < a.ndim) (h : IndicesIn ind (a.shape.getD axis 0)) :
-    (a.takeAlongAxis ind axis r ha hi hax h).shape = r.set axis (ind.shape.getD axis 0) := by rfl
+    (a.takeAlongAxis ind axis r ha hi hax h).shape = r.set axis (ind.shape.getD axis 0) := by
+  unfold takeAlongAxis
+  split <;> rfl
+
+@[simp] theorem shape_takeAlongSame (a : NDArray α) (ind : NDArray Int) (t : Shape) (P M B N : Nat)
+    (ht : t.size = P * (M * B)) (hind : ind.shape.size = P * (M * B))
+    (ha : a.shape.size = P * (N * B)) (h : IndicesIn ind N) :
+    (a.takeAlongSame ind t P M B N ht hind ha h).shape = t := by rfl
+
+theorem getElem_toArray_takeAlongSame (a : NDArray α) (ind : NDArray Int) (t : Shape) (P M B N : Nat)
+    (ht : t.size = P * (M * B)) (hind : ind.shape.size = P * (M * B))
+    (ha : a.shape.size = P * (N * B)) (h : IndicesIn ind N) (k : Nat)
+    (hk : k < (a.takeAlongSame ind t P M B N ht hind ha h).toArray.size) :
+    (a.takeAlongSame ind t P M B N ht hind ha h).toArray[k] =
+      a.toArray[k / (M * B) * (N * B) + wrapIndex N (ind.toArray[k]'(by
+          rw [size_toArray, hind]; simpa [ht] using hk)) * B + k % B]'(by
+        rw [size_toArray, ha]
+        have hk' : k < P * (M * B) := by simpa [ht] using hk
+        have h1 := Storage.div_lt_of_lt_mul' hk'
+        have h2 := Storage.mod_lt_of_lt_mul' (Storage.mod_lt_of_lt_mul' hk')
+        have := takeAlongSame_bound h1 (IndicesIn.wrapIndex_lt_toArray h (i := k) (by
+          rw [size_toArray, hind]; exact hk')) h2
+        rw [Nat.mod_mul_left_mod] at this
+        exact this) := by
+  unfold takeAlongSame
+  simp only [NDArray.toArray, toArray_takeAlongBuf, Array.getElem_ofFn]
+
+theorem broadcastIndexAux_of_inBounds : {s : Shape} → {j : List Nat} → InBounds j s →
+    broadcastIndexAux s j = j
+  | [], [], _ => rfl
+  | n :: s, x :: js, h => by
+    simp only [broadcastIndexAux, List.cons.injEq]
+    refine ⟨?_, broadcastIndexAux_of_inBounds h.2⟩
+    split
+    · have := h.1; lia
+    · rfl
+  | [], _ :: _, h => h.elim
+  | _ :: _, [], h => h.elim
 
 theorem getElem_takeAlongAxis (a : NDArray α) (ind : NDArray Int) (axis : Nat) (r : Shape)
     (ha : BroadcastCompat (a.shape.set axis 1) r) (hi : BroadcastCompat (ind.shape.set axis 1) r)
@@ -90,7 +127,68 @@ theorem getElem_takeAlongAxis (a : NDArray α) (ind : NDArray Int) (axis : Nat) 
         (wrapIndex (a.shape.getD axis 0) (ind[broadcastIndexAux ind.shape j]'(takeAlongAxis_inBounds_ind hi
           (takeAlongAxis_axis_lt ha hi hax) (by simpa using hj))))]'(
         takeAlongAxis_inBounds ha hi hax h (by simpa using hj)) := by
-  simp [takeAlongAxis]
+  have hj' : InBounds j (r.set axis (ind.shape.getD axis 0)) := by simpa using hj
+  by_cases hs : a.shape.set axis 1 = r ∧ ind.shape.set axis 1 = r
+  · have hax' : axis < a.shape.length := hax
+    have hai := takeAlong_ind_lt hax hs
+    have har : axis < r.length := by rw [← hs.1, List.length_set]; exact hax'
+    have hjl : j.length = r.length := by rw [hj'.length_eq, List.length_set]
+    have hjax : axis < j.length := by lia
+    have e : a.takeAlongAxis ind axis r ha hi hax h = a.takeAlongSame ind
+        (r.set axis (ind.shape.getD axis 0)) (Shape.size (r.take axis)) (ind.shape.getD axis 0)
+        (Shape.size (r.drop (axis + 1))) (a.shape.getD axis 0)
+        (by rw [size_set_of_lt har]) (takeAlong_size hai hs.2) (takeAlong_size hax' hs.1) h := by
+      unfold takeAlongAxis
+      simp only [hs, and_self, ↓reduceDIte]
+    obtain ⟨hp, hb⟩ := hj'.take_drop_of_set har
+    have hjk : j[axis] < ind.shape.getD axis 0 := by
+      have := hj'.getElem_lt axis hjax
+      simpa using this
+    have hk : flatIndex (r.set axis (ind.shape.getD axis 0)) j =
+        flatIndex (r.take axis) (j.take axis) * (ind.shape.getD axis 0 * Shape.size (r.drop (axis + 1))) +
+          (j[axis] * Shape.size (r.drop (axis + 1)) + flatIndex (r.drop (axis + 1)) (j.drop (axis + 1))) := by
+      conv => lhs; rw [← List.set_getElem_self (as := j) hjax]
+      rw [flatIndex_set_set har hjl, Nat.add_assoc]
+    have hind : ind.shape = r.set axis (ind.shape.getD axis 0) := shape_eq_set_of_set hai hs.2
+    have hsha : a.shape = r.set axis (a.shape.getD axis 0) := shape_eq_set_of_set hax' hs.1
+    have hiv : ind[broadcastIndexAux ind.shape j]'(takeAlongAxis_inBounds_ind hi
+        (takeAlongAxis_axis_lt ha hi hax) hj') =
+        ind.toArray[flatIndex (r.set axis (ind.shape.getD axis 0)) j]'(by
+          rw [size_toArray]; conv => rhs; rw [hind]
+          exact flatIndex_lt hj') := by
+      rw [getElem_eq_toArray]
+      congr 1
+      rw [broadcastIndexAux_of_inBounds (by rw [hind]; exact hj')]
+      conv => lhs; rw [hind]
+    have hB : j[axis] * Shape.size (r.drop (axis + 1)) + flatIndex (r.drop (axis + 1)) (j.drop (axis + 1)) <
+        ind.shape.getD axis 0 * Shape.size (r.drop (axis + 1)) := by
+      have := gatherAxis_off_bound (B := Shape.size (r.drop (axis + 1))) hjk
+      have := flatIndex_lt hb
+      lia
+    rw [getElem_of_eq e, getElem_eq_toArray, getElem_eq_toArray, getElem_toArray_takeAlongSame]
+    congr 1
+    simp only [shape_takeAlongSame]
+    rw [hiv]
+    generalize wrapIndex (a.shape.getD axis 0) (ind.toArray[flatIndex (r.set axis (ind.shape.getD axis 0)) j]'(by
+      rw [size_toArray]; conv => rhs; rw [hind]
+      exact flatIndex_lt hj')) = x
+    have e3 : flatIndex (r.set axis (ind.shape.getD axis 0)) j =
+        (flatIndex (r.take axis) (j.take axis) * ind.shape.getD axis 0 + j[axis]) *
+          Shape.size (r.drop (axis + 1)) + flatIndex (r.drop (axis + 1)) (j.drop (axis + 1)) := by
+      rw [hk, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+    rw [hk, div_of_mul_add hB, ← hk, e3, mod_of_mul_add (flatIndex_lt hb)]
+    rw [broadcastIndexAux_of_inBounds (s := a.shape.set axis 1) (by
+      have := hj'.set (k := axis) (x := 0) (n := 1) (by lia)
+      rwa [List.set_set, ← hs.1, List.set_set] at this), List.set_set]
+    conv => rhs; rw [hsha]
+    rw [flatIndex_set_set har hjl, Nat.add_assoc]
+  · have e : a.takeAlongAxis ind axis r ha hi hax h = ofFn (r.set axis (ind.shape.getD axis 0)) fun j hj =>
+        a[(broadcastIndexAux (a.shape.set axis 1) (j.set axis 0)).set axis
+          (wrapIndex (a.shape.getD axis 0) (ind[broadcastIndexAux ind.shape j]'(takeAlongAxis_inBounds_ind hi
+            (takeAlongAxis_axis_lt ha hi hax) hj)))]'(takeAlongAxis_inBounds ha hi hax h hj) := by
+      unfold takeAlongAxis
+      simp only [hs, ↓reduceDIte]
+    rw [getElem_of_eq e, getElem_ofFn]
 
 /-- `takeAlongAxis?` succeeds along a valid axis, with shapes that broadcast and valid indices. -/
 theorem takeAlongAxis?_eq {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} {r : Shape}
