@@ -43,7 +43,7 @@ open Shape
 /-! ### Indices -/
 
 /-- An index along an axis of length `n`, possibly negative and then counted from the end. -/
-@[expose] def wrapIndex (n : Nat) (x : Int) : Nat := (if x < 0 then x + n else x).toNat
+@[expose, inline] def wrapIndex (n : Nat) (x : Int) : Nat := (if x < 0 then x + n else x).toNat
 
 theorem wrapIndex_lt {n : Nat} {x : Int} (h1 : -(n : Int) ≤ x) (h2 : x < n) : wrapIndex n x < n := by
   unfold wrapIndex
@@ -52,8 +52,41 @@ theorem wrapIndex_lt {n : Nat} {x : Int} (h1 : -(n : Int) ≤ x) (h2 : x < n) : 
 /-- The entries of `ind` are valid indices along an axis of length `n`: `-n ≤ x < n`. -/
 @[expose] def IndicesIn (ind : NDArray Int) (n : Nat) : Prop := ∀ x ∈ ind.toList, -(n : Int) ≤ x ∧ x < n
 
+/-- Whether all the entries of `xs` lie in `[lo, hi)`, in one loop over the entries. -/
+@[expose] def allIn (xs : Array Int) (lo hi : Int) : Bool :=
+  ufold xs.size (fun i h acc => acc && (decide (lo ≤ xs[i]) && decide (xs[i] < hi))) true
+
+theorem fold_allIn (xs : Array Int) (lo hi : Int) : ∀ (k : Nat) (hk : k ≤ xs.size),
+    Nat.fold k (fun i h acc => acc && (decide (lo ≤ xs[i]'(by lia)) && decide (xs[i]'(by lia) < hi))) true
+      = true ↔ ∀ i (hi' : i < k), lo ≤ xs[i]'(by lia) ∧ xs[i]'(by lia) < hi
+  | 0, _ => by simp
+  | k + 1, hk => by
+    rw [Nat.fold_succ, Bool.and_eq_true, fold_allIn xs lo hi k (by lia)]
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    constructor
+    · rintro ⟨h1, h2⟩ i hi'
+      by_cases hik : i < k
+      · exact h1 i hik
+      · have : i = k := by lia
+        subst this
+        exact h2
+    · intro h
+      exact ⟨fun i hi' => h i (by lia), h k (by lia)⟩
+
+theorem allIn_iff (xs : Array Int) (lo hi : Int) :
+    allIn xs lo hi = true ↔ ∀ x ∈ xs.toList, lo ≤ x ∧ x < hi := by
+  rw [allIn, ufold_eq_fold, fold_allIn xs lo hi xs.size (Nat.le_refl _)]
+  constructor
+  · intro h x hx
+    obtain ⟨i, hi', rfl⟩ := List.mem_iff_getElem.1 hx
+    simpa using h i (by simpa using hi')
+  · intro h i hi'
+    exact h _ (by simp)
+
+/-- Checked in one loop over the entries, without building a list. -/
 instance (ind : NDArray Int) (n : Nat) : Decidable (IndicesIn ind n) :=
-  inferInstanceAs (Decidable (∀ x ∈ ind.toList, _))
+  decidable_of_iff (allIn ind.toArray (-(n : Int)) n = true) (by
+    rw [allIn_iff]; rfl)
 
 theorem IndicesIn.wrapIndex_lt {ind : NDArray Int} {n : Nat} (h : IndicesIn ind n) {i : List Nat}
     (hi : InBounds i ind.shape) : wrapIndex n ind[i] < n := by
@@ -73,10 +106,6 @@ theorem InBounds.drop_of_append {j : List Nat} {s t : Shape} (h : InBounds j (s 
   have hl : s.length ≤ j.length := by rw [h.length_eq]; simp
   rw [← List.take_append_drop s.length j] at h
   exact h.append_right (by simp; lia)
-
-theorem take_append_getElem_cons_drop {β : Type u} (s : List β) {k : Nat} (hk : k < s.length) :
-    s.take k ++ s[k] :: s.drop (k + 1) = s := by
-  rw [← List.drop_eq_getElem_cons hk, List.take_append_drop]
 
 /-- An array of shape `s` with no entries. -/
 def NDArray.emptyWithShape {α : Type u} [Storage α] (s : Shape) (h : s.size = 0) : NDArray α :=
@@ -116,15 +145,26 @@ theorem take_inBounds {a : NDArray α} {ind : NDArray Int} {axis : Nat} (hax : a
   conv => rhs; rw [← take_append_getElem_cons_drop a.shape hax']
   exact inBounds_append h1 ⟨hw, h3⟩
 
+theorem IndicesIn.wrapIndex_lt_toArray {ind : NDArray Int} {n : Nat} (h : IndicesIn ind n) {i : Nat}
+    (hi : i < ind.toArray.size) : wrapIndex n ind.toArray[i] < n := by
+  have hmem : ind.toArray[i] ∈ ind.toList := by simp [NDArray.toList]
+  exact Numeric.wrapIndex_lt (h _ hmem).1 (h _ hmem).2
+
+/-- `take` along an axis of length `n`. -/
+def takeBy (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.shape.length) (n : Nat)
+    (hn : n = a.shape[axis]) (h : IndicesIn ind n) : NDArray α :=
+  a.gatherAxis axis hax ind.shape (takeShape a.shape ind.shape axis) rfl fun i hi =>
+    ⟨wrapIndex n (ind.toArray[i]'(by rw [size_toArray]; exact hi)), by
+      rw [← hn]; exact IndicesIn.wrapIndex_lt_toArray h _⟩
+
 /-- The positions `ind` along `axis`, as the array API's `take` (with index arrays of any shape, as
 NumPy): the entry of the result at `j` is the entry of `a` at `j` with the coordinates of `ind`
-replaced by the entry of `ind` they designate. -/
+replaced by the entry of `ind` they designate. Each output row of the axes after `axis` is copied
+as a contiguous block. -/
 def take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
     (h : IndicesIn ind (a.shape.getD axis 0)) : NDArray α :=
-  ofFn (takeShape a.shape ind.shape axis) fun j hj =>
-    have hm := (takeShape_parts hax hj).2.1
-    a[j.take axis ++ wrapIndex (a.shape.getD axis 0) ind[(j.drop axis).take ind.ndim] ::
-      j.drop (axis + ind.ndim)]'(take_inBounds hax h hj hm)
+  a.takeBy ind axis hax (a.shape.getD axis 0) (by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax, Option.getD_some]) h
 
 /-- `take` as in NumPy: along `axis`, possibly negative, or of the flattened array if `axis` is
 `none`; a 0-dimensional array accepts the axes `0` and `-1`, and is then flattened. Returns `none`
@@ -213,18 +253,179 @@ theorem takeAlongAxis_inBounds {a : NDArray α} {ind : NDArray Int} {axis : Nat}
   have := hb.set_set hw
   rwa [e] at this
 
+theorem takeAlongSame_bound {P N B p x b : Nat} (hp : p < P) (hx : x < N) (hb : b < B) :
+    p * (N * B) + x * B + b < P * (N * B) := by
+  have h1 := gatherAxis_off_bound (B := B) hx
+  have h2 := slab_bound (o := x * B + b) (len := 1) (Nat.le_refl (P * (N * B))) hp (by lia)
+  lia
+
+theorem takeAlongBuf_ind_lt {P M B p i b : Nat} (hp : p < P) (hi : i < M) (hb : b < B) :
+    (p * M + i) * B + b < P * (M * B) := by
+  have := takeAlongSame_bound (N := M) hp hi hb
+  rw [Nat.add_mul, Nat.mul_assoc]
+  lia
+
+/-- The buffer of `takeAlongSame`: the source `src` is read as `P` slabs of `N * B` entries, the
+indices `ind` and the result as `P` slabs of `M * B` entries. Entry `(p * M + i) * B + b` of the
+result is the entry of `src` at `p * (N * B) + x * B + b`, where `x` is entry `(p * M + i) * B + b`
+of `ind`, wrapped. The slab base and the row start are computed once per slab and per row. -/
+@[inline] def takeAlongBuf (src : Storage.Buf α) (ind : Array Int) (P M B N : Nat)
+    (hind : ind.size = P * (M * B)) (hsrc : P * (N * B) ≤ Storage.size src)
+    (hw : ∀ k (hk : k < ind.size), wrapIndex N ind[k] < N) : Storage.Buf α :=
+  if hB : B = 1 then
+    -- Rows of single entries: two loops instead of three.
+    ufold P (fun p hp acc =>
+      let base := p * N
+      let k0 := p * M
+      ufold M (fun i hi acc =>
+        Storage.push acc (Storage.get src
+          (base + wrapIndex N (ind[k0 + i]'(by
+            rw [hind, hB]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this)))
+          (by
+            have := takeAlongSame_bound (B := 1) hp (hw (p * M + i) (by
+              rw [hind, hB]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this))
+              Nat.one_pos
+            subst hB
+            simp only [Nat.mul_one, Nat.add_zero] at this hsrc
+            exact Nat.lt_of_lt_of_le this hsrc))) acc)
+      (Storage.empty (P * (M * B)))
+  else
+  ufold P (fun p hp acc =>
+    let base := p * (N * B)
+    ufold M (fun i hi acc =>
+      let k0 := (p * M + i) * B
+      ufold B (fun b hb acc =>
+        Storage.push acc (Storage.get src
+          (base + wrapIndex N (ind[k0 + b]'(by rw [hind]; exact takeAlongBuf_ind_lt hp hi hb)) * B + b)
+          (Nat.lt_of_lt_of_le (takeAlongSame_bound hp (hw _ _) hb) hsrc))) acc) acc)
+    (Storage.empty (P * (M * B)))
+
+theorem toArray_takeAlongBuf (src : Storage.Buf α) (ind : Array Int) (P M B N : Nat)
+    (hind : ind.size = P * (M * B)) (hsrc : P * (N * B) ≤ Storage.size src)
+    (hw : ∀ k (hk : k < ind.size), wrapIndex N ind[k] < N) :
+    Storage.toArray (takeAlongBuf src ind P M B N hind hsrc hw) =
+      Array.ofFn (fun k : Fin (P * (M * B)) =>
+        (Storage.toArray src)[k / (M * B) * (N * B) + wrapIndex N (ind[k.val]'(by rw [hind]; exact k.isLt)) * B + k % B]'(by
+          rw [← Storage.size_eq]
+          have hk := k.isLt
+          have h1 := Storage.div_lt_of_lt_mul' hk
+          have h2 := Storage.mod_lt_of_lt_mul' (Storage.mod_lt_of_lt_mul' hk)
+          have := takeAlongSame_bound h1 (hw k (by rw [hind]; exact hk)) h2
+          rw [Nat.mod_mul_left_mod] at this
+          lia)) := by
+  unfold takeAlongBuf
+  split
+  · rename_i hB
+    subst hB
+    simp only [ufold_eq_fold]
+    rw [Storage.toArray_fold_chunks (K := M) P _ (fun p hp i hi =>
+      (Storage.toArray src)[p * N + wrapIndex N (ind[p * M + i]'(by
+          rw [hind]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this))]'(by
+        rw [← Storage.size_eq]
+        have := takeAlongSame_bound (B := 1) hp (hw _ (by
+          rw [hind]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this))
+          Nat.one_pos
+        simp only [Nat.mul_one, Nat.add_zero] at this hsrc
+        exact Nat.lt_of_lt_of_le this hsrc))]
+    · apply Array.ext (by simp)
+      intro k h₁ h₂
+      have hk : k < P * M := by simpa using h₁
+      simp only [Array.getElem_ofFn, Storage.toArray_empty, Array.empty_append, Nat.mul_one,
+        Nat.mod_one, Nat.add_zero, Nat.div_add_mod']
+    · intro p hp acc
+      simp only [Storage.get_eq']
+      exact Storage.toArray_fold_push' M _ acc
+  simp only [ufold_eq_fold]
+  rw [Storage.toArray_fold_chunks (K := M * B) P _ (fun p hp r hr =>
+    (Storage.toArray src)[p * (N * B) + wrapIndex N (ind[p * (M * B) + r]'(by
+        rw [hind]
+        have := slab_bound (o := r) (len := 1) (Nat.le_refl (P * (M * B))) hp (by lia)
+        generalize p * (M * B) = x at *
+        lia)) * B + r % B]'(by
+      rw [← Storage.size_eq]
+      have := takeAlongSame_bound hp (hw (p * (M * B) + r) (by
+        rw [hind]
+        have := slab_bound (o := r) (len := 1) (Nat.le_refl (P * (M * B))) hp (by lia)
+        generalize p * (M * B) = x at *
+        lia)) (Nat.mod_lt r (Nat.pos_of_ne_zero (n := B) (by rintro rfl; simp at hr)))
+      exact Nat.lt_of_lt_of_le this hsrc))]
+  · apply Array.ext (by simp)
+    intro k h₁ h₂
+    have hk : k < P * (M * B) := by simpa using h₁
+    simp only [Array.getElem_ofFn, Storage.toArray_empty, Array.empty_append]
+    have e1 : k / (M * B) * (M * B) + k % (M * B) = k := Nat.div_add_mod' k (M * B)
+    have e2 : k % (M * B) % B = k % B := Nat.mod_mul_left_mod k M B
+    simp only [e1, e2]
+  · intro p hp acc
+    rw [Storage.toArray_fold_chunks (K := B) M _ (fun i hi b hb =>
+      (Storage.toArray src)[p * (N * B) + wrapIndex N (ind[(p * M + i) * B + b]'(by
+          rw [hind]; exact takeAlongBuf_ind_lt hp hi hb)) * B + b]'(by
+        rw [← Storage.size_eq]
+        have := takeAlongSame_bound hp (hw _ (by rw [hind]; exact takeAlongBuf_ind_lt hp hi hb)) hb
+        lia))]
+    · congr 1
+      apply Array.ext (by simp)
+      intro r h₁ h₂
+      have hr : r < M * B := by simpa using h₁
+      have hB : 0 < B := Nat.pos_of_ne_zero (by rintro rfl; simp at hr)
+      simp only [Array.getElem_ofFn]
+      have e1 : (p * M + r / B) * B + r % B = p * (M * B) + r := by
+        rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc, Nat.div_add_mod']
+      simp only [e1]
+    · intro i hi acc
+      simp only [Storage.get_eq']
+      exact Storage.toArray_fold_push' B _ acc
+
+/-- `take_along_axis` for arrays read as `P` slabs of `N * B` entries (`a`) and of `M * B` entries
+(`ind`, and the result): see `takeAlongBuf`. -/
+def takeAlongSame (a : NDArray α) (ind : NDArray Int) (t : Shape) (P M B N : Nat)
+    (ht : t.size = P * (M * B)) (hind : ind.shape.size = P * (M * B))
+    (ha : a.shape.size = P * (N * B)) (h : IndicesIn ind N) : NDArray α where
+  shape := t
+  buf := takeAlongBuf a.buf ind.toArray P M B N (by rw [size_toArray, hind])
+    (by rw [a.size_buf, ha]; exact Nat.le_refl _) fun k hk => IndicesIn.wrapIndex_lt_toArray h hk
+  size_buf := by
+    rw [Storage.size_eq, toArray_takeAlongBuf, Array.size_ofFn, ht]
+
+theorem shape_eq_set_of_set {s r : Shape} {axis : Nat} (hax : axis < s.length) (h : s.set axis 1 = r) :
+    s = r.set axis (s.getD axis 0) := by
+  rw [← h, List.set_set, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax, Option.getD_some,
+    List.set_getElem_self]
+
+theorem takeAlong_size {s r : Shape} {axis : Nat} (hax : axis < s.length) (h : s.set axis 1 = r) :
+    s.size = Shape.size (r.take axis) * (s.getD axis 0 * Shape.size (r.drop (axis + 1))) := by
+  conv => lhs; rw [shape_eq_set_of_set hax h]
+  rw [size_set_of_lt (by rw [← h, List.length_set]; exact hax)]
+
+theorem takeAlong_ind_lt {a : NDArray α} {ind : NDArray Int} {axis : Nat} {r : Shape}
+    (hax : axis < a.ndim) (hs : a.shape.set axis 1 = r ∧ ind.shape.set axis 1 = r) :
+    axis < ind.shape.length := by
+  have h1 := congrArg List.length hs.1
+  have h2 := congrArg List.length hs.2
+  simp only [List.length_set] at h1 h2
+  simp only [ndim] at hax
+  lia
+
 /-- The positions `ind` along `axis`, as the array API's `take_along_axis`: `ind` has as many axes as
 `a`, and the two broadcast together along the other axes, to `r` (with length `1` along `axis`). The
 entry of the result at `j` is the entry of `a` at `j`, broadcast, with its coordinate along `axis`
-replaced by the entry of `ind` at `j`, broadcast. -/
+replaced by the entry of `ind` at `j`, broadcast. When `a` and `ind` have the same shape outside
+`axis`, no broadcasting is needed and the result is computed slab by slab (`takeAlongSame`). -/
 def takeAlongAxis (a : NDArray α) (ind : NDArray Int) (axis : Nat) (r : Shape)
     (ha : BroadcastCompat (a.shape.set axis 1) r) (hi : BroadcastCompat (ind.shape.set axis 1) r)
     (hax : axis < a.ndim) (h : IndicesIn ind (a.shape.getD axis 0)) : NDArray α :=
-  ofFn (r.set axis (ind.shape.getD axis 0)) fun j hj =>
-    a[(broadcastIndexAux (a.shape.set axis 1) (j.set axis 0)).set axis
-      (wrapIndex (a.shape.getD axis 0) (ind[broadcastIndexAux ind.shape j]'(takeAlongAxis_inBounds_ind hi
-        (takeAlongAxis_axis_lt ha hi hax) hj)))]'(
-      takeAlongAxis_inBounds ha hi hax h hj)
+  if hs : a.shape.set axis 1 = r ∧ ind.shape.set axis 1 = r then
+    a.takeAlongSame ind (r.set axis (ind.shape.getD axis 0)) (Shape.size (r.take axis))
+      (ind.shape.getD axis 0) (Shape.size (r.drop (axis + 1))) (a.shape.getD axis 0)
+      (by
+        rw [size_set_of_lt (by rw [← hs.2, List.length_set]; exact takeAlong_ind_lt hax hs)])
+      (takeAlong_size (takeAlong_ind_lt hax hs) hs.2) (takeAlong_size hax hs.1) h
+  else
+    ofFn (r.set axis (ind.shape.getD axis 0)) fun j hj =>
+      a[(broadcastIndexAux (a.shape.set axis 1) (j.set axis 0)).set axis
+        (wrapIndex (a.shape.getD axis 0) (ind[broadcastIndexAux ind.shape j]'(takeAlongAxis_inBounds_ind hi
+          (takeAlongAxis_axis_lt ha hi hax) hj)))]'(
+        takeAlongAxis_inBounds ha hi hax h hj)
 
 /-- `take_along_axis` as in NumPy: along `axis`, possibly negative, or of the flattened array if
 `axis` is `none` (then `ind` must be 1-dimensional). Returns `none` where NumPy raises: arrays with
@@ -267,18 +468,77 @@ theorem maskIndex_inBounds {a : NDArray α} {mask : NDArray Bool}
     rw [← List.take_append_drop mask.ndim a.shape]
     exact inBounds_append hin hj.2
 
+/-- The row-major positions of the entries of `mask` that are `true`, in increasing order. -/
+def maskPositions (mask : NDArray Bool) : Array Nat :=
+  ufold mask.shape.size (fun i hi acc =>
+    if mask.toArray[i]'(by rw [size_toArray]; exact hi) then acc.push i else acc)
+    (Array.emptyWithCapacity mask.shape.size)
+
+theorem fold_maskPositions (xs : Array Bool) : ∀ (n : Nat) (hn : n ≤ xs.size),
+    (Nat.fold n (fun i hi acc => if xs[i]'(by lia) then acc.push i else acc) #[]).toList =
+      ((xs.toList.take n).zipIdx.filter (·.1)).map (·.2)
+  | 0, _ => by simp
+  | n + 1, hn => by
+    rw [Nat.fold_succ, List.take_add_one, List.zipIdx_append]
+    have ih := fold_maskPositions xs n (by lia)
+    have hl : (xs.toList.take n).length = n := by simp; lia
+    have hx : xs.toList[n]? = some xs[n] := by simp [show n < xs.size by lia]
+    rw [hx, Option.toList_some, List.zipIdx_singleton, hl, Nat.zero_add, List.filter_append,
+      List.map_append, ← ih]
+    split
+    · rename_i hx
+      simp [hx]
+    · rename_i hx
+      simp [hx]
+
+theorem toList_maskPositions (mask : NDArray Bool) :
+    (maskPositions mask).toList = ((mask.toList.zipIdx.filter (·.1)).map (·.2)) := by
+  have := fold_maskPositions mask.toArray mask.shape.size (by simp)
+  rw [List.take_of_length_le (by simp)] at this
+  simp only [maskPositions, ufold_eq_fold, NDArray.toList, Array.emptyWithCapacity_eq]
+  exact this
+
+theorem maskPositions_lt (mask : NDArray Bool) :
+    ∀ i (hi : i < (maskPositions mask).size), (maskPositions mask)[i] < mask.shape.size := by
+  intro i hi
+  have hmem : (maskPositions mask)[i] ∈ (maskPositions mask).toList := by simp
+  rw [toList_maskPositions] at hmem
+  simp only [List.mem_map, List.mem_filter] at hmem
+  obtain ⟨⟨x, k⟩, ⟨hk, -⟩, e⟩ := hmem
+  have := (List.mem_zipIdx' hk).1
+  simp only [length_toList] at this
+  simp only at e
+  lia
+
+theorem nonzeroIndicesBy_eq_maskPositions (mask : NDArray Bool) :
+    nonzeroIndicesBy id mask = (maskPositions mask).toList.map (unflattenIndex mask.shape) := by
+  rw [toList_maskPositions, List.map_map]
+  rfl
+
+theorem size_maskPositions (mask : NDArray Bool) :
+    (maskPositions mask).size = (nonzeroIndicesBy id mask).length := by
+  rw [nonzeroIndicesBy_eq_maskPositions, List.length_map, Array.length_toList]
+
+/-- Boolean-mask indexing with the positions `pos` of the `true` entries of the mask, for the subarrays
+of `B` entries. -/
+def maskIndexBy (a : NDArray α) (mask : NDArray Bool) (h : a.shape.take mask.ndim = mask.shape)
+    (pos : Array Nat) (hpos : ∀ i (hi : i < pos.size), pos[i] < mask.shape.size) (B : Nat)
+    (hB : B = Shape.size (a.shape.drop mask.ndim)) : NDArray α :=
+  a.gatherMid (pos.size :: a.shape.drop mask.ndim) 1 pos.size B a.shape.size (by simp [hB])
+    (by lia) fun k hk => ⟨pos[k] * B, by
+      have e : a.shape.size = mask.shape.size * B := by
+        rw [hB, ← h, ← size_append, List.take_append_drop]
+      rw [e]
+      exact gatherAxis_off_bound (hpos k hk)⟩
+
 /-- Boolean-mask indexing `a[mask]`, for a mask with the shape of the leading axes of `a`: the
 subarrays of `a` at the positions where `mask` is true, in row-major order, along a new first axis.
 The entry at `k :: j` is the entry of `a` at the `k`-th multi-index of `nonzeroIndicesBy id mask`
-followed by `j`. -/
+followed by `j`. Each subarray is copied as a contiguous block. -/
 def maskIndex (a : NDArray α) (mask : NDArray Bool) (h : a.shape.take mask.ndim = mask.shape) :
     NDArray α :=
-  let idx := (nonzeroIndicesBy id mask).toArray
-  ofFn ((nonzeroIndicesBy id mask).length :: a.shape.drop mask.ndim) fun j hj =>
-    have hk : j.headD 0 < idx.size := by
-      match j, hj with
-      | _ :: _, hj => simpa [idx] using hj.1
-    a[idx[j.headD 0] ++ j.tail]'(by simpa [idx] using maskIndex_inBounds h hj)
+  a.maskIndexBy mask h (maskPositions mask) (maskPositions_lt mask)
+    (Shape.size (a.shape.drop mask.ndim)) rfl
 
 /-- Boolean-mask indexing `a[mask]` as in NumPy. Returns `none` where NumPy raises: a mask with more
 axes than `a`, or whose shape is not the shape of the leading axes of `a`. NumPy also accepts an axis
