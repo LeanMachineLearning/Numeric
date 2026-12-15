@@ -41,14 +41,14 @@ def ops : List Op := [
       let some axes := parseAxes axes | reject s!"bad axes {axes}"
       match h : axisMask x.ndim axes with
       | none => reject s!"invalid axes {axes}"
-      | some m => write out (x.reduce (·.foldl (· + ·) 0) m (length_axisMask h) (keepdims == "true"))
+      | some m => write out (x.reduceFold (· + ·) 0 m (length_axisMask h) (keepdims == "true"))
     | _ => reject "bad arguments",
   unary "prod" fun x args => match args with
     | [out, axes, keepdims] => do
       let some axes := parseAxes axes | reject s!"bad axes {axes}"
       match h : axisMask x.ndim axes with
       | none => reject s!"invalid axes {axes}"
-      | some m => write out (x.reduce (·.foldl (· * ·) 1) m (length_axisMask h) (keepdims == "true"))
+      | some m => write out (x.reduceFold (· * ·) 1 m (length_axisMask h) (keepdims == "true"))
     | _ => reject "bad arguments",
   ⟨"matmul", 2, fun out ins args => match ins, args with
     | [a, b], [] => withNum2 a b fun x y =>

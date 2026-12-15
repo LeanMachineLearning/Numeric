@@ -104,7 +104,7 @@ theorem inBounds_dropLast_append {t : Shape} {j : List Nat} (h : t ≠ []) (hj :
 
 namespace NDArray
 
-universe u
+universe u v
 
 variable {α : Type u} [Storage α]
 
@@ -196,6 +196,18 @@ theorem RowPos.at_ofInt (base stride : Int) (l : Nat) :
   unfold RowPos.at RowPos.ofInt rowPosNat
   by_cases h : 0 ≤ stride <;> simp [h]
 
+/-- The positions of row `q` of an affine gather to the shape `t`, with their bounds. -/
+@[inline] def affineRow (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (hst : st.length = t.length) (h : AffineValid a t o st) (ht : t ≠ []) (q : Nat)
+    (hq : q < Shape.size t.dropLast) :
+    {r : RowPos // ∀ l < t.getLast ht, r.at l < Storage.size a.buf} :=
+  ⟨RowPos.ofInt (o + dot (unflattenIndex t.dropLast q) st.dropLast) (st.getLast?.getD 0), fun l hl => by
+    have hb := affineRowPos_base_nonneg hst h ht hq hl
+    rw [RowPos.at_ofInt, rowPosNat_eq hb.1 hb.2.1, a.size_buf]
+    have := hb.2.2
+    unfold affineRowPos at this
+    lia⟩
+
 /-- The array of shape `t` whose entry at `j` is the entry of `a` at the row-major position
 `o + dot j st`. It is computed row by row, with one addition per entry. -/
 @[specialize] def gatherAffine (a : NDArray α) (t : Shape) (o : Int) (st : List Int) (hst : st.length = t.length)
@@ -205,13 +217,7 @@ theorem RowPos.at_ofInt (base stride : Int) (l : Nat) :
   else
     { shape := t
       buf := Storage.ofFn2 (Shape.size t.dropLast) (t.getLast ht)
-        (fun q hq => (⟨RowPos.ofInt (o + dot (unflattenIndex t.dropLast q) st.dropLast)
-            (st.getLast?.getD 0), fun l hl => by
-          have hb := affineRowPos_base_nonneg hst h ht hq hl
-          rw [RowPos.at_ofInt, rowPosNat_eq hb.1 hb.2.1, a.size_buf]
-          have := hb.2.2
-          unfold affineRowPos at this
-          lia⟩ : {r : RowPos // ∀ l < t.getLast ht, r.at l < Storage.size a.buf}))
+        (affineRow a t o st hst h ht)
         (fun r l hl => Storage.get a.buf (r.val.at l) (r.property l hl))
       size_buf := by
         rw [Storage.size_eq, Storage.toArray_ofFn2, Array.size_ofFn]
@@ -263,6 +269,7 @@ theorem getElem_gatherAffine (a : NDArray α) (t : Shape) (o : Int) (st : List I
     have hst' : st = st.dropLast ++ [st.getLast?.getD 0] := by
       rw [List.getLast?_eq_some_getLast hst0, Option.getD_some]
       exact (List.dropLast_concat_getLast hst0).symm
+    simp only [affineRow]
     rw [hq, hl, unflattenIndex_flatIndex hj1]
     have hq' : flatIndex t.dropLast j.dropLast < Shape.size t.dropLast := flatIndex_lt hj1
     have hb := affineRowPos_base_nonneg hst h ht hq' hj2
@@ -273,6 +280,32 @@ theorem getElem_gatherAffine (a : NDArray α) (t : Shape) (o : Int) (st : List I
     rw [unflattenIndex_flatIndex hj1] at hb e
     rw [← hj3, ← hst'] at e
     rw [RowPos.at_ofInt, rowPosNat_eq hb.1 hb.2.1, e]
+
+/-- Folds `op` over the entries of `a` at the positions `o + dot k st`, for the valid multi-indices
+`k` of `t` in row-major order, without building the gathered array (`foldAffine_eq`). -/
+@[specialize] def foldAffine {β : Type v} (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (hst : st.length = t.length) (h : AffineValid a t o st) (op : β → α → β) (init : β) : β :=
+  if ht : t = [] then (a.gatherAffine t o st hst h).foldl op init
+  else
+    Nat.fold (Shape.size t.dropLast) (fun q hq acc =>
+      let r := affineRow a t o st hst h ht q hq
+      Nat.fold (t.getLast ht) (fun l hl acc =>
+        op acc (Storage.get a.buf (r.val.at l) (r.property l hl))) acc) init
+
+theorem foldAffine_eq {β : Type v} (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (hst : st.length = t.length) (h : AffineValid a t o st) (op : β → α → β) (init : β) :
+    a.foldAffine t o st hst h op init = (a.gatherAffine t o st hst h).foldl op init := by
+  unfold foldAffine
+  split
+  · rfl
+  · rename_i ht
+    rw [foldl_eq]
+    unfold gatherAffine
+    simp only [ht, ↓reduceDIte]
+    unfold NDArray.toArray
+    rw [Storage.toArray_ofFn2]
+    exact Storage.fold_rows_eq_foldl_ofFn op _ _ (affineRow a t o st hst h ht)
+      (fun r l hl => Storage.get a.buf (r.val.at l) (r.property l hl)) init
 
 /-- An affine gather whose certificate holds: the entry at `j` is `a[g j]`. -/
 theorem getElem_gatherAffine_of_cert (a : NDArray α) (t : Shape) (o : Int) (st : List Int)

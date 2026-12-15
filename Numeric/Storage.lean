@@ -178,6 +178,49 @@ theorem toArray_fold_rows {β : Type v} : ∀ (outer inner : Nat) (row : (q : Na
       f (row (k / inner) (div_lt_of_lt_mul' k.isLt)) (k % inner) (mod_lt_of_lt_mul' k.isLt)) := by
   simp [ofFn2, toArray_fold_rows]
 
+omit [Storage α] in
+theorem _root_.Nat.fold_op_eq_foldl_fold_push {δ : Type x} (op : δ → α → δ) :
+    ∀ (n : Nat) (g : (i : Nat) → i < n → α) (xs : Array α) (x : δ),
+    Nat.fold n (fun i h acc => op acc (g i h)) (xs.foldl op x) =
+      (Nat.fold n (fun i h b => b.push (g i h)) xs).foldl op x
+  | 0, _, _, _ => by simp
+  | n + 1, g, xs, x => by
+    rw [Nat.fold_succ, Nat.fold_succ, Array.foldl_push,
+      Nat.fold_op_eq_foldl_fold_push op n (fun i h => g i (by lia)) xs x]
+
+omit [Storage α] in
+theorem _root_.Nat.fold_rows_op_eq_foldl {β : Type v} {δ : Type x} (op : δ → α → δ) :
+    ∀ (outer inner : Nat) (row : (q : Nat) → q < outer → β) (f : β → (l : Nat) → l < inner → α)
+      (xs : Array α) (x : δ),
+    Nat.fold outer (fun q hq acc => Nat.fold inner (fun l hl acc => op acc (f (row q hq) l hl)) acc)
+        (xs.foldl op x) =
+      (Nat.fold outer (fun q hq b => Nat.fold inner (fun l hl b => b.push (f (row q hq) l hl)) b)
+        xs).foldl op x
+  | 0, _, _, _, _, _ => by simp
+  | outer + 1, inner, row, f, xs, x => by
+    rw [Nat.fold_succ, Nat.fold_succ,
+      Nat.fold_rows_op_eq_foldl op outer inner (fun q hq => row q (by lia)) f xs x,
+      Nat.fold_op_eq_foldl_fold_push]
+
+omit [Storage α] in
+/-- Folding `op` over rows, entry by entry, is folding it over the entries in the order of
+`q * inner + l`. -/
+theorem fold_rows_eq_foldl_ofFn {β : Type v} {δ : Type x} (op : δ → α → δ) (outer inner : Nat)
+    (row : (q : Nat) → q < outer → β) (f : β → (l : Nat) → l < inner → α) (init : δ) :
+    Nat.fold outer (fun q hq acc => Nat.fold inner (fun l hl acc => op acc (f (row q hq) l hl)) acc)
+        init =
+      (Array.ofFn (fun k : Fin (outer * inner) =>
+        f (row (k / inner) (div_lt_of_lt_mul' k.isLt)) (k % inner) (mod_lt_of_lt_mul' k.isLt))).foldl
+        op init := by
+  have h := Nat.fold_rows_op_eq_foldl op outer inner row f #[] init
+  simp only [Array.foldl_empty] at h
+  rw [h]
+  have e : Nat.fold outer (fun q hq b => Nat.fold inner (fun l hl b => b.push (f (row q hq) l hl)) b)
+      (#[] : Array α) = #[] ++ Array.ofFn (fun k : Fin (outer * inner) =>
+        f (row (k / inner) (div_lt_of_lt_mul' k.isLt)) (k % inner) (mod_lt_of_lt_mul' k.isLt)) :=
+    @toArray_fold_rows α (Storage.array α) β outer inner row f #[]
+  rw [e, Array.empty_append]
+
 /-- Applies `f` to every entry. -/
 @[inline] def map (f : α → β) (b : Buf α) : Buf β :=
   ofFn (size b) fun i => f (get b i i.2)

@@ -329,17 +329,70 @@ theorem reduceAxes_none (φ : NDArray α → β) (a : NDArray α) :
   unfold reduce
   simp [List.all_replicate]
 
+theorem fiber_affineValid (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (j : List Nat)
+    (hj : InBounds j (keptShape m a.shape)) :
+    AffineValid a (reducedShape m a.shape) (dot j (keptStrides m (cstrides a.shape)))
+      (reducedStrides m (cstrides a.shape)) :=
+  affineValid_of_cert a (g := interleave m j) (fun _ hk => inBounds_interleave hm hj hk)
+    fun _ hk => by rw [flatIndex_eq_dot, dot_interleave hm (length_cstrides _) hj hk]
+
+/-- `reduce` with a left fold of `op` from `init` over each fiber, computed without building the
+fibers (`reduceFold_eq`). -/
+@[specialize] def reduceFold (op : β → α → β) (init : β) (a : NDArray α) (m : List Bool)
+    (hm : m.length = a.ndim) (keepdims : Bool := false) : NDArray β :=
+  if m.all id && !keepdims then scalar (a.foldl op init)
+  else
+    ofFn (reduceShape m a.shape keepdims) fun j hj =>
+      a.foldAffine (reducedShape m a.shape)
+        (dot (reduceKept m keepdims j) (keptStrides m (cstrides a.shape)))
+        (reducedStrides m (cstrides a.shape)) (length_reducedStrides hm (length_cstrides _))
+        (fiber_affineValid a m hm _ (inBounds_reduceKept hj)) op init
+
+theorem reduceFold_eq (op : β → α → β) (init : β) (a : NDArray α) (m : List Bool)
+    (hm : m.length = a.ndim) (keepdims : Bool) :
+    a.reduceFold op init m hm keepdims = a.reduce (·.foldl op init) m hm keepdims := by
+  unfold reduceFold reduce
+  split
+  · rfl
+  · congr 1
+    funext j hj
+    rw [foldAffine_eq]
+    rfl
+
+/-- `reduceAxes` with a left fold of `op` from `init`, computed without building the fibers. -/
+@[specialize] def reduceAxesFold (op : β → α → β) (init : β) (a : NDArray α)
+    (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
+  match h : axisMask a.ndim axis with
+  | some m => a.reduceFold op init m (length_axisMask h) keepdims
+  | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
+
+theorem reduceAxesFold_eq (op : β → α → β) (init : β) (a : NDArray α) (axis : Option (List Int))
+    (keepdims : Bool) :
+    a.reduceAxesFold op init axis keepdims = a.reduceAxes (·.foldl op init) axis keepdims := by
+  unfold reduceAxesFold reduceAxes
+  split
+  · rw [reduceFold_eq]
+  · rfl
+
 /-- The sum of the entries along the axes `axis` (all of them if `none`): each fiber is summed from
-`0`, in row-major order. As in NumPy, the sum of `[-0.0]` is `0.0`. -/
+`0`, in row-major order (`sum_eq_reduceAxes`). As in NumPy, the sum of `[-0.0]` is `0.0`. -/
 @[specialize] def sum [Add α] [Zero α] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : NDArray α :=
-  a.reduceAxes (·.foldl (· + ·) 0) axis keepdims
+  a.reduceAxesFold (· + ·) 0 axis keepdims
+
+theorem sum_eq_reduceAxes [Add α] [Zero α] (a : NDArray α) (axis : Option (List Int))
+    (keepdims : Bool) : a.sum axis keepdims = a.reduceAxes (·.foldl (· + ·) 0) axis keepdims :=
+  reduceAxesFold_eq ..
 
 /-- The product of the entries along the axes `axis` (all of them if `none`): each fiber is
-multiplied from `1`, in row-major order. -/
+multiplied from `1`, in row-major order (`prod_eq_reduceAxes`). -/
 @[specialize] def prod [Mul α] [One α] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : NDArray α :=
-  a.reduceAxes (·.foldl (· * ·) 1) axis keepdims
+  a.reduceAxesFold (· * ·) 1 axis keepdims
+
+theorem prod_eq_reduceAxes [Mul α] [One α] (a : NDArray α) (axis : Option (List Int))
+    (keepdims : Bool) : a.prod axis keepdims = a.reduceAxes (·.foldl (· * ·) 1) axis keepdims :=
+  reduceAxesFold_eq ..
 
 /-- Whether all entries along the axes `axis` (all of them if `none`) are true. -/
 def all (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool := false) :
