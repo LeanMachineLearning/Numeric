@@ -17,7 +17,9 @@ The array API's `concat`, `stack`, `unstack`, `tile` and `repeat`, and the manip
 Each operation that takes its axes as natural numbers comes with the hypotheses that make it valid,
 a `shape_*` theorem and a `getElem_*` theorem: the entry of the result at `j` is an entry of an input
 at an explicit multi-index. The `?` versions take axes as in the array API (possibly negative, or
-`none`), check the arguments as NumPy does and return `none` where NumPy raises an error.
+`none`), check the arguments as NumPy does and return `none` where NumPy raises an error; a theorem
+`op?_eq` says that they return the proof-carrying operation on valid arguments. The `!` versions
+panic where NumPy raises.
 
 Positions along a concatenated axis are found with `locate`: position `i` of the concatenation of
 pieces of lengths `ns` is position `(locate ns i).2` of piece `(locate ns i).1` (`locate_spec`).

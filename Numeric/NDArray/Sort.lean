@@ -30,7 +30,8 @@ is transitive and total:
 `SortOrder α` gives NumPy's orders, ascending and descending, used by `sort` and `argsort`. For
 floats NaNs come last in both orders, as in NumPy. Lean cannot prove that the comparisons of floats
 are transitive (they are implemented in C), so `LawfulSortOrder`, which provides the hypotheses of
-the theorems, has instances for the integer types only.
+the theorems (`pairwise_lane_sort`, `sublist_lane_argsort`), has instances for the integer types and
+`Bool` only.
 -/
 
 @[expose] public section
@@ -482,6 +483,23 @@ def argsort? (a : NDArray α) (axis : Option Int := some (-1)) (descending : Boo
       match h : normalizeAxis a.ndim ax with
       | none => none
       | some k => some (a.argsort k (normalizeAxis_lt h) descending)
+
+/-- For a lawful sort order, every lane of `sort` is sorted, ascending or descending. -/
+theorem pairwise_lane_sort [LawfulSortOrder α] (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
+    (descending : Bool) {i : List Nat} (hi : InBounds i (a.shape.eraseIdx axis)) :
+    ((a.sort axis hax descending).lane axis i).Pairwise fun x y => SortOrder.cmp descending x y :=
+  pairwise_lane_sortBy _ a axis hax hi (LawfulSortOrder.cmp_trans descending)
+    (LawfulSortOrder.cmp_total descending)
+
+/-- For a lawful sort order, `argsort` is stable, ascending or descending. -/
+theorem sublist_lane_argsort [LawfulSortOrder α] (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
+    (descending : Bool) {i : List Nat} (hi : InBounds i (a.shape.eraseIdx axis)) {p q : Nat}
+    (hpq : p < q) (hq : q < a.shape.getD axis 0)
+    (h : SortOrder.cmp descending (a[i.insertIdx axis p]'(select_inBounds (by lia) hi))
+      (a[i.insertIdx axis q]'(select_inBounds hq hi))) :
+    [p, q].Sublist ((a.argsort axis hax descending).lane axis i) :=
+  sublist_lane_argsortBy _ a axis hax hi (LawfulSortOrder.cmp_trans descending)
+    (LawfulSortOrder.cmp_total descending) hpq hq h
 
 theorem sort?_none (a : NDArray α) (descending stable : Bool) :
     a.sort? none descending stable = some (a.flatten.sort 0 (by simp [flatten, ndim]) descending) :=

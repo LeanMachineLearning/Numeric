@@ -268,12 +268,16 @@ def uniqueIndicesList [BEq α] (le : α → α → Bool) (l : List α) : List Na
 def uniqueCountsList [BEq α] (le : α → α → Bool) (l : List α) : List Nat :=
   (uniqueRuns le l).map (·.2.length + 1)
 
-/-- The number of the unique value of each entry of `l`. The run of entry `i` is found through the
-position of `i` in the sorted entries, given by `argsortList` of the positions after the sort. -/
+/-- The number of the run of each entry, from the sorted entries `se` with their positions and their
+runs `rs`. The run of entry `i` is found through the position of `i` in the sorted entries, given by
+`argsortList` of the positions after the sort. -/
+def inverseOfRuns (se : List (α × Nat)) (rs : List ((α × Nat) × List (α × Nat))) : List Nat :=
+  let numbers := (runNumbers rs).toArray
+  (argsortList (fun a b => decide (a ≤ b)) (se.map (·.2))).map fun p => numbers[p]?.getD 0
+
+/-- The number of the unique value of each entry of `l` (`mem_runs_uniqueInverse`). -/
 def uniqueInverseList [BEq α] (le : α → α → Bool) (l : List α) : List Nat :=
-  let numbers := (runNumbers (uniqueRuns le l)).toArray
-  (argsortList (fun a b => decide (a ≤ b)) ((sortedEntries le l).map (·.2))).map
-    fun p => numbers[p]?.getD 0
+  inverseOfRuns (sortedEntries le l) (uniqueRuns le l)
 
 section Sorted
 
@@ -350,7 +354,7 @@ theorem sum_uniqueCounts : (uniqueCountsList le l).sum = l.length := by
   simp [uniqueCountsList, runList]
 
 @[simp] theorem length_uniqueInverse : (uniqueInverseList le l).length = l.length := by
-  simp [uniqueInverseList]
+  simp [uniqueInverseList, inverseOfRuns]
 
 /-- Entry `i` of `l` belongs to the run of number `inverse[i]`. -/
 theorem mem_runs_uniqueInverse (i : Nat) (hi : i < (uniqueInverseList le l).length) :
@@ -368,7 +372,7 @@ theorem mem_runs_uniqueInverse (i : Nat) (hi : i < (uniqueInverseList le l).leng
   have hqi' : q[i] < (sortedEntries le l).length := by simpa [perm] using hqi
   have hnum : q[i] < (runNumbers (uniqueRuns le l)).length := by simpa using hqi'
   have hinv : (uniqueInverseList le l)[i] = (runNumbers (uniqueRuns le l))[q[i]] := by
-    simp only [uniqueInverseList, List.getElem_map, List.getElem?_toArray]
+    simp only [uniqueInverseList, inverseOfRuns, List.getElem_map, List.getElem?_toArray]
     rw [List.getElem?_eq_getElem hnum, Option.getD_some]
   have hentry : (sortedEntries le l)[q[i]] = (l[i]'(by simpa using hi), i) := by
     obtain ⟨h1, h2⟩ := mem_sortedEntries le l (List.getElem_mem hqi')
@@ -437,24 +441,41 @@ theorem mem_runs_uniqueInverseBy (j : List Nat) (hj : InBounds j (a.uniqueInvers
   rw [getElem_uniqueInverseBy, e]
   exact ⟨h1, h2⟩
 
-/-- `unique_all`, with NumPy's sort order. -/
-def uniqueAll [SortOrder α] : UniqueAll α where
-  values := a.uniqueValuesBy SortOrder.le
-  indices := a.uniqueIndicesBy SortOrder.le
-  inverseIndices := a.uniqueInverseBy SortOrder.le
-  counts := a.uniqueCountsBy SortOrder.le
+/-- `unique_all`, with NumPy's sort order. The entries are sorted once for the four results, which
+are those of `uniqueValuesBy`, `uniqueIndicesBy`, `uniqueInverseBy` and `uniqueCountsBy`
+(`uniqueAll_values`, …). -/
+def uniqueAll [SortOrder α] : UniqueAll α :=
+  let se := sortedEntries SortOrder.le a.toList
+  let rs := runs (fun p q : α × Nat => p.1 == q.1) se
+  { values := ofList1 (rs.map (·.1.1))
+    indices := ofList1 (rs.map (·.1.2))
+    inverseIndices := ofArray a.shape (inverseOfRuns se rs).toArray
+      (by simpa [uniqueInverseList, uniqueRuns] using length_uniqueInverse SortOrder.le a.toList)
+    counts := ofList1 (rs.map (·.2.length + 1)) }
+
+theorem uniqueAll_values [SortOrder α] : a.uniqueAll.values = a.uniqueValuesBy SortOrder.le := rfl
+
+theorem uniqueAll_indices [SortOrder α] : a.uniqueAll.indices = a.uniqueIndicesBy SortOrder.le := rfl
+
+theorem uniqueAll_inverseIndices [SortOrder α] :
+    a.uniqueAll.inverseIndices = a.uniqueInverseBy SortOrder.le := rfl
+
+theorem uniqueAll_counts [SortOrder α] : a.uniqueAll.counts = a.uniqueCountsBy SortOrder.le := rfl
 
 /-- `unique_values`, with NumPy's sort order. NumPy does not sort them. -/
 def uniqueValues [SortOrder α] : NDArray α := a.uniqueValuesBy SortOrder.le
 
-/-- `unique_counts`, with NumPy's sort order: the unique values and their numbers of occurrences. -/
+/-- `unique_counts`, with NumPy's sort order: the unique values and their numbers of occurrences,
+those of `uniqueValuesBy` and `uniqueCountsBy`. -/
 def uniqueCounts [SortOrder α] : NDArray α × NDArray Nat :=
-  (a.uniqueValuesBy SortOrder.le, a.uniqueCountsBy SortOrder.le)
+  let u := a.uniqueAll
+  (u.values, u.counts)
 
 /-- `unique_inverse`, with NumPy's sort order: the unique values and the number of the unique value
-of each entry. -/
+of each entry, those of `uniqueValuesBy` and `uniqueInverseBy`. -/
 def uniqueInverse [SortOrder α] : NDArray α × NDArray Nat :=
-  (a.uniqueValuesBy SortOrder.le, a.uniqueInverseBy SortOrder.le)
+  let u := a.uniqueAll
+  (u.values, u.inverseIndices)
 
 end NDArray
 

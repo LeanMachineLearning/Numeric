@@ -50,6 +50,9 @@ conventions that every change follows.
 * Each area has its tests in `python/test_<area>.py`, using `harness.check` and the strategies of
   `python/strategies.py`. `check` compares dtypes, shapes and entries; floats are compared bit for
   bit, any NaN matching any NaN. When NumPy raises, Numeric must reject.
+* An operation on a list of arrays takes them as inputs before its other arguments (`Op` arity 0,
+  see `NumericCli.Join.listOp`). An operation with several results writes them to `OUT_0.npy`,
+  `OUT_1.npy`, …; test it with `harness_multi.check_multi`.
 * Run them with `.venv/bin/python -m pytest python -q` after `lake build numeric-cli`. The venv has
   `numpy==2.5.5`, `hypothesis` and `pytest` (`python/requirements.txt`). Use
   `HYPOTHESIS_PROFILE=thorough` before committing a new area.
