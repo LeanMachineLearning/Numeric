@@ -186,12 +186,12 @@ As of 2026-12-15.
 | M0 | Done. Both repositories and their CI; NumPy 2.5.5 pinned; `numeric-cli` and the hypothesis harness (`python/`), run in CI; `.npy` for all dtypes. |
 | M1 | Done. Shapes, the row-major bijection, `NDArray`, `ofFn`, extensionality, printing as NumPy's `str` and `repr`. |
 | M2 | Done. Broadcasting arithmetic, `reshape`, `permuteDims`, basic indexing, `sum`/`prod` with `axis` and `keepdims`, `matmul`, `.npy`; NumericTheory: vectors, matrices, `Finset.sum`, `Matrix.mul`, `Matrix.transpose`; benchmarks (`numeric-bench`, `python/bench.py`). |
-| M3 | Done with M6: full basic indexing and the indexing syntax `a⟦…⟧`, `expandDims`, `squeeze`, `flip`, `roll`, `moveaxis`. |
+| M3 | Done: full basic indexing and the indexing syntax `a⟦…⟧`, `expandDims`, `squeeze`, `flip` (with `flip_flip`), `roll`, `moveaxis`. |
 | M4 | Done. The elementwise functions of the standard (`Numeric/NDArray/Elementwise.lean`, with the float functions core lacks in `Numeric/Scalar/`), `where`, `clip`, and `max`, `min`, `mean`, `var`, `std`, `argmax`, `argmin`, `cumulativeSum`, `cumulativeProd`. Open: `round` with `decimals`; promotion of mixed dtypes in elementwise functions. |
 | M5 | Done. `matmul` with promotion and batch broadcasting, `matrixTranspose`, `tensordot` (integer `axes`), `vecdot`; NumericTheory: `Matrix.mul` and `tensordot` as a finite sum. Open: `tensordot` with lists of axes. |
-| M6 | Joins (`concat`, `stack`, `unstack`, `tile`, `repeat`), sorting and searching are done; sets and advanced indexing are being merged. |
+| M6 | Done: `concat`, `stack`, `unstack` (with `stack_unstack`), `tile`, `repeat`; stable `sort`/`argsort` along an axis, proved to permute each lane, sort it and be stable, for lawful orders (NaNs last for floats); `searchsorted`, `nonzero`, `countNonzero`; `unique_values`, `unique_counts`, `unique_inverse`, `unique_all`, `isin`; `take`, `takeAlongAxis`, boolean masks, indexing by one integer array. Open: several index arrays at once; `isin` is quadratic. Indices are `NDArray Nat` (written as int64). |
 | M7 | Done, except the proof that reading back a written `.npy` gives the array back: complex64 and complex128 (with NumPy's FMA multiplication, Smith division and `abs`), NumPy's promotion `resultType` and the standard's table `promote?` with their properties, `canCast`, `astype`, `finfo`, `iinfo`, arithmetic with promotion on `AnyNDArray`. |
-| M8 | Not started; first benchmark numbers below. Next: a non-allocating fold for reductions along axes, a faster `matmul` kernel, `ByteArray` storage for the narrow types. |
+| M8 | Started: affine gathers, the `matmul` kernel and folds without fibers (`reduceFold`) brought every benchmark below within a factor 15 of NumPy, except `matmul` (NumPy uses BLAS). Next: a blocked `matmul` kernel, a fast path for scalar operands, `ByteArray` storage for the narrow types, documentation, the `v0.1.0` tag. |
 
 ### Benchmarks
 
@@ -200,15 +200,15 @@ sums its result. Run `lake build numeric-bench && .venv/bin/python python/bench.
 
 | Operation (1000×1000 or 10⁶ entries) | Numeric (ms) | NumPy (ms) | ratio |
 |---|---|---|---|
-| elementwise add | 2.90 | 0.94 | 3.1 |
-| multiply by a scalar | 6.49 | 0.93 | 7.0 |
-| broadcast add (matrix + row) | 6.81 | 1.29 | 5.3 |
-| transpose (copy) | 5.45 | 0.84 | 6.5 |
-| sum along axis 0 | 5.48 | 0.21 | 26.7 |
-| sum along axis 1 | 4.78 | 0.21 | 22.6 |
+| elementwise add | 2.78 | 0.85 | 3.3 |
+| multiply by a scalar | 6.22 | 0.84 | 7.4 |
+| broadcast add (matrix + row) | 6.35 | 1.18 | 5.4 |
+| transpose (copy) | 5.03 | 1.37 | 3.7 |
+| sum along axis 0 | 3.11 | 0.21 | 14.6 |
+| sum along axis 1 | 3.04 | 0.22 | 13.8 |
 | sum of all entries | 1.01 | 0.20 | 5.2 |
 | slice `[::2]` (copy) | 2.31 | 0.30 | 7.6 |
-| matmul 100×100 | 3.59 | 0.04 | 80.0 |
+| matmul 100×100 | 3.53 | 0.05 | 77.4 |
 
 ### What the differential tests taught
 
@@ -226,6 +226,8 @@ sums its result. Run `lake build numeric-bench && .venv/bin/python python/bench.
   and `copysign` of a negative NaN differ from NumPy.
 - NumPy's float64 transcendental functions come from the C library, except `tanh`; its float32 `sin`,
   `exp`, `log` and `tanh` use SIMD code. They are tested within 4 ULPs (8 for float32).
+- NumPy 2.5.5's `unique_*` functions do not collapse NaNs, and sort with descending order still
+  puts NaNs last.
 
 ## Conventions
 
