@@ -26,6 +26,17 @@ import all Numeric.NDArray.Manipulation
 Each entry of a product is the sum `a[…, i, 0] * b[…, 0, l] + ⋯ + a[…, i, n-1] * b[…, n-1, l]`,
 accumulated from `0` from left to right (`getElem_matmulCore`). NumericTheory identifies it with
 `Matrix.mul` over a semiring.
+
+## Implementation
+
+All products (`matmul`, `tensordot`, `vecdot`) run through the kernel `Storage.matmulBuf`, which
+reads the matrices of each batch at their offsets in the buffers of the factors, without
+materializing the broadcast. It builds each output row with `dot4Loop`, which computes four entries
+of the row at once (they share the entries of `a` they read, and their additions are independent),
+and `dot1Loop` for the last `q % 4` entries. Each entry still sees the additions of its own sum in
+the order of the specification. The loops count with `UInt32`: their positions then convert to `Nat`
+without a test, so that the inner loop has no `Nat` arithmetic. Buffers too large for `UInt32`
+positions go through `matmulRowNat`.
 -/
 
 public section
@@ -35,6 +46,246 @@ universe u
 namespace Numeric
 
 open Shape
+
+/-! ### Matrix-product kernels -/
+
+namespace Storage
+
+variable {α : Type u} [Storage α]
+
+theorem uint32_toNat_add {x y : UInt32} (h : x.toNat + y.toNat < UInt32.size) :
+    (x + y).toNat = x.toNat + y.toNat := by
+  rw [UInt32.toNat_add, Nat.mod_eq_of_lt h]
+
+theorem uint32_toNat_add_one {x : UInt32} (h : x.toNat + 1 < UInt32.size) :
+    (x + 1).toNat = x.toNat + 1 := by
+  rw [uint32_toNat_add (by rw [UInt32.toNat_one]; exact h), UInt32.toNat_one]
+
+theorem uint32_toNat_toUInt64_add (x : UInt32) (c : UInt64) (hc : c.toNat < UInt32.size) :
+    (x.toUInt64 + c).toNat = x.toNat + c.toNat := by
+  have := x.toNat_lt_size
+  rw [UInt64.toNat_add, UInt32.toNat_toUInt64, Nat.mod_eq_of_lt]
+  simp only [UInt32.size] at *
+  lia
+
+theorem uint32_toNat_toUInt32 {m : Nat} (h : m < UInt32.size) : m.toUInt32.toNat = m :=
+  UInt32.toNat_ofNat_of_lt' h
+
+/-- The loop of a dot product with `UInt32` counters: for the steps `k, …, n - 1`, adds
+`a[ia] * b[ib]` to the accumulator `c`, then moves `ia` by one and `ib` by `qU`. Started at `k = 0`
+with `ia = ao` and `ib = bo`, it returns `c + a[ao] * b[bo] + a[ao + 1] * b[bo + q] + ⋯`, added from
+the left. -/
+@[specialize] def dot1Loop [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU : UInt32) (ao bo : Nat)
+    (hn : nU.toNat = n) (hsa : size a ≤ UInt32.size) (hsb : size b ≤ UInt32.size)
+    (ha : ∀ k < n, ao + k < size a) (hb : ∀ k < n, bo + k * qU.toNat < size b)
+    (k ia ib : UInt32) (hia : k.toNat < n → ia.toNat = ao + k.toNat)
+    (hib : k.toNat < n → ib.toNat = bo + k.toNat * qU.toNat) (c : α) : α :=
+  if h : k < nU then
+    have hk : k.toNat < n := hn ▸ UInt32.lt_iff_toNat_lt.1 h
+    have hk1 : (k + 1).toNat = k.toNat + 1 :=
+      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+    dot1Loop a b n nU qU ao bo hn hsa hsb ha hb (k + 1) (ia + 1) (ib + qU)
+      (fun h' => by
+        rw [hk1] at h' ⊢
+        have := ha _ h'
+        rw [uint32_toNat_add_one (by lia), hia hk]
+        lia)
+      (fun h' => by
+        rw [hk1] at h' ⊢
+        have := hb _ h'
+        rw [Nat.succ_mul] at this ⊢
+        rw [uint32_toNat_add (by rw [hib hk]; lia), hib hk]
+        lia)
+      (c + get a ia.toNat (by rw [hia hk]; exact ha _ hk) *
+        get b ib.toNat (by rw [hib hk]; exact hb _ hk))
+  else c
+termination_by n - k.toNat
+decreasing_by
+  have := nU.toNat_lt_size
+  rw [uint32_toNat_add_one (by lia)]
+  lia
+
+/-- Four dot products sharing the row of `a`: the loop of `dot1Loop` for the columns `ib`, `ib + 1`,
+`ib + 2` and `ib + 3` of `b` at once, with the accumulators `c0`, …, `c3`. It appends the four results to
+`out`. -/
+@[specialize] def dot4Loop [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU : UInt32) (ao bo : Nat)
+    (hn : nU.toNat = n) (hsa : size a ≤ UInt32.size) (hsb : size b ≤ UInt32.size)
+    (ha : ∀ k < n, ao + k < size a) (hb : ∀ k < n, bo + k * qU.toNat + 3 < size b)
+    (k ia ib : UInt32) (hia : k.toNat < n → ia.toNat = ao + k.toNat)
+    (hib : k.toNat < n → ib.toNat = bo + k.toNat * qU.toNat) (c0 c1 c2 c3 : α) (out : Buf α) :
+    Buf α :=
+  if h : k < nU then
+    have hk : k.toNat < n := hn ▸ UInt32.lt_iff_toNat_lt.1 h
+    have hk1 : (k + 1).toNat = k.toNat + 1 :=
+      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+    have hb' := hb _ hk
+    let x := get a ia.toNat (by rw [hia hk]; exact ha _ hk)
+    let ib' := ib.toUInt64
+    dot4Loop a b n nU qU ao bo hn hsa hsb ha hb (k + 1) (ia + 1) (ib + qU)
+      (fun h' => by
+        rw [hk1] at h' ⊢
+        have := ha _ h'
+        rw [uint32_toNat_add_one (by lia), hia hk]
+        lia)
+      (fun h' => by
+        rw [hk1] at h' ⊢
+        have := hb _ h'
+        rw [Nat.succ_mul] at this ⊢
+        rw [uint32_toNat_add (by rw [hib hk]; lia), hib hk]
+        lia)
+      (c0 + x * get b ib.toNat (by rw [hib hk]; lia))
+      (c1 + x * get b (ib' + 1).toNat
+        (by rw [uint32_toNat_toUInt64_add _ _ (by decide), hib hk]; simp; lia))
+      (c2 + x * get b (ib' + 2).toNat
+        (by rw [uint32_toNat_toUInt64_add _ _ (by decide), hib hk]; simp; lia))
+      (c3 + x * get b (ib' + 3).toNat
+        (by rw [uint32_toNat_toUInt64_add _ _ (by decide), hib hk]; simp; lia))
+      out
+  else push (push (push (push out c0) c1) c2) c3
+termination_by n - k.toNat
+decreasing_by
+  have := nU.toNat_lt_size
+  rw [uint32_toNat_add_one (by lia)]
+  lia
+
+/-- The sizes for which the matrix-product kernels count with `UInt32`. -/
+@[expose] def MatmulSmall (a b : Buf α) (n q : Nat) : Prop :=
+  n < UInt32.size ∧ q < UInt32.size ∧ size a ≤ UInt32.size ∧ size b ≤ UInt32.size
+
+instance (a b : Buf α) (n q : Nat) : Decidable (MatmulSmall a b n q) := by
+  unfold MatmulSmall; exact inferInstance
+
+theorem lt_uint32_of_lt {m s : Nat} (h : m < s) (hs : s ≤ UInt32.size) : m < UInt32.size :=
+  Nat.lt_of_lt_of_le h hs
+
+/-- Appends to `out` the row of `q` entries whose entry `l` is
+`Fin.foldl n (fun acc k => acc + a[ao + k] * b[bo + k * q + l]) 0`: four entries at a time with
+`dot4Loop`, then the remaining ones with `dot1Loop`. -/
+@[specialize] def matmulRow [Add α] [Mul α] [Zero α] (a b : Buf α) (n q ao bo : Nat)
+    (hs : MatmulSmall a b n q) (ha : ∀ k < n, ao + k < size a)
+    (hb : ∀ k < n, ∀ l < q, bo + k * q + l < size b) (out : Buf α) : Buf α :=
+  let nU := n.toUInt32
+  let qU := q.toUInt32
+  have hn : nU.toNat = n := uint32_toNat_toUInt32 hs.1
+  have hq : qU.toNat = q := uint32_toNat_toUInt32 hs.2.1
+  let out := ufold (q / 4) (fun cb hcb out =>
+    dot4Loop a b n nU qU ao (bo + 4 * cb) hn hs.2.2.1 hs.2.2.2 ha
+      (fun k hk => by rw [hq]; have := hb k hk (4 * cb + 3) (by lia); lia)
+      0 ao.toUInt32 (bo + 4 * cb).toUInt32
+      (fun h' => by
+        have h0 := ha 0 (by simpa using h')
+        simp only [UInt32.toNat_zero, Nat.add_zero] at h0 ⊢
+        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.1))
+      (fun h' => by
+        have h0 := hb 0 (by simpa using h') (4 * cb) (by lia)
+        simp only [UInt32.toNat_zero, Nat.zero_mul, Nat.add_zero] at h0 ⊢
+        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.2))
+      0 0 0 0 out) out
+  ufold (q % 4) (fun c hc out =>
+    push out (dot1Loop a b n nU qU ao (bo + 4 * (q / 4) + c) hn hs.2.2.1 hs.2.2.2 ha
+      (fun k hk => by
+        rw [hq]
+        have := hb k hk (4 * (q / 4) + c) (by have := Nat.div_add_mod q 4; lia)
+        lia)
+      0 ao.toUInt32 (bo + 4 * (q / 4) + c).toUInt32
+      (fun h' => by
+        have h0 := ha 0 (by simpa using h')
+        simp only [UInt32.toNat_zero, Nat.add_zero] at h0 ⊢
+        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.1))
+      (fun h' => by
+        have h0 := hb 0 (by simpa using h') (4 * (q / 4) + c)
+          (by have := Nat.div_add_mod q 4; lia)
+        simp only [UInt32.toNat_zero, Nat.zero_mul, Nat.add_zero, ← Nat.add_assoc] at h0 ⊢
+        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.2))
+      0)) out
+
+/-- Appends to `out` the same row as `matmulRow`, computed entry by entry with `Nat` positions: the
+kernel for buffers too large for `UInt32` counters. -/
+@[specialize] def matmulRowNat [Add α] [Mul α] [Zero α] (a b : Buf α) (n q ao bo : Nat)
+    (ha : ∀ k < n, ao + k < size a) (hb : ∀ k < n, ∀ l < q, bo + k * q + l < size b)
+    (out : Buf α) : Buf α :=
+  ufold q (fun l hl out => push out (Fin.foldl n (fun acc k =>
+    acc + get a (ao + k) (ha k k.isLt) * get b (bo + k * q + l) (hb k k.isLt l hl)) 0)) out
+
+/-- The offsets `o.1` of a `p × n` matrix in `a` and `o.2` of an `n × q` matrix in `b`, both stored in
+row-major order, fit in the buffers. -/
+@[expose] def MatmulFits (a b : Buf α) (p n q : Nat) (o : Nat × Nat) : Prop :=
+  (∀ i < p, ∀ k < n, o.1 + i * n + k < size a) ∧ ∀ k < n, ∀ l < q, o.2 + k * q + l < size b
+
+/-- The entries, in row-major order, of `nb` products of a `p × n` matrix of `a` by an `n × q`
+matrix of `b`: the matrices of the product `β` are at the offsets `offs β` in the buffers. The entry
+`l` of the row `i` of the product `β` is `Fin.foldl n (fun acc k => acc + a[i, k] * b[k, l]) 0`.
+The offsets are computed once per product, and each row by `matmulRow`. -/
+@[specialize] def matmulBuf [Add α] [Mul α] [Zero α] (a b : Buf α) (nb p n q : Nat)
+    (offs : (β : Nat) → β < nb → Nat × Nat) (h : ∀ β hβ, MatmulFits a b p n q (offs β hβ)) :
+    Buf α :=
+  if hs : MatmulSmall a b n q then
+    ufold nb (fun β hβ out =>
+      let o := offs β hβ
+      ufold p (fun i hi out =>
+        matmulRow a b n q (o.1 + i * n) o.2 hs
+          (fun k hk => (h β hβ).1 i hi k hk) (h β hβ).2 out) out)
+      (empty (nb * (p * q)))
+  else
+    ufold nb (fun β hβ out =>
+      let o := offs β hβ
+      ufold p (fun i hi out =>
+        matmulRowNat a b n q (o.1 + i * n) o.2
+          (fun k hk => (h β hβ).1 i hi k hk) (h β hβ).2 out) out)
+      (empty (nb * (p * q)))
+
+theorem size_push (b : Buf α) (x : α) : size (push b x) = size b + 1 := by
+  simp [size_eq]
+
+theorem size_dot4Loop [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU : UInt32) (ao bo : Nat)
+    (hn : nU.toNat = n) (hsa : size a ≤ UInt32.size) (hsb : size b ≤ UInt32.size)
+    (ha : ∀ k < n, ao + k < size a) (hb : ∀ k < n, bo + k * qU.toNat + 3 < size b)
+    (k ia ib : UInt32) (hia : k.toNat < n → ia.toNat = ao + k.toNat)
+    (hib : k.toNat < n → ib.toNat = bo + k.toNat * qU.toNat) (c0 c1 c2 c3 : α) (out : Buf α) :
+    size (dot4Loop a b n nU qU ao bo hn hsa hsb ha hb k ia ib hia hib c0 c1 c2 c3 out) =
+      size out + 4 := by
+  fun_induction dot4Loop <;> simp_all [size_push]
+
+/-- The size of a fold whose every step adds `w` entries. -/
+theorem size_fold_add {m w : Nat} (step : (i : Nat) → i < m → Buf α → Buf α)
+    (hstep : ∀ i hi out, size (step i hi out) = size out + w) (init : Buf α) :
+    size (Nat.fold m step init) = size init + m * w := by
+  induction m with
+  | zero => simp
+  | succ m ih =>
+    rw [Nat.fold_succ, hstep, ih (fun i hi => step i (by lia)) (fun i hi out => hstep i _ out),
+      Nat.succ_mul, Nat.add_assoc]
+
+theorem size_matmulRow [Add α] [Mul α] [Zero α] (a b : Buf α) (n q ao bo : Nat)
+    (hs : MatmulSmall a b n q) (ha : ∀ k < n, ao + k < size a)
+    (hb : ∀ k < n, ∀ l < q, bo + k * q + l < size b) (out : Buf α) :
+    size (matmulRow a b n q ao bo hs ha hb out) = size out + q := by
+  unfold matmulRow
+  simp only [ufold_eq_fold]
+  rw [size_fold_add (w := 1) _ (fun _ _ _ => size_push _ _),
+    size_fold_add (w := 4) _ (fun _ _ _ => size_dot4Loop ..)]
+  have := Nat.div_add_mod q 4
+  lia
+
+theorem size_matmulRowNat [Add α] [Mul α] [Zero α] (a b : Buf α) (n q ao bo : Nat)
+    (ha : ∀ k < n, ao + k < size a) (hb : ∀ k < n, ∀ l < q, bo + k * q + l < size b)
+    (out : Buf α) : size (matmulRowNat a b n q ao bo ha hb out) = size out + q := by
+  unfold matmulRowNat
+  simp only [ufold_eq_fold]
+  rw [size_fold_add (w := 1) _ (fun _ _ _ => size_push _ _), Nat.mul_one]
+
+theorem size_matmulBuf [Add α] [Mul α] [Zero α] (a b : Buf α) (nb p n q : Nat)
+    (offs : (β : Nat) → β < nb → Nat × Nat) (h : ∀ β hβ, MatmulFits a b p n q (offs β hβ)) :
+    size (matmulBuf a b nb p n q offs h) = nb * (p * q) := by
+  unfold matmulBuf
+  split <;>
+  · simp only [ufold_eq_fold]
+    rw [size_fold_add (w := p * q) _ (fun _ _ _ => by
+      rw [size_fold_add (w := q) _ (fun _ _ _ => by first | exact size_matmulRow .. |
+        exact size_matmulRowNat ..)])]
+    simp [size_eq]
+
+end Storage
 
 namespace NDArray
 
@@ -50,54 +301,78 @@ variable {α : Type u} [Storage α]
 @[expose] def matmulRightIndex (B batch : Shape) (J : List Nat) (k : Nat) : List Nat :=
   broadcastIndex B (J.take batch.length) ++ [k, (J.drop batch.length).getD 1 0]
 
-theorem broadcastsTo_append {A batch : Shape} (h : BroadcastsTo A batch) (s : Shape) :
-    BroadcastsTo (A ++ s) (batch ++ s) := by
-  obtain ⟨hl, hc⟩ := h
-  refine ⟨by simp; lia, ?_⟩
-  have e : (batch ++ s).length - (A ++ s).length = batch.length - A.length := by simp; lia
-  rw [e, List.drop_append_of_le_length (by lia)]
-  exact broadcastCompat_append hc (broadcastCompat_refl s)
+/-- The position, in a stack of matrices of batch shape `A`, of the matrix used by the batch `β` of
+the broadcast batch shape `batch` (both in row-major order). -/
+@[expose] def batchPos (A batch : Shape) (β : Nat) : Nat :=
+  flatIndex A (broadcastIndex A (unflattenIndex batch β))
 
-theorem matmul_left_lt {X p n R k : Nat} (hR : R < X * p) (hk : k < n) : R * n + k < X * p * n := by
-  have : (R + 1) * n ≤ X * p * n := Nat.mul_le_mul_right _ hR
+theorem batchPos_lt {A batch : Shape} (h : BroadcastsTo A batch) {β : Nat} (hβ : β < batch.size) :
+    batchPos A batch β < A.size :=
+  flatIndex_lt (inBounds_broadcastIndex h (inBounds_unflattenIndex hβ))
+
+/-- `batchPos A batch β`, computed without lists when `A` is `batch` (`same`) or holds a single
+matrix (`single`), as `batchPosFast_eq` states. -/
+@[expose] def batchPosFast (same single : Bool) (A batch : Shape) (β : Nat) : Nat :=
+  if same then β else if single then 0 else batchPos A batch β
+
+theorem batchPosFast_eq {A batch : Shape} (h : BroadcastsTo A batch) {β : Nat}
+    (hβ : β < batch.size) :
+    batchPosFast (A == batch) (A.size == 1) A batch β = batchPos A batch β := by
+  unfold batchPosFast
+  split
+  · rename_i hs
+    simp only [beq_iff_eq] at hs
+    subst hs
+    unfold batchPos
+    rw [broadcastIndex_self (inBounds_unflattenIndex hβ), flatIndex_unflattenIndex hβ]
+  · split
+    · rename_i hs
+      have := batchPos_lt h hβ
+      simp only [beq_iff_eq] at hs
+      lia
+    · rfl
+
+theorem add_mul_lt {X Y m i : Nat} (hX : X < Y) (hi : i < m) : X * m + i < Y * m := by
+  have : (X + 1) * m ≤ Y * m := Nat.mul_le_mul_right _ hX
   rw [Nat.succ_mul] at this
   lia
 
-theorem matmul_right_lt {X p n q R k l : Nat} (hR : R < X * p) (hk : k < n) (hl : l < q) :
-    R / p * (n * q) + k * q + l < X * (n * q) := by
-  have hp : 0 < p := Nat.pos_of_ne_zero (by rintro rfl; simp at hR)
-  have hB : R / p < X := (Nat.div_lt_iff_lt_mul hp).2 hR
-  have h1 : (R / p + 1) * (n * q) ≤ X * (n * q) := Nat.mul_le_mul_right _ hB
-  have h2 : (k + 1) * q ≤ n * q := Nat.mul_le_mul_right _ hk
-  rw [Nat.succ_mul] at h1 h2
-  lia
+/-- The offsets of the matrices of the batch `β` in the buffers of the factors of `matmulCore` fit. -/
+theorem matmulFits_batchPos (a b : NDArray α) {A B batch : Shape} {p n q : Nat}
+    (ha : a.shape = A ++ [p, n]) (hb : b.shape = B ++ [n, q])
+    (hbatch : broadcastShapes A B = some batch) {β : Nat} (hβ : β < batch.size) :
+    Storage.MatmulFits a.buf b.buf p n q
+      (batchPos A batch β * (p * n), batchPos B batch β * (n * q)) := by
+  have hA := batchPos_lt (broadcastsTo_of_broadcastShapes hbatch).1 hβ
+  have hB := batchPos_lt (broadcastsTo_of_broadcastShapes hbatch).2 hβ
+  refine ⟨fun i hi k hk => ?_, fun k hk l hl => ?_⟩
+  · rw [a.size_buf, ha, size_append, Nat.add_assoc]
+    simpa using add_mul_lt hA (add_mul_lt hi hk)
+  · rw [b.size_buf, hb, size_append, Nat.add_assoc]
+    simpa using add_mul_lt hB (add_mul_lt hk hl)
 
 /-- The product of two stacks of matrices: `a` of shape `A ++ [p, n]` and `b` of shape
-`B ++ [n, q]`, whose batch shapes `A` and `B` broadcast to `batch`. Both factors are first broadcast to
-contiguous stacks; each entry is then a dot product computed on the buffers. -/
+`B ++ [n, q]`, whose batch shapes `A` and `B` broadcast to `batch`. The kernel `Storage.matmulBuf`
+reads the matrices of each batch in the buffers of `a` and `b`, without materializing the
+broadcast. -/
 @[specialize] def matmulCore [Add α] [Mul α] [Zero α] (a b : NDArray α) (A B batch : Shape)
     (p n q : Nat) (ha : a.shape = A ++ [p, n]) (hb : b.shape = B ++ [n, q])
     (hbatch : broadcastShapes A B = some batch) : NDArray α :=
-  let a' := a.broadcastTo (batch ++ [p, n])
-    (ha ▸ broadcastsTo_append (broadcastsTo_of_broadcastShapes hbatch).1 _)
-  let b' := b.broadcastTo (batch ++ [n, q])
-    (hb ▸ broadcastsTo_append (broadcastsTo_of_broadcastShapes hbatch).2 _)
+  let sameA := A == batch
+  let singleA := A.size == 1
+  let sameB := B == batch
+  let singleB := B.size == 1
   { shape := batch ++ [p, q]
-    buf := Storage.ofFn2 (Shape.size batch * p) q
-      (fun R hR => (⟨(R * n, R / p * (n * q)), fun k hk l hl => by
-          constructor
-          · rw [a'.size_buf, shape_broadcastTo, size_append]
-            simpa [Nat.mul_assoc] using matmul_left_lt hR hk
-          · rw [b'.size_buf, shape_broadcastTo, size_append]
-            simpa [Nat.mul_assoc] using matmul_right_lt hR hk hl⟩ :
-        {r : Nat × Nat // ∀ k < n, ∀ l < q,
-          r.1 + k < Storage.size a'.buf ∧ r.2 + k * q + l < Storage.size b'.buf}))
-      (fun r l hl => Fin.foldl n (fun acc k =>
-        acc + Storage.get a'.buf (r.val.1 + k) (r.property k k.isLt l hl).1 *
-          Storage.get b'.buf (r.val.2 + k * q + l) (r.property k k.isLt l hl).2) 0)
+    buf := Storage.matmulBuf a.buf b.buf batch.size p n q
+      (fun β _ => (batchPosFast sameA singleA A batch β * (p * n),
+        batchPosFast sameB singleB B batch β * (n * q)))
+      (fun β hβ => by
+        rw [batchPosFast_eq (broadcastsTo_of_broadcastShapes hbatch).1 hβ,
+          batchPosFast_eq (broadcastsTo_of_broadcastShapes hbatch).2 hβ]
+        exact matmulFits_batchPos a b ha hb hbatch hβ)
     size_buf := by
-      rw [Storage.size_eq, Storage.toArray_ofFn2, Array.size_ofFn, size_append]
-      simp [Nat.mul_assoc] }
+      rw [Storage.size_matmulBuf, size_append]
+      simp }
 
 @[simp] theorem shape_matmulCore [Add α] [Mul α] [Zero α] (a b : NDArray α) (A B batch : Shape)
     (p n q : Nat) (ha : a.shape = A ++ [p, n]) (hb : b.shape = B ++ [n, q])
@@ -212,6 +487,11 @@ def tensordot [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat := 2) : ND
   | some c => c
   | none => panic! s!"tensordot: shapes {a.shape} and {b.shape} do not fit for {n} axes"
 
+/-- Moves the axis `k` of `a` to the end, as `moveaxis?`, without copying `a` when `k` is already its
+last axis. -/
+def moveaxisLast? (a : NDArray α) (k : Nat) : Option (NDArray α) :=
+  if k + 1 = a.ndim then some a else a.moveaxis? k (a.ndim - 1)
+
 /-- The array API's `vecdot` for real entries: the sum of the products of the entries of `a` and `b`
 along `axis` (the last one by default), whose lengths must agree, the other axes broadcasting
 together. It runs as a batched matrix product of rows by columns. -/
@@ -219,9 +499,11 @@ def vecdot? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axis : Int := -1) : 
   match normalizeAxis a.ndim axis, normalizeAxis b.ndim axis with
   | some ka, some kb =>
     -- Move the contracted axis to the end, as a row of `a` and a column of `b`.
-    match a.moveaxis? ka (a.ndim - 1), b.moveaxis? kb (b.ndim - 1) with
+    match a.moveaxisLast? ka, b.moveaxisLast? kb with
     | some a', some b' =>
-      match a'.expandDims? (a'.ndim - 1), b'.expandDims? b'.ndim with
+      -- Insert the axes of length one by reshaping, which does not copy the entries.
+      match a'.reshape? ((a'.shape.insertIdx (a'.ndim - 1) 1).map Int.ofNat),
+        b'.reshape? ((b'.shape ++ [1]).map Int.ofNat) with
       | some a'', some b'' =>
         match a''.matmulND? b'' with
         -- Remove the two axes of length one of the product.

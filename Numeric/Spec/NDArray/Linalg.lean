@@ -63,6 +63,237 @@ theorem eq_take_append_pair (s : Shape) (h : 2 ≤ s.length) :
   · have e : s.length - 2 + 1 = s.length - 1 := by lia
     simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (show s.length - 1 < s.length by lia), e]
 
+/-! ### Matrix-product kernels -/
+
+namespace Storage
+
+variable {α : Type u} [Storage α]
+
+theorem get_congr {b : Buf α} {i j : Nat} (h : i = j) (hi : i < size b) (hj : j < size b) :
+    get b i hi = get b j hj := by
+  subst h
+  rfl
+
+theorem dot1Loop_eq [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU : UInt32) (ao bo : Nat)
+    (hn : nU.toNat = n) (hsa : size a ≤ UInt32.size) (hsb : size b ≤ UInt32.size)
+    (ha : ∀ k < n, ao + k < size a) (hb : ∀ k < n, bo + k * qU.toNat < size b) :
+    ∀ (m : Nat) (k ia ib : UInt32) (hia : k.toNat < n → ia.toNat = ao + k.toNat)
+      (hib : k.toNat < n → ib.toNat = bo + k.toNat * qU.toNat) (c : α) (hm : k.toNat + m = n),
+      dot1Loop a b n nU qU ao bo hn hsa hsb ha hb k ia ib hia hib c =
+        Fin.foldl m (fun acc j => acc + get a (ao + (k.toNat + j)) (ha _ (by have := j.isLt; lia)) *
+          get b (bo + (k.toNat + j) * qU.toNat) (hb _ (by have := j.isLt; lia))) c
+  | 0, k, ia, ib, hia, hib, c, hm => by
+    rw [dot1Loop]
+    have h : ¬ k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte, Fin.foldl_zero]
+  | m + 1, k, ia, ib, hia, hib, c, hm => by
+    rw [dot1Loop]
+    have h : k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
+    have hk1 : (k + 1).toNat = k.toNat + 1 :=
+      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+    simp only [h, ↓reduceDIte]
+    rw [dot1Loop_eq a b n nU qU ao bo hn hsa hsb ha hb m (k + 1) _ _ _ _ _ (by rw [hk1]; lia),
+      Fin.foldl_succ]
+    congr 1
+    · funext acc j
+      congr 2
+      · exact get_congr (by simp [hk1]; lia) _ _
+      · exact get_congr (by simp [hk1]; lia) _ _
+    · congr 2
+      · exact get_congr (by rw [hia (by lia)]; simp) _ _
+      · exact get_congr (by rw [hib (by lia)]; simp) _ _
+
+theorem add_lt_of_add_three_lt {x s : Nat} (j : Nat) (hj : j ≤ 3) (h : x + 3 < s) : x + j < s := by
+  lia
+
+theorem toArray_dot4Loop [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU : UInt32) (ao bo : Nat)
+    (hn : nU.toNat = n) (hsa : size a ≤ UInt32.size) (hsb : size b ≤ UInt32.size)
+    (ha : ∀ k < n, ao + k < size a) (hb : ∀ k < n, bo + k * qU.toNat + 3 < size b) :
+    ∀ (m : Nat) (k ia ib : UInt32) (hia : k.toNat < n → ia.toNat = ao + k.toNat)
+      (hib : k.toNat < n → ib.toNat = bo + k.toNat * qU.toNat) (c0 c1 c2 c3 : α) (out : Buf α)
+      (hm : k.toNat + m = n),
+      toArray (dot4Loop a b n nU qU ao bo hn hsa hsb ha hb k ia ib hia hib c0 c1 c2 c3 out) =
+        toArray out ++ #[
+          Fin.foldl m (fun acc j => acc + get a (ao + (k.toNat + j)) (ha _ (by have := j.isLt; lia)) *
+            get b (bo + (k.toNat + j) * qU.toNat)
+              (add_lt_of_add_three_lt 0 (by decide) (hb _ (by have := j.isLt; lia)))) c0,
+          Fin.foldl m (fun acc j => acc + get a (ao + (k.toNat + j)) (ha _ (by have := j.isLt; lia)) *
+            get b (bo + (k.toNat + j) * qU.toNat + 1)
+              (add_lt_of_add_three_lt 1 (by decide) (hb _ (by have := j.isLt; lia)))) c1,
+          Fin.foldl m (fun acc j => acc + get a (ao + (k.toNat + j)) (ha _ (by have := j.isLt; lia)) *
+            get b (bo + (k.toNat + j) * qU.toNat + 2)
+              (add_lt_of_add_three_lt 2 (by decide) (hb _ (by have := j.isLt; lia)))) c2,
+          Fin.foldl m (fun acc j => acc + get a (ao + (k.toNat + j)) (ha _ (by have := j.isLt; lia)) *
+            get b (bo + (k.toNat + j) * qU.toNat + 3)
+              (add_lt_of_add_three_lt 3 (by decide) (hb _ (by have := j.isLt; lia)))) c3]
+  | 0, k, ia, ib, hia, hib, c0, c1, c2, c3, out, hm => by
+    rw [dot4Loop]
+    have h : ¬ k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte, toArray_push, Fin.foldl_zero, ← Array.append_singleton,
+      Array.append_assoc]
+    rfl
+  | m + 1, k, ia, ib, hia, hib, c0, c1, c2, c3, out, hm => by
+    rw [dot4Loop]
+    have h : k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
+    have hk1 : (k + 1).toNat = k.toNat + 1 :=
+      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+    simp only [h, ↓reduceDIte]
+    rw [toArray_dot4Loop a b n nU qU ao bo hn hsa hsb ha hb m (k + 1) _ _ _ _ _ _ _ _ _
+      (by rw [hk1]; lia)]
+    simp only [Fin.foldl_succ]
+    have e1 : (ib.toUInt64 + 1).toNat = ib.toNat + 1 := uint32_toNat_toUInt64_add _ _ (by decide)
+    have e2 : (ib.toUInt64 + 2).toNat = ib.toNat + 2 := uint32_toNat_toUInt64_add _ _ (by decide)
+    have e3 : (ib.toUInt64 + 3).toNat = ib.toNat + 3 := uint32_toNat_toUInt64_add _ _ (by decide)
+    have hia' := hia (by lia)
+    have hib' := hib (by lia)
+    refine congrArg (toArray out ++ ·) (congrArg List.toArray ?_)
+    simp only [List.cons.injEq, and_true]
+    refine ⟨?_, ?_, ?_, ?_⟩ <;>
+    · congr 1
+      · funext acc j
+        congr 2
+        · exact get_congr (by simp [hk1]; lia) _ _
+        · have e : k.toNat + 1 + (j : Nat) = k.toNat + ((j : Nat) + 1) := by lia
+          exact get_congr (by simp only [hk1, Fin.val_succ, e]) _ _
+      · congr 2
+        · exact get_congr (by rw [hia']; simp) _ _
+        · exact get_congr (by simp [hib', e1, e2, e3]) _ _
+
+/-- The entries appended by a fold whose step `i` appends the `w` entries `blk i`. -/
+theorem toArray_fold_append {w : Nat} : ∀ (m : Nat) (step : (i : Nat) → i < m → Buf α → Buf α)
+    (blk : (i : Nat) → i < m → Fin w → α)
+    (_ : ∀ i hi out, toArray (step i hi out) = toArray out ++ Array.ofFn (blk i hi))
+    (init : Buf α),
+    toArray (Nat.fold m step init) = toArray init ++ Array.ofFn (fun e : Fin (m * w) =>
+      blk (e / w) (div_lt_of_lt_mul' e.isLt) ⟨e % w, mod_lt_of_lt_mul' e.isLt⟩)
+  | 0, step, blk, hstep, init => by simp
+  | m + 1, step, blk, hstep, init => by
+    rw [Nat.fold_succ, hstep, toArray_fold_append m (fun i hi => step i (by lia))
+      (fun i hi => blk i (by lia)) (fun i hi out => hstep i _ out), Array.append_assoc]
+    congr 1
+    apply Array.ext (by simp [Nat.succ_mul])
+    intro e h₁ h₂
+    simp only [Array.size_append, Array.size_ofFn] at h₁
+    rw [Array.getElem_ofFn]
+    have hw : 0 < w := Nat.pos_of_ne_zero (by rintro rfl; simp at h₁)
+    by_cases he : e < m * w
+    · rw [Array.getElem_append_left (by simpa using he), Array.getElem_ofFn]
+    · rw [Array.getElem_append_right (by simp; lia), Array.getElem_ofFn]
+      have hq : e / w = m := by
+        apply Nat.le_antisymm
+        · exact Nat.lt_succ_iff.1 ((Nat.div_lt_iff_lt_mul hw).2 (by rw [Nat.succ_mul]; lia))
+        · exact (Nat.le_div_iff_mul_le hw).2 (by lia)
+      have hl : e % w = e - m * w := by
+        have := Nat.div_add_mod' e w
+        rw [hq] at this
+        lia
+      simp only [Array.size_ofFn]
+      congr 1
+      · exact hq.symm
+      · exact Fin.ext hl.symm
+
+theorem toArray_matmulRow [Add α] [Mul α] [Zero α] (a b : Buf α) (n q ao bo : Nat)
+    (hs : MatmulSmall a b n q) (ha : ∀ k < n, ao + k < size a)
+    (hb : ∀ k < n, ∀ l < q, bo + k * q + l < size b) (out : Buf α) :
+    toArray (matmulRow a b n q ao bo hs ha hb out) = toArray out ++ Array.ofFn (fun l : Fin q =>
+      Fin.foldl n (fun acc k => acc + get a (ao + k) (ha k k.isLt) *
+        get b (bo + k * q + l) (hb k k.isLt l l.isLt)) 0) := by
+  have hq : q.toUInt32.toNat = q := uint32_toNat_toUInt32 hs.2.1
+  unfold matmulRow
+  simp only [ufold_eq_fold]
+  rw [toArray_fold_append (w := 1) _ _ (fun l hl => fun _ => Fin.foldl n (fun acc k =>
+      acc + get a (ao + k) (ha k k.isLt) *
+        get b (bo + k * q + (4 * (q / 4) + l)) (hb k k.isLt _ (by have := Nat.div_add_mod q 4; lia)))
+        0) (fun c hc out' => by
+      rw [toArray_push, dot1Loop_eq a b n _ _ ao _ _ _ _ ha _ n _ _ _ _ _ _ (by simp),
+        ← Array.append_singleton]
+      congr 1
+      apply Array.ext (by simp)
+      intro i h₁ h₂
+      have : i = 0 := by simp at h₁; lia
+      subst this
+      simp only [List.getElem_toArray, List.getElem_cons_zero, Array.getElem_ofFn]
+      congr 1
+      funext acc k
+      congr 2
+      · exact get_congr (by simp) _ _
+      · exact get_congr (by simp [hq]; lia) _ _),
+    toArray_fold_append (w := 4) _ _ (fun cb hcb => fun j => Fin.foldl n (fun acc k =>
+      acc + get a (ao + k) (ha k k.isLt) *
+        get b (bo + k * q + (4 * cb + j)) (hb k k.isLt _ (by have := j.isLt; lia))) 0)
+      (fun cb hcb out' => by
+        rw [toArray_dot4Loop a b n _ _ ao _ _ _ _ ha _ n _ _ _ _ _ _ _ _ _ _ (by simp)]
+        congr 1
+        apply Array.ext (by simp)
+        intro j h₁ h₂
+        simp only [Array.getElem_ofFn]
+        have hj : j < 4 := by simpa using h₂
+        have key : ∀ (x : Nat) (hx : x < size b) (y : Nat) (hy : y < size b), x = y →
+            get b x hx = get b y hy := fun _ _ _ _ h => get_congr h _ _
+        match j, hj with
+        | 0, _ | 1, _ | 2, _ | 3, _ =>
+          simp only [List.getElem_toArray, List.getElem_cons_zero, List.getElem_cons_succ]
+          congr 1
+          funext acc k
+          congr 2
+          · exact get_congr (by simp) _ _
+          · exact key _ _ _ _ (by simp [hq]; lia))]
+  rw [Array.append_assoc]
+  congr 1
+  have hqd := Nat.div_add_mod q 4
+  apply Array.ext (by simp; lia)
+  intro l h₁ h₂
+  simp only [Array.size_append, Array.size_ofFn] at h₁
+  rw [Array.getElem_ofFn]
+  by_cases hl : l < q / 4 * 4
+  · rw [Array.getElem_append_left (by simpa using hl), Array.getElem_ofFn]
+    congr 1
+    funext acc k
+    congr 2
+    exact get_congr (by have := Nat.div_add_mod l 4; lia) _ _
+  · rw [Array.getElem_append_right (by simp; lia), Array.getElem_ofFn]
+    congr 1
+    funext acc k
+    congr 2
+    exact get_congr (by simp; lia) _ _
+
+theorem toArray_matmulRowNat [Add α] [Mul α] [Zero α] (a b : Buf α) (n q ao bo : Nat)
+    (ha : ∀ k < n, ao + k < size a) (hb : ∀ k < n, ∀ l < q, bo + k * q + l < size b)
+    (out : Buf α) :
+    toArray (matmulRowNat a b n q ao bo ha hb out) = toArray out ++ Array.ofFn (fun l : Fin q =>
+      Fin.foldl n (fun acc k => acc + get a (ao + k) (ha k k.isLt) *
+        get b (bo + k * q + l) (hb k k.isLt l l.isLt)) 0) := by
+  unfold matmulRowNat
+  simp only [ufold_eq_fold]
+  exact toArray_fold_push' _ _ _
+
+theorem toArray_matmulBuf [Add α] [Mul α] [Zero α] (a b : Buf α) (nb p n q : Nat)
+    (offs : (β : Nat) → β < nb → Nat × Nat) (h : ∀ β hβ, MatmulFits a b p n q (offs β hβ)) :
+    toArray (matmulBuf a b nb p n q offs h) = Array.ofFn (fun e : Fin (nb * (p * q)) =>
+      Fin.foldl n (fun acc k =>
+        acc + get a ((offs (e / (p * q)) (div_lt_of_lt_mul' e.isLt)).1 +
+            e % (p * q) / q * n + k)
+          ((h _ _).1 _ (div_lt_of_lt_mul' (mod_lt_of_lt_mul' e.isLt)) k k.isLt) *
+          get b ((offs (e / (p * q)) (div_lt_of_lt_mul' e.isLt)).2 + k * q + e % (p * q) % q)
+            ((h _ _).2 k k.isLt _ (mod_lt_of_lt_mul' (mod_lt_of_lt_mul' e.isLt)))) 0) := by
+  unfold matmulBuf
+  split <;>
+  · simp only [ufold_eq_fold]
+    rw [toArray_fold_append (w := p * q) _ _ (fun β hβ => fun e : Fin (p * q) =>
+        Fin.foldl n (fun acc k =>
+          acc + get a ((offs β hβ).1 + e / q * n + k)
+            ((h _ _).1 _ (div_lt_of_lt_mul' e.isLt) k k.isLt) *
+          get b ((offs β hβ).2 + k * q + e % q) ((h _ _).2 k k.isLt _ (mod_lt_of_lt_mul' e.isLt)))
+          0)
+      (fun β hβ out => by
+        rw [toArray_fold_append (w := q) _ _ (fun i hi => fun l : Fin q => Fin.foldl n (fun acc k =>
+          acc + get a ((offs β hβ).1 + i * n + k) ((h _ _).1 i hi k k.isLt) *
+          get b ((offs β hβ).2 + k * q + l) ((h _ _).2 k k.isLt l l.isLt)) 0)
+          (fun i hi out => by first | exact toArray_matmulRow .. | exact toArray_matmulRowNat ..)]),
+      toArray_empty, Array.empty_append]
+
+end Storage
+
 namespace NDArray
 
 variable {α : Type u} [Storage α]
@@ -136,48 +367,42 @@ theorem getElem_matmulCore [Add α] [Mul α] [Zero α] (a b : NDArray α) (A B b
   have hlen : B'.length = batch.length := hB'.length_eq
   have hi : i < p := hil.1
   have hl : l < q := hil.2.1
-  -- The position of `J` and the row of the kernel.
-  have hflat : flatIndex (batch ++ [p, q]) J = (flatIndex batch B' * p + i) * q + l := by
-    rw [hJeq, flatIndex_append_pair hlen]
-  have hpos : 0 < q := by lia
-  have hp : 0 < p := by lia
+  have hβ : flatIndex batch B' < batch.size := flatIndex_lt hB'
+  have hAB := broadcastsTo_of_broadcastShapes hbatch
+  -- The position of `J`: the product `β`, the row `i` and the column `l` of the kernel.
+  have hflat : flatIndex (batch ++ [p, q]) J = flatIndex batch B' * (p * q) + (i * q + l) := by
+    rw [hJeq, flatIndex_append_pair hlen, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+  have hil' : i * q + l < p * q := add_mul_lt hi hl
+  have hdiv : flatIndex (batch ++ [p, q]) J / (p * q) = flatIndex batch B' := by
+    rw [hflat, Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt hil',
+      Nat.zero_add]
+  have hmod : flatIndex (batch ++ [p, q]) J % (p * q) = i * q + l := by
+    rw [hflat, Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hil']
+  have hrow : (i * q + l) / q = i := by
+    rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt hl, Nat.zero_add]
+  have hcol : (i * q + l) % q = l := by
+    rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hl]
   rw [getElem_eq_toArray]
   unfold matmulCore toArray
-  simp only [Storage.toArray_ofFn2, Array.getElem_ofFn]
-  have hdiv : flatIndex (batch ++ [p, q]) J / q = flatIndex batch B' * p + i := by
-    rw [hflat, Nat.add_comm, Nat.add_mul_div_right _ _ hpos, Nat.div_eq_of_lt hl, Nat.zero_add]
-  have hmod : flatIndex (batch ++ [p, q]) J % q = l := by
-    rw [hflat, Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hl]
-  have hRp : (flatIndex batch B' * p + i) / p = flatIndex batch B' := by
-    rw [Nat.add_comm, Nat.add_mul_div_right _ _ hp, Nat.div_eq_of_lt hi, Nat.zero_add]
-  simp only [Storage.get_eq']
+  simp only [Storage.toArray_matmulBuf, Array.getElem_ofFn]
   congr 1
   funext acc k
   congr 2
   · -- The entry of the first factor.
-    have hk' : InBounds (B' ++ [i, k.val]) (batch ++ [p, n]) := inBounds_append hB' ⟨hi, k.isLt, trivial⟩
-    have e : flatIndex (batch ++ [p, q]) J / q * n + k.val =
-        flatIndex (batch ++ [p, n]) (B' ++ [i, k.val]) := by
-      rw [hdiv, flatIndex_append_pair hlen]
-    simp only [e]
-    rw [buf_getElem_eq (a.broadcastTo (batch ++ [p, n]) _) (i := B' ++ [i, k.val])
-      (by simpa using hk') (by simp), getElem_broadcastTo]
-    apply getElem_congr
-    rw [ha, broadcastIndex_append_pair (by rw [hlen]; exact (broadcastsTo_of_broadcastShapes hbatch).1.1)
-      hi k.isLt]
-    simp [matmulLeftIndex, hJeq, hlen]
+    have hlA : (broadcastIndex A B').length = A.length :=
+      (inBounds_broadcastIndex hAB.1 hB').length_eq
+    refine Storage.get_congr ?_ _ _
+    rw [hdiv, hmod, hrow, batchPosFast_eq hAB.1 hβ, ha]
+    simp only [batchPos, unflattenIndex_flatIndex hB', matmulLeftIndex, hB'def, hil_eq,
+      List.getD_cons_zero, flatIndex_append_pair hlA, Nat.add_mul, Nat.mul_assoc]
   · -- The entry of the second factor.
-    have hk' : InBounds (B' ++ [k.val, l]) (batch ++ [n, q]) := inBounds_append hB' ⟨k.isLt, hl, trivial⟩
-    have e : flatIndex (batch ++ [p, q]) J / q / p * (n * q) + k.val * q +
-        flatIndex (batch ++ [p, q]) J % q = flatIndex (batch ++ [n, q]) (B' ++ [k.val, l]) := by
-      rw [hdiv, hRp, hmod, flatIndex_append_pair hlen, Nat.add_mul, Nat.mul_assoc]
-    simp only [e]
-    rw [buf_getElem_eq (b.broadcastTo (batch ++ [n, q]) _) (i := B' ++ [k.val, l])
-      (by simpa using hk') (by simp), getElem_broadcastTo]
-    apply getElem_congr
-    rw [hb, broadcastIndex_append_pair (by rw [hlen]; exact (broadcastsTo_of_broadcastShapes hbatch).2.1)
-      k.isLt hl]
-    simp [matmulRightIndex, hJeq, hlen]
+    have hlB : (broadcastIndex B B').length = B.length :=
+      (inBounds_broadcastIndex hAB.2 hB').length_eq
+    refine Storage.get_congr ?_ _ _
+    rw [hdiv, hmod, hcol, batchPosFast_eq hAB.2 hβ, hb]
+    simp only [batchPos, unflattenIndex_flatIndex hB', matmulRightIndex, hB'def, hil_eq,
+      List.getD_cons_succ, List.getD_cons_zero, flatIndex_append_pair hlB, Nat.add_mul,
+      Nat.mul_assoc, Nat.add_assoc]
 
 /-- The product of two matrices: the entry at `[i, l]` is
 `a[i, 0] * b[0, l] + ⋯ + a[i, n-1] * b[n-1, l]`, accumulated from `0` from left to right. -/
