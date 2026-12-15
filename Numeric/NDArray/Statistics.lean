@@ -190,6 +190,32 @@ theorem size_scanBlock (f : α → α → α) (outer L inner tStart : Nat) (ht :
   unfold scanBlock
   exact Subtype.property (p := fun c => size c = outer * L * inner) _
 
+/-- The position in `b` of the best entry at the positions `p, …, pEnd - 1`, scanning from the
+best entry `best` so far, at the position `bp`: an entry `x` replaces it when `better x best`. The
+loop keeps the best entry and its position as `USize` and unboxed values (`argLoop_eq_foldl`). -/
+@[specialize] def argLoop (better : α → α → Bool) (b : Buf α) (pEnd : USize)
+    (hEnd : pEnd.toNat ≤ size b) (p bp : USize) (best : α) : USize :=
+  if h : p < pEnd then
+    have hp : p.toNat < pEnd.toNat := USize.lt_iff_toNat_lt.1 h
+    let x := get b p.toNat (by lia)
+    if better x best then argLoop better b pEnd hEnd (p + 1) p x
+    else argLoop better b pEnd hEnd (p + 1) bp best
+  else bp
+termination_by pEnd.toNat - p.toNat
+decreasing_by
+  all_goals
+    rw [toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
+    lia
+
+/-- The position, from `lo`, of the best entry of `b` at the positions `lo, …, lo + len - 1`:
+`argBestList` of these entries (`argRange_eq`). -/
+@[inline] def argRange (better : α → α → Bool) (b : Buf α) (lo len : Nat) (h : lo + len ≤ size b)
+    (hlen : 0 < len) : Nat :=
+  if hs : lo + len < USize.size then
+    (argLoop better b (lo + len).toUSize (by rw [USize.toNat_ofNat_of_lt' hs]; exact h)
+      (lo + 1).toUSize lo.toUSize (get b lo (by lia))).toNat - lo
+  else argBestList better (List.ofFn fun r : Fin len => get b (lo + r) (by lia))
+
 end Storage
 
 theorem blockMid_one {s : Shape} {k : Nat} (hk : k < s.length) : blockMid s k 1 = s[k] := by
@@ -307,13 +333,48 @@ section ArgMaxMin
 
 variable [LT α] [DecidableLT α] [BEq α]
 
+/-- The reduction with `argBestList better` along the trailing axes `p ≤ k < p + c` (`hb`, with
+`inner = 1`): the fibers are contiguous in the buffer of `a`, scanned by `Storage.argRange`. -/
+@[specialize] def reduceArgBlock (better : α → α → Bool) (a : NDArray α) (m : List Bool)
+    (hm : m.length = a.ndim) (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
+    (h1 : blockInner a.shape p c = 1) (hn : 0 < blockMid a.shape p c) : NDArray Nat where
+  shape := reduceShape m a.shape keepdims
+  buf := Storage.ofFn (blockOuter a.shape p) fun o =>
+    Storage.argRange better a.buf (o * blockMid a.shape p c) (blockMid a.shape p c) (by
+      have := mul_add_le_mul_of_lt (k := blockMid a.shape p c) o.2
+      rw [a.size_buf, size_eq_block a.shape p c, h1, Nat.mul_one]
+      exact this) hn
+  size_buf := by
+    rw [Storage.size_ofFn, size_reduceShape_block hm hb keepdims, h1, Nat.mul_one]
+
+/-- `reduceArg? (argBestList better ·.toList)`, computed without building the fibers when the
+reduced axes are the last ones (`reduceArgBlock`). -/
+@[specialize] def reduceArgBest? (better : α → α → Bool) (a : NDArray α) (axis : Option Int := none)
+    (keepdims : Bool := false) : Option (NDArray Nat) :=
+  match h : argAxisMask a.ndim axis with
+  | none => none
+  | some m =>
+    if hz : (reducedShape m a.shape).size = 0 then none
+    else
+      let pc := maskBlock m
+      if hb : m = blockMask pc.1 pc.2 (m.length - pc.1 - pc.2) ∧
+          blockInner a.shape pc.1 pc.2 = 1 then
+        some (a.reduceArgBlock better m (length_argAxisMask h) keepdims pc.1 pc.2 hb.1 hb.2 (by
+          have hl := le_length_of_eq_blockMask hb.1
+          have hm' : m.length = a.shape.length := length_argAxisMask h
+          have : reducedShape m a.shape = (a.shape.drop pc.1).take pc.2 := by
+            rw [hb.1]; exact reducedShape_blockMask (by lia)
+          rw [this] at hz
+          exact Nat.pos_of_ne_zero hz))
+      else some (a.reduce (argBestList better ·.toList) m (length_argAxisMask h) keepdims)
+
 /-- The position of the first maximum along the axis `axis`, in each fiber; with `axis = none`, the
 position in the row-major order of all the entries. A NaN counts as larger than every number, so the
 first NaN wins (`Scalar.argmaxBetter`). Returns `none` if the axis is out of range or if the fibers
 are empty, where NumPy raises. -/
 @[specialize] def argmax? (a : NDArray α) (axis : Option Int := none) (keepdims : Bool := false) :
     Option (NDArray Nat) :=
-  a.reduceArg? (argBestList Scalar.argmaxBetter ·.toList) axis keepdims
+  a.reduceArgBest? Scalar.argmaxBetter axis keepdims
 
 /-- The position of the first minimum along the axis `axis`, in each fiber; with `axis = none`, the
 position in the row-major order of all the entries. A NaN counts as smaller than every number, so
@@ -321,7 +382,7 @@ the first NaN wins (`Scalar.argminBetter`). Returns `none` if the axis is out of
 fibers are empty, where NumPy raises. -/
 @[specialize] def argmin? (a : NDArray α) (axis : Option Int := none) (keepdims : Bool := false) :
     Option (NDArray Nat) :=
-  a.reduceArg? (argBestList Scalar.argminBetter ·.toList) axis keepdims
+  a.reduceArgBest? Scalar.argminBetter axis keepdims
 
 /-- The position of the first maximum along the axis `axis`, as `argmax?`. Panics if the axis is out
 of range or if the fibers are empty. -/

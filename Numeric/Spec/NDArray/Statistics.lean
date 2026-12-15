@@ -411,6 +411,79 @@ theorem toArray_scanBlock (f : α → α → α) (outer L inner tStart : Nat) (h
   funext q
   simp only [q.2, ↓reduceIte]
 
+omit [Storage α] in
+theorem foldl_argBestStep_shift (better : α → α → Bool) :
+    ∀ (xs : List α) (i j c : Nat) (x : α),
+      (xs.foldl (argBestStep better) (i + c, x, j + c)).1 =
+        (xs.foldl (argBestStep better) (i, x, j)).1 + c
+  | [], _, _, _, _ => rfl
+  | y :: ys, i, j, c, x => by
+    simp only [List.foldl_cons, argBestStep]
+    split
+    · rw [show j + c + 1 = (j + 1) + c by lia, foldl_argBestStep_shift better ys j (j + 1) c y]
+    · rw [show j + c + 1 = (j + 1) + c by lia, foldl_argBestStep_shift better ys i (j + 1) c x]
+
+theorem argLoop_eq_foldl (better : α → α → Bool) (b : Buf α) (pEnd : USize)
+    (hEnd : pEnd.toNat ≤ size b) :
+    ∀ (k : Nat) (p bp : USize) (best : α) (hk : p.toNat + k = pEnd.toNat),
+      (argLoop better b pEnd hEnd p bp best).toNat =
+        ((List.ofFn fun r : Fin k => (toArray b)[p.toNat + r]'(by rw [← size_eq]; lia)).foldl
+          (argBestStep better) (bp.toNat, best, p.toNat)).1
+  | 0, p, bp, best, hk => by
+    rw [argLoop]
+    have h : ¬ p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte, List.ofFn_zero, List.foldl_nil]
+  | k + 1, p, bp, best, hk => by
+    rw [argLoop]
+    have h : p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    have hp1 : (p + 1).toNat = p.toNat + 1 :=
+      toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)
+    simp only [h, ↓reduceDIte, List.ofFn_succ, List.foldl_cons, argBestStep, get_eq',
+      Fin.val_zero, Nat.add_zero, Fin.val_succ]
+    split
+    · rw [argLoop_eq_foldl better b pEnd hEnd k (p + 1) p _ (by lia)]
+      simp only [hp1]
+      congr 2
+      congr 1
+      funext r
+      congr 1
+      lia
+    · rw [argLoop_eq_foldl better b pEnd hEnd k (p + 1) bp _ (by lia)]
+      simp only [hp1]
+      congr 2
+      congr 1
+      funext r
+      congr 1
+      lia
+
+theorem argRange_eq (better : α → α → Bool) (b : Buf α) (lo len : Nat) (h : lo + len ≤ size b)
+    (hlen : 0 < len) :
+    argRange better b lo len h hlen =
+      argBestList better (List.ofFn fun r : Fin len => (toArray b)[lo + r]'(by
+        rw [← size_eq]; lia)) := by
+  obtain ⟨n, rfl⟩ : ∃ n, len = n + 1 := ⟨len - 1, by lia⟩
+  unfold argRange
+  split
+  · rename_i hs
+    have hlo : lo.toUSize.toNat = lo := USize.toNat_ofNat_of_lt' (by lia)
+    have hlo1 : (lo + 1).toUSize.toNat = lo + 1 := USize.toNat_ofNat_of_lt' (by lia)
+    rw [argLoop_eq_foldl better b _ _ n _ _ _ (by rw [hlo1, USize.toNat_ofNat_of_lt' hs]; lia)]
+    simp only [List.ofFn_succ, argBestList, Fin.val_zero, Nat.add_zero, Fin.val_succ, hlo, hlo1,
+      get_eq']
+    have e := foldl_argBestStep_shift better
+      (List.ofFn fun r : Fin n => (toArray b)[lo + (r.1 + 1)]'(by rw [← size_eq]; lia)) 0 1 lo
+      ((toArray b)[lo]'(by rw [← size_eq]; lia))
+    rw [Nat.zero_add, Nat.add_comm 1 lo] at e
+    have e2 : (List.ofFn fun r : Fin n => (toArray b)[lo + 1 + r.1]'(by rw [← size_eq]; lia)) =
+        List.ofFn fun r : Fin n => (toArray b)[lo + (r.1 + 1)]'(by rw [← size_eq]; lia) := by
+      congr 1
+      funext r
+      congr 1
+      lia
+    rw [e2, e]
+    lia
+  · simp only [get_eq']
+
 end Storage
 
 namespace NDArray
@@ -561,6 +634,54 @@ theorem reduceArg?_eq (φ : NDArray α → Nat) (a : NDArray α) {axis : Option 
     cases h'
     simp only [hm, ↓reduceIte]
 
+/-- `reduceArgBlock` is the reduction with `argBestList better`. -/
+theorem reduceArgBlock_eq (better : α → α → Bool) (a : NDArray α) (m : List Bool)
+    (hm : m.length = a.ndim) (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
+    (h1 : blockInner a.shape p c = 1) (hn : 0 < blockMid a.shape p c) :
+    a.reduceArgBlock better m hm keepdims p c hb h1 hn =
+      a.reduce (argBestList better ·.toList) m hm keepdims := by
+  apply NDArray.ext (by simp [reduceArgBlock])
+  intro j hj1 hj2
+  have hj : InBounds j (reduceShape m a.shape keepdims) := hj1
+  obtain ⟨hdiv, hmod⟩ := flatIndex_divmod_block hm hb hj
+  rw [h1, Nat.div_one] at hdiv
+  rw [h1, Nat.mod_one] at hmod
+  rw [getElem_reduce, getElem_eq_toArray]
+  simp only [reduceArgBlock, toArray, Storage.toArray_ofFn, Array.getElem_ofFn,
+    Storage.argRange_eq]
+  congr 1
+  have hk := inBounds_reduceKept hj
+  have hX : ∀ {x y : Nat} (hxy : x = y) (hx : x < (Storage.toArray a.buf).size),
+      (Storage.toArray a.buf)[x] = (Storage.toArray a.buf)[y]'(hxy ▸ hx) := by
+    intro x y hxy hx; subst hxy; rfl
+  apply List.ext_getElem
+  · simp only [List.length_ofFn, length_toList]
+    rw [← size_toArray, size_toArray_fiber_block hm hb]
+  · intro r hr1 hr2
+    simp only [List.getElem_ofFn, NDArray.toList, Array.getElem_toList]
+    rw [getElem_toArray_fiber_block a m hm hb]
+    simp only [toArray]
+    apply hX
+    rw [h1, Nat.mul_one, ← hdiv, ← hmod, Nat.add_zero]
+
+theorem reduceArgBest?_eq (better : α → α → Bool) (a : NDArray α) {axis : Option Int}
+    {m : List Bool} (h : argAxisMask a.ndim axis = some m) (hm : (reducedShape m a.shape).size ≠ 0)
+    (keepdims : Bool) :
+    a.reduceArgBest? better axis keepdims =
+      some (a.reduce (argBestList better ·.toList) m (length_argAxisMask h) keepdims) := by
+  unfold reduceArgBest?
+  split
+  · rename_i h'
+    rw [h] at h'
+    cases h'
+  · rename_i m' h'
+    rw [h] at h'
+    cases h'
+    simp only [hm, ↓reduceDIte]
+    split
+    · rw [reduceArgBlock_eq]
+    · rfl
+
 section ArgMaxMin
 
 variable [LT α] [DecidableLT α] [BEq α]
@@ -571,7 +692,7 @@ theorem argmax?_eq (a : NDArray α) {axis : Option Int} {m : List Bool}
     a.argmax? axis keepdims =
       some (a.reduce (argBestList Scalar.argmaxBetter ·.toList) m (length_argAxisMask h)
         keepdims) :=
-  reduceArg?_eq _ a h hm keepdims
+  reduceArgBest?_eq _ a h hm keepdims
 
 theorem argmin?_eq (a : NDArray α) {axis : Option Int} {m : List Bool}
     (h : argAxisMask a.ndim axis = some m) (hm : (reducedShape m a.shape).size ≠ 0)
@@ -579,7 +700,7 @@ theorem argmin?_eq (a : NDArray α) {axis : Option Int} {m : List Bool}
     a.argmin? axis keepdims =
       some (a.reduce (argBestList Scalar.argminBetter ·.toList) m (length_argAxisMask h)
         keepdims) :=
-  reduceArg?_eq _ a h hm keepdims
+  reduceArgBest?_eq _ a h hm keepdims
 
 theorem argmax_eq (a : NDArray α) {axis : Option Int} {keepdims : Bool} {r : NDArray Nat}
     (h : a.argmax? axis keepdims = some r) : a.argmax axis keepdims = r := by
