@@ -15,6 +15,7 @@ public import Numeric.NDArray.Linalg
 public import Numeric.NDArray.Index
 public import Numeric.DType
 public import Numeric.IO.Npy
+public import Numeric.Format
 
 /-!
 # Numeric

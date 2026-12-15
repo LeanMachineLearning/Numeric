@@ -1,5 +1,6 @@
 name = "Numeric"
 defaultTargets = ["Numeric"]
+testDriver = "NumericTests"
 
 # Numeric has no dependencies, and must never depend on Mathlib: the Mathlib correspondence lives
 # in NumericTheory (https://github.com/LeanMachineLearning/NumericTheory).
@@ -11,6 +12,11 @@ relaxedAutoImplicit = false
 
 [[lean_lib]]
 name = "Numeric"
+
+# Lean checks of the library (`lake test`); the differential tests against NumPy are in `python/`.
+[[lean_lib]]
+name = "NumericTests"
+globs = ["NumericTests.+"]
 
 # The operations of `numeric-cli`, one module per area of the library.
 [[lean_lib]]

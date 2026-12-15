@@ -26,6 +26,7 @@ jobs:
         with:
           build: true
           build-args: "--wfail"
+          test: true
 
       # Numeric must stay Mathlib-free: its Mathlib correspondence lives in NumericTheory.
       - name: Check that Numeric is Mathlib-free
@@ -38,7 +39,7 @@ jobs:
 
       - name: Check that no proof uses native_decide or sorry
         run: |
-          if grep -rnwE 'native_decide|sorry' Numeric.lean Numeric; then
+          if grep -rnwE 'native_decide|sorry' Numeric.lean Numeric NumericTests; then
             echo "ERROR: native_decide or sorry found"; exit 1; fi
           echo "OK"
 
