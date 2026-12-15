@@ -59,7 +59,8 @@ theorem ofFn_inj {s : Shape} {f g : (i : List Nat) → InBounds i s → α} :
 
 @[simp] theorem getElem_full (s : Shape) (x : α) (i : List Nat) (h : InBounds i (full s x).shape) :
     (full s x)[i] = x := by
-  simp [full]
+  rw [getElem_eq_toArray]
+  simp [toArray, full]
 
 @[simp] theorem shape_scalar (x : α) : (scalar x).shape = [] := by rfl
 

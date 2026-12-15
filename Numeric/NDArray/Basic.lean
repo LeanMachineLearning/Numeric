@@ -158,8 +158,10 @@ theorem toArray_ofFn (s : Shape) (f : (i : List Nat) → InBounds i s → α) :
   simp [toArray, ofFn]
 
 /-- The array of shape `s` with the entries of `xs`, in row-major order. -/
-def ofArray (s : Shape) (xs : Array α) (h : xs.size = s.size) : NDArray α :=
-  ofFn s fun i hi => xs[flatIndex s i]'(h ▸ flatIndex_lt hi)
+def ofArray (s : Shape) (xs : Array α) (h : xs.size = s.size) : NDArray α where
+  shape := s
+  buf := Storage.ofFn xs.size fun k => xs[k]
+  size_buf := by simp [h]
 
 /-- The array of shape `s` with the entries of `xs`, in row-major order, if `xs` has the right
 number of entries. -/
@@ -172,15 +174,14 @@ def ofArray? (s : Shape) (xs : Array α) : Option (NDArray α) :=
 @[simp] theorem getElem_ofArray (s : Shape) (xs : Array α) (h : xs.size = s.size) (i : List Nat)
     (hi : InBounds i (ofArray s xs h).shape) :
     (ofArray s xs h)[i] = xs[flatIndex s i]'(h ▸ flatIndex_lt hi) := by
-  simp [ofArray]
+  rw [getElem_eq_toArray]
+  simp [toArray, ofArray]
 
 @[simp] theorem toArray_ofArray (s : Shape) (xs : Array α) (h : xs.size = s.size) :
     (ofArray s xs h).toArray = xs := by
-  rw [ofArray, toArray_ofFn]
-  apply Array.ext (by simp [h])
+  apply Array.ext (by simp [toArray, ofArray])
   intro k hk _
-  have hk' : k < s.size := by simpa using hk
-  simp only [Array.getElem_ofFn, flatIndex_unflattenIndex hk']
+  simp [toArray, ofArray]
 
 /-- The 1-dimensional array with the entries of `xs`. -/
 def ofArray1 (xs : Array α) : NDArray α := ofArray [xs.size] xs (by simp)
@@ -189,7 +190,10 @@ def ofArray1 (xs : Array α) : NDArray α := ofArray [xs.size] xs (by simp)
 def ofList1 (xs : List α) : NDArray α := ofArray1 xs.toArray
 
 /-- The array of shape `s` all of whose entries are `x`. -/
-def full (s : Shape) (x : α) : NDArray α := ofFn s fun _ _ => x
+def full (s : Shape) (x : α) : NDArray α where
+  shape := s
+  buf := Storage.ofFn s.size fun _ => x
+  size_buf := by simp
 
 /-- The array of shape `s` all of whose entries are `0`. -/
 def zeros [Zero α] (s : Shape) : NDArray α := full s 0
