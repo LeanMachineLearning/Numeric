@@ -13,10 +13,14 @@ import all Numeric.NDArray.Affine
 # Manipulation
 
 Operations that move entries around without computing with them: `reshape`, `permuteDims`,
-`matrixTranspose`, `expandDims`, `squeeze`, `flip`, `moveaxis`, `roll`.
+`transpose`, `matrixTranspose`, `expandDims`, `moveaxis` (`squeeze`, `flip` and `roll` are in
+`Numeric.NDArray.Join`).
 
-Most of them are instances of `gather`: the entry of the result at `j` is the entry of the input at
-`g j`, for an index map `g`. Their specifications are the corresponding `getElem_*` theorems.
+Each is specified as a gather: the entry of the result at `j` is the entry of the input at `g j`, for
+an index map `g` (the corresponding `getElem_*` theorems). `gather` builds such an array entry by
+entry; the operations use faster kernels: `reshape` and `expandDims` copy nothing, `permuteDims` is
+an affine gather (`gatherAffine`), and `gatherAxis` replaces an axis by a gather along it, copying
+contiguous blocks (`Storage.gather3`).
 
 Axis arguments are natural numbers here. The array API also accepts negative axes, counted from the
 end: `normalizeAxis` converts them.

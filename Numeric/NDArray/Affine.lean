@@ -16,10 +16,17 @@ multi-index `j` is the entry of the input at the row-major position `o + dot j s
 and one stride per axis of the result. Transposes, broadcasts, slices and the fibers of reductions are
 of this kind, as NumPy's strided views.
 
-`gatherAffine` builds such a result row by row, with one addition per entry and no multi-index
-computation, and `getElem_gatherAffine` gives its entries. An operation uses it by proving an affine
-certificate: the row-major position of its source entry, `flatIndex a.shape (g j)`, is
-`o + dot j st` (`flatIndex_eq_dot` computes row-major positions as such a dot product).
+`gatherAffine` builds such a result row by row, with no multi-index computation: the start of each
+row comes from an odometer over the outer axes (`Storage.affineOdo`), rows of stride `1` are copied as
+contiguous blocks, and the other rows use one multiplication and one addition per entry.
+`getElem_gatherAffine` gives its entries. An operation uses it by proving an affine certificate: the
+row-major position of its source entry, `flatIndex a.shape (g j)`, is `o + dot j st`
+(`flatIndex_eq_dot` computes row-major positions as such a dot product).
+
+The file also holds the buffer kernels of the other operations that copy entries around, each
+specified against `Storage.toArray`: `Storage.appendSlice` (a contiguous block), `Storage.gather3`
+(a buffer read as slabs, with one block per row at a per-row offset: gathers along an axis) and
+`Storage.concatRows` (the rows of several buffers side by side: concatenations and stacks).
 -/
 
 @[expose] public section
