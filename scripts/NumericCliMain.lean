@@ -3,6 +3,7 @@ import NumericCli.Core
 import NumericCli.Join
 import NumericCli.Sort
 import NumericCli.Search
+import NumericCli.Set
 
 /-!
 # `numeric-cli`
@@ -25,7 +26,7 @@ open Numeric NumericCli
 
 /-- All the operations of `numeric-cli`. -/
 def allOps : List Op :=
-  Core.ops ++ Join.ops ++ Sorting.ops ++ Search.ops
+  Core.ops ++ Join.ops ++ Sorting.ops ++ Search.ops ++ SetOps.ops
 
 def main (args : List String) : IO UInt32 := do
   match args with

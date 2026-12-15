@@ -16,6 +16,7 @@ public import Numeric.NDArray.Index
 public import Numeric.NDArray.Join
 public import Numeric.NDArray.Sort
 public import Numeric.NDArray.Search
+public import Numeric.NDArray.Set
 public import Numeric.DType
 public import Numeric.IO.Npy
 
