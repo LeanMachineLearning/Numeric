@@ -6,7 +6,9 @@ Authors: Remy Degenne
 module
 
 public import Numeric.Shape
+public import Numeric.Spec.Shape
 public import Numeric.Storage
+public import Numeric.Spec.Storage
 
 /-!
 # N-dimensional arrays
@@ -57,9 +59,6 @@ def toList (a : NDArray α) : List α := a.toArray.toList
 
 @[simp] theorem size_toArray (a : NDArray α) : a.toArray.size = a.shape.size := by
   rw [toArray, ← Storage.size_eq, a.size_buf]
-
-@[simp] theorem length_toList (a : NDArray α) : a.toList.length = a.shape.size := by
-  simp [toList]
 
 /-- The entry at the valid multi-index `i`. -/
 def get (a : NDArray α) (i : List Nat) (h : InBounds i a.shape) : α :=
@@ -154,27 +153,6 @@ theorem apply_congr {s : Shape} (f : (i : List Nat) → InBounds i s → α) {i 
   simp only [getElem_eq_toArray, toArray, ofFn, Storage.toArray_ofFn, Array.getElem_ofFn]
   exact apply_congr f (unflattenIndex_flatIndex h) _
 
-/-- Every array is the `ofFn` of its entries. -/
-theorem getElem_of_eq {a b : NDArray α} (hab : a = b) (i : List Nat) (h : InBounds i a.shape) :
-    a[i] = b[i]'(hab ▸ h) := by
-  subst hab; rfl
-
-theorem ofFn_getElem (a : NDArray α) : ofFn a.shape (fun i h => a[i]) = a := by
-  ext i ha hb
-  · rfl
-  · rw [getElem_ofFn]; rfl
-
-theorem ofFn_inj {s : Shape} {f g : (i : List Nat) → InBounds i s → α} :
-    ofFn s f = ofFn s g ↔ ∀ i h, f i h = g i h := by
-  constructor
-  · intro hfg i h
-    rw [← getElem_ofFn s f i h, ← getElem_ofFn s g i h]
-    exact getElem_of_eq hfg i h
-  · intro hfg
-    ext i ha hb
-    · rfl
-    · rw [getElem_ofFn, getElem_ofFn]; exact hfg i ha
-
 theorem toArray_ofFn (s : Shape) (f : (i : List Nat) → InBounds i s → α) :
     (ofFn s f).toArray = Array.ofFn fun k : Fin s.size => f (unflattenIndex s k) (inBounds_unflattenIndex k.2) := by
   simp [toArray, ofFn]
@@ -213,12 +191,6 @@ def ofList1 (xs : List α) : NDArray α := ofArray1 xs.toArray
 /-- The array of shape `s` all of whose entries are `x`. -/
 def full (s : Shape) (x : α) : NDArray α := ofFn s fun _ _ => x
 
-@[simp] theorem shape_full (s : Shape) (x : α) : (full s x).shape = s := rfl
-
-@[simp] theorem getElem_full (s : Shape) (x : α) (i : List Nat) (h : InBounds i (full s x).shape) :
-    (full s x)[i] = x := by
-  simp [full]
-
 /-- The array of shape `s` all of whose entries are `0`. -/
 def zeros [Zero α] (s : Shape) : NDArray α := full s 0
 
@@ -229,12 +201,6 @@ def ones [One α] (s : Shape) : NDArray α := full s 1
 def scalar (x : α) : NDArray α := full [] x
 
 instance : Inhabited (NDArray α) := ⟨ofArray [0] #[] rfl⟩
-
-@[simp] theorem shape_scalar (x : α) : (scalar x).shape = [] := rfl
-
-@[simp] theorem getElem_scalar (x : α) (i : List Nat) (h : InBounds i (scalar x).shape) :
-    (scalar x)[i] = x :=
-  getElem_full [] x i h
 
 /-- The only entry of a 0-dimensional array. -/
 def item (a : NDArray α) (h : a.shape = []) : α := a.get [] (by rw [h]; trivial)
@@ -282,21 +248,11 @@ def eye [Zero α] [One α] (n : Nat) (m : Nat := n) (k : Int := 0) : NDArray α 
 @[inline] def foldl {δ : Type v} (f : δ → α → δ) (init : δ) (a : NDArray α) : δ :=
   Storage.foldl f init a.buf
 
-theorem foldl_eq {δ : Type v} (f : δ → α → δ) (init : δ) (a : NDArray α) :
-    a.foldl f init = a.toArray.foldl f init :=
-  Storage.foldl_eq f init a.buf
-
 /-- Folds `f` over the entries after the first one, in row-major order, starting from the first one;
 returns `init` if there is no entry. This is the order of NumPy's reductions without an initial
 value. -/
 @[inline] def foldFirst (f : α → α → α) (init : α) (a : NDArray α) : α :=
   Storage.foldFirst f init a.buf
-
-theorem foldFirst_eq (f : α → α → α) (init : α) (a : NDArray α) :
-    a.foldFirst f init = match a.toList with
-      | [] => init
-      | x :: xs => xs.foldl f x :=
-  Storage.foldFirst_eq f init a.buf
 
 end NDArray
 

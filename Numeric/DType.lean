@@ -6,7 +6,9 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Basic
+public import Numeric.Spec.NDArray.Basic
 public import Numeric.Complex
+public import Numeric.Spec.Complex
 
 /-!
 # Data types
@@ -83,9 +85,6 @@ def name : DType → String
 def all : List DType :=
   [.bool, .int8, .int16, .int32, .int64, .uint8, .uint16, .uint32, .uint64, .float32, .float64,
     .complex64, .complex128]
-
-theorem mem_all (dt : DType) : dt ∈ all := by
-  cases dt <;> simp [all]
 
 /-- The data type with the given array API name. -/
 def ofName? (s : String) : Option DType := all.find? (·.name == s)

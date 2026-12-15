@@ -6,7 +6,11 @@ Authors: Remy Degenne
 module
 
 public import Numeric.DType
+public import Numeric.Spec.DType
 public import Numeric.NDArray.Manipulation
+public import Numeric.Spec.NDArray.Manipulation
+import all Numeric.NDArray.Affine
+import all Numeric.NDArray.Manipulation
 
 /-!
 # `.npy` files

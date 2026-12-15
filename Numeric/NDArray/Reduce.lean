@@ -6,6 +6,9 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Manipulation
+public import Numeric.Spec.NDArray.Manipulation
+import all Numeric.NDArray.Affine
+import all Numeric.NDArray.Manipulation
 
 /-!
 # Reductions
@@ -23,7 +26,7 @@ result.
 `keepdims`.
 -/
 
-@[expose] public section
+public section
 
 universe u v
 
@@ -34,32 +37,32 @@ open Shape
 /-! ### Masks -/
 
 /-- The axes of `s` where the mask `m` is `false`: the kept axes. -/
-def keptShape : List Bool → Shape → Shape
+@[expose] def keptShape : List Bool → Shape → Shape
   | false :: m, n :: s => n :: keptShape m s
   | true :: m, _ :: s => keptShape m s
   | _, _ => []
 
 /-- The axes of `s` where the mask `m` is `true`: the reduced axes. -/
-def reducedShape : List Bool → Shape → Shape
+@[expose] def reducedShape : List Bool → Shape → Shape
   | false :: m, _ :: s => reducedShape m s
   | true :: m, n :: s => n :: reducedShape m s
   | _, _ => []
 
 /-- The shape `s` with the axes where the mask `m` is `true` replaced by axes of length `1`. -/
-def keepdimsShape : List Bool → Shape → Shape
+@[expose] def keepdimsShape : List Bool → Shape → Shape
   | false :: m, n :: s => n :: keepdimsShape m s
   | true :: m, _ :: s => 1 :: keepdimsShape m s
   | _, _ => []
 
 /-- Interleaves the kept coordinates `j` and the reduced coordinates `k` into a multi-index of the
 full shape, following the mask `m`. -/
-def interleave : List Bool → List Nat → List Nat → List Nat
+@[expose] def interleave : List Bool → List Nat → List Nat → List Nat
   | false :: m, j :: js, ks => j :: interleave m js ks
   | true :: m, js, k :: ks => k :: interleave m js ks
   | _, _, _ => []
 
 /-- The kept coordinates of a multi-index of `keepdimsShape m s`. -/
-def dropMasked : List Bool → List Nat → List Nat
+@[expose] def dropMasked : List Bool → List Nat → List Nat
   | false :: m, j :: js => j :: dropMasked m js
   | true :: m, _ :: js => dropMasked m js
   | _, _ => []
@@ -106,7 +109,7 @@ theorem inBounds_dropMasked {m : List Bool} {s : Shape} {j : List Nat}
 
 /-- The mask of the axes given as in the array API: `none` reduces all `ndim` axes; otherwise each
 axis, possibly negative, is normalized. Returns `none` if an axis is out of range or repeated. -/
-def axisMask (ndim : Nat) (axes : Option (List Int)) : Option (List Bool) :=
+@[expose] def axisMask (ndim : Nat) (axes : Option (List Int)) : Option (List Bool) :=
   match axes with
   | none => some (List.replicate ndim true)
   | some axes =>
@@ -127,13 +130,13 @@ theorem length_axisMask {ndim : Nat} {axes : Option (List Int)} {m : List Bool}
       · cases h
 
 /-- The strides of the kept axes. -/
-def keptStrides : List Bool → List Int → List Int
+@[expose] def keptStrides : List Bool → List Int → List Int
   | false :: m, c :: cs => c :: keptStrides m cs
   | true :: m, _ :: cs => keptStrides m cs
   | _, _ => []
 
 /-- The strides of the reduced axes. -/
-def reducedStrides : List Bool → List Int → List Int
+@[expose] def reducedStrides : List Bool → List Int → List Int
   | false :: m, _ :: cs => reducedStrides m cs
   | true :: m, c :: cs => c :: reducedStrides m cs
   | _, _ => []
@@ -191,22 +194,12 @@ variable {α : Type u} {β : Type v} [Storage α] [Storage β]
     (length_reducedStrides hm (length_cstrides _)) fun _ hk => by
       rw [flatIndex_eq_dot, dot_interleave hm (length_cstrides _) hj hk]
 
-@[simp] theorem shape_fiber (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (j : List Nat)
-    (hj : InBounds j (keptShape m a.shape)) : (a.fiber m hm j hj).shape = reducedShape m a.shape := by
-  simp [fiber]
-
-@[simp] theorem getElem_fiber (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
-    (j : List Nat) (hj : InBounds j (keptShape m a.shape)) (k : List Nat)
-    (hk : InBounds k (a.fiber m hm j hj).shape) :
-    (a.fiber m hm j hj)[k] = a[interleave m j k]'(inBounds_interleave hm hj (by simpa using hk)) :=
-  getElem_gatherCert ..
-
 /-- The shape of a reduction along the mask `m`. -/
-def reduceShape (m : List Bool) (s : Shape) (keepdims : Bool) : Shape :=
+@[expose] def reduceShape (m : List Bool) (s : Shape) (keepdims : Bool) : Shape :=
   if keepdims then keepdimsShape m s else keptShape m s
 
 /-- The kept coordinates of a multi-index of the shape of a reduction. -/
-def reduceKept (m : List Bool) (keepdims : Bool) (j : List Nat) : List Nat :=
+@[expose] def reduceKept (m : List Bool) (keepdims : Bool) (j : List Nat) : List Nat :=
   if keepdims then dropMasked m j else j
 
 theorem inBounds_reduceKept {m : List Bool} {s : Shape} {keepdims : Bool} {j : List Nat}
@@ -228,76 +221,6 @@ theorem inBounds_reduceKept {m : List Bool} {s : Shape} {keepdims : Bool} {j : L
     ofFn (reduceShape m a.shape keepdims) fun j hj =>
       φ (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj))
 
-theorem keptShape_all_true : {m : List Bool} → {s : Shape} → m.all id = true → keptShape m s = []
-  | [], _, _ => by simp [keptShape]
-  | true :: m, _ :: s, h => by simp only [keptShape]; exact keptShape_all_true (by simpa using h)
-  | true :: _, [], _ => by simp [keptShape]
-  | false :: _, _, h => by simp at h
-
-theorem reducedShape_all_true : {m : List Bool} → {s : Shape} → m.length = s.length →
-    m.all id = true → reducedShape m s = s
-  | [], [], _, _ => rfl
-  | true :: m, _ :: s, hl, h => by
-    simp only [reducedShape, List.cons.injEq, true_and]
-    exact reducedShape_all_true (by simpa using hl) (by simpa using h)
-  | false :: _, _, _, h => by simp at h
-  | [], _ :: _, hl, _ => by simp at hl
-  | _ :: _, [], hl, _ => by simp at hl
-
-theorem interleave_all_true : {m : List Bool} → {k : List Nat} → m.all id = true →
-    k.length = m.length → interleave m [] k = k
-  | [], [], _, _ => rfl
-  | true :: m, k :: ks, h, hl => by
-    simp only [interleave, List.cons.injEq, true_and]
-    exact interleave_all_true (by simpa using h) (by simpa using hl)
-  | false :: _, _, h, _ => by simp at h
-  | true :: _, [], _, hl => by simp at hl
-  | [], _ :: _, _, hl => by simp at hl
-
-/-- When every axis is reduced, the fiber of the only output index is the array itself. -/
-theorem fiber_all_true (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (h : m.all id = true)
-    (hj : InBounds [] (keptShape m a.shape)) : a.fiber m hm [] hj = a := by
-  refine NDArray.ext (by rw [shape_fiber]; exact reducedShape_all_true hm h) fun k hk hk' => ?_
-  rw [getElem_fiber]
-  exact getElem_congr (interleave_all_true h (by rw [hk'.length_eq, hm]; rfl)) _
-
-theorem fiber_congr (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) {j j' : List Nat}
-    (h : j = j') (hj : InBounds j (keptShape m a.shape)) :
-    a.fiber m hm j hj = a.fiber m hm j' (h ▸ hj) := by
-  subst h; rfl
-
-@[simp] theorem shape_reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
-    (hm : m.length = a.ndim) (keepdims : Bool) :
-    (a.reduce φ m hm keepdims).shape = reduceShape m a.shape keepdims := by
-  unfold reduce
-  split
-  · rename_i h
-    simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at h
-    simp [scalar, full, reduceShape, h.2, keptShape_all_true h.1]
-  · rfl
-
-/-- The entry of a reduction at `j` is `φ` of the fiber of `j`. -/
-theorem getElem_reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
-    (hm : m.length = a.ndim) (keepdims : Bool) (j : List Nat)
-    (hj : InBounds j (a.reduce φ m hm keepdims).shape) :
-    (a.reduce φ m hm keepdims)[j] =
-      φ (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept (by rwa [shape_reduce] at hj))) := by
-  have hj' : InBounds j (reduceShape m a.shape keepdims) := by rwa [shape_reduce] at hj
-  by_cases h : (m.all id && !keepdims) = true
-  · have e : a.reduce φ m hm keepdims = scalar (φ a) := by
-      unfold reduce; simp only [h, ↓reduceIte]
-    rw [getElem_of_eq e, getElem_scalar]
-    simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at h
-    have hk : reduceKept m keepdims j = [] := by
-      have := (inBounds_reduceKept hj').length_eq
-      rw [keptShape_all_true h.1] at this
-      exact List.eq_nil_of_length_eq_zero this
-    rw [fiber_congr a m hm hk, fiber_all_true a m hm h.1]
-  · have e : a.reduce φ m hm keepdims = ofFn (reduceShape m a.shape keepdims) fun j hj =>
-        φ (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj)) := by
-      unfold reduce; simp only [h, Bool.false_eq_true, ↓reduceIte]
-    rw [getElem_of_eq e, getElem_ofFn]
-
 /-- The array API's reductions: reduces with `φ` the axes `axis` (all of them if `none`), with
 `keepdims`. Panics if an axis is out of range or repeated. -/
 @[specialize] def reduceAxes (φ : NDArray α → β) (a : NDArray α)
@@ -305,29 +228,6 @@ theorem getElem_reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
   match h : axisMask a.ndim axis with
   | some m => a.reduce φ m (length_axisMask h) keepdims
   | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
-
-/-- `reduceAxes` is `reduce` with the mask of the axes. -/
-theorem reduceAxes_eq (φ : NDArray α → β) (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
-    (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
-    a.reduceAxes φ axis keepdims = a.reduce φ m (length_axisMask h) keepdims := by
-  unfold reduceAxes
-  split
-  · rename_i m' h'
-    rw [h] at h'
-    cases h'
-    rfl
-  · rename_i h'
-    rw [h] at h'
-    cases h'
-
-theorem axisMask_none (n : Nat) : axisMask n none = some (List.replicate n true) := rfl
-
-/-- A reduction over all axes, without `keepdims`, is the 0-dimensional array of `φ a`. -/
-theorem reduceAxes_none (φ : NDArray α → β) (a : NDArray α) :
-    a.reduceAxes φ none false = scalar (φ a) := by
-  rw [reduceAxes_eq φ a (axisMask_none a.ndim)]
-  unfold reduce
-  simp [List.all_replicate]
 
 theorem fiber_affineValid (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (j : List Nat)
     (hj : InBounds j (keptShape m a.shape)) :
@@ -348,17 +248,6 @@ fibers (`reduceFold_eq`). -/
         (reducedStrides m (cstrides a.shape)) (length_reducedStrides hm (length_cstrides _))
         (fiber_affineValid a m hm _ (inBounds_reduceKept hj)) op init
 
-theorem reduceFold_eq (op : β → α → β) (init : β) (a : NDArray α) (m : List Bool)
-    (hm : m.length = a.ndim) (keepdims : Bool) :
-    a.reduceFold op init m hm keepdims = a.reduce (·.foldl op init) m hm keepdims := by
-  unfold reduceFold reduce
-  split
-  · rfl
-  · congr 1
-    funext j hj
-    rw [foldAffine_eq]
-    rfl
-
 /-- `reduceAxes` with a left fold of `op` from `init`, computed without building the fibers. -/
 @[specialize] def reduceAxesFold (op : β → α → β) (init : β) (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
@@ -366,33 +255,17 @@ theorem reduceFold_eq (op : β → α → β) (init : β) (a : NDArray α) (m : 
   | some m => a.reduceFold op init m (length_axisMask h) keepdims
   | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
 
-theorem reduceAxesFold_eq (op : β → α → β) (init : β) (a : NDArray α) (axis : Option (List Int))
-    (keepdims : Bool) :
-    a.reduceAxesFold op init axis keepdims = a.reduceAxes (·.foldl op init) axis keepdims := by
-  unfold reduceAxesFold reduceAxes
-  split
-  · rw [reduceFold_eq]
-  · rfl
-
 /-- The sum of the entries along the axes `axis` (all of them if `none`): each fiber is summed from
 `0`, in row-major order (`sum_eq_reduceAxes`). As in NumPy, the sum of `[-0.0]` is `0.0`. -/
 @[specialize] def sum [Add α] [Zero α] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : NDArray α :=
   a.reduceAxesFold (· + ·) 0 axis keepdims
 
-theorem sum_eq_reduceAxes [Add α] [Zero α] (a : NDArray α) (axis : Option (List Int))
-    (keepdims : Bool) : a.sum axis keepdims = a.reduceAxes (·.foldl (· + ·) 0) axis keepdims :=
-  reduceAxesFold_eq ..
-
 /-- The product of the entries along the axes `axis` (all of them if `none`): each fiber is
 multiplied from `1`, in row-major order (`prod_eq_reduceAxes`). -/
 @[specialize] def prod [Mul α] [One α] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : NDArray α :=
   a.reduceAxesFold (· * ·) 1 axis keepdims
-
-theorem prod_eq_reduceAxes [Mul α] [One α] (a : NDArray α) (axis : Option (List Int))
-    (keepdims : Bool) : a.prod axis keepdims = a.reduceAxes (·.foldl (· * ·) 1) axis keepdims :=
-  reduceAxesFold_eq ..
 
 /-- Whether all entries along the axes `axis` (all of them if `none`) are true. -/
 def all (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool := false) :

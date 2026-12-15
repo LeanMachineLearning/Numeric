@@ -6,7 +6,12 @@ Authors: Remy Degenne
 module
 
 public import Numeric.Cast
+public import Numeric.Spec.Cast
 public import Numeric.NDArray.Broadcast
+public import Numeric.Spec.NDArray.Broadcast
+import all Numeric.Cast
+import all Numeric.NDArray.Affine
+import all Numeric.NDArray.Broadcast
 
 /-!
 # Arithmetic on arrays of any data types
@@ -22,7 +27,7 @@ type, then combined entry by entry after broadcasting.
   replaces booleans and integers by `float64`.
 -/
 
-@[expose] public section
+public section
 
 namespace Numeric
 
@@ -30,19 +35,13 @@ namespace DType
 
 /-- The data type of NumPy's true division of arrays of data types `a` and `b`: the promoted type,
 or `float64` if it is `bool` or an integer type. -/
-def divResultType (a b : DType) : DType :=
+@[expose] def divResultType (a b : DType) : DType :=
   match (resultType a b).kind with
   | .bool | .int | .uint => .float64
   | _ => resultType a b
 
-theorem canCast_divResultType_left (a b : DType) : canCast a (divResultType a b) := by
-  cases a <;> cases b <;> decide
-
-theorem canCast_divResultType_right (a b : DType) : canCast b (divResultType a b) := by
-  cases a <;> cases b <;> decide
-
 /-- Addition of entries of data type `dt`, as NumPy's `np.add`: the logical or on booleans. -/
-def add : (dt : DType) → dt.type → dt.type → dt.type
+@[expose] def add : (dt : DType) → dt.type → dt.type → dt.type
   | .bool => (· || ·)
   | .int8 => (· + ·)
   | .int16 => (· + ·)
@@ -58,7 +57,7 @@ def add : (dt : DType) → dt.type → dt.type → dt.type
   | .complex128 => (· + ·)
 
 /-- Subtraction of entries of data type `dt`, as NumPy's `np.subtract`; `none` for booleans. -/
-def sub? : (dt : DType) → Option (dt.type → dt.type → dt.type)
+@[expose] def sub? : (dt : DType) → Option (dt.type → dt.type → dt.type)
   | .bool => none
   | .int8 => some (· - ·)
   | .int16 => some (· - ·)
@@ -75,7 +74,7 @@ def sub? : (dt : DType) → Option (dt.type → dt.type → dt.type)
 
 /-- Multiplication of entries of data type `dt`, as NumPy's `np.multiply`: the logical and on
 booleans. -/
-def mul : (dt : DType) → dt.type → dt.type → dt.type
+@[expose] def mul : (dt : DType) → dt.type → dt.type → dt.type
   | .bool => (· && ·)
   | .int8 => (· * ·)
   | .int16 => (· * ·)
@@ -92,15 +91,12 @@ def mul : (dt : DType) → dt.type → dt.type → dt.type
 
 /-- Division of entries of a floating-point or complex data type `dt`; `none` for the other types,
 which `AnyNDArray.div?` never divides in. -/
-def div? : (dt : DType) → Option (dt.type → dt.type → dt.type)
+@[expose] def div? : (dt : DType) → Option (dt.type → dt.type → dt.type)
   | .float32 => some (· / ·)
   | .float64 => some (· / ·)
   | .complex64 => some (· / ·)
   | .complex128 => some (· / ·)
   | _ => none
-
-theorem isSome_div?_divResultType (a b : DType) : (div? (divResultType a b)).isSome := by
-  cases a <;> cases b <;> rfl
 
 end DType
 
@@ -117,23 +113,6 @@ def zipWithCast? (dt : DType) (f : dt.type → dt.type → dt.type) (a b : AnyND
     | some c => .ok ⟨dt, c⟩
     | none => .error s!"shapes {a.shape} and {b.shape} do not broadcast together"
   | _, _ => .error s!"cannot cast {a.dtype} and {b.dtype} to {dt}"
-
-/-- The entries of the result of `zipWithCast?`, when the casts are allowed and the shapes broadcast
-together. -/
-theorem zipWithCast?_eq_ok {dt : DType} {f : dt.type → dt.type → dt.type} {a b : AnyNDArray}
-    {ca : a.dtype.type → dt.type} {cb : b.dtype.type → dt.type} {r : Shape}
-    (hca : DType.cast? a.dtype dt = some ca) (hcb : DType.cast? b.dtype dt = some cb)
-    (h : broadcastShapes a.arr.shape b.arr.shape = some r) :
-    zipWithCast? dt f a b = .ok ⟨dt, NDArray.zipWith (fun x y => f (ca x) (cb y)) a.arr b.arr r h⟩ := by
-  simp [zipWithCast?, hca, hcb, NDArray.zipWith?_eq _ _ _ h]
-
-theorem zipWithCast?_eq_error_of_broadcastShapes {dt : DType} {f : dt.type → dt.type → dt.type}
-    {a b : AnyNDArray} (h : broadcastShapes a.arr.shape b.arr.shape = none) :
-    (zipWithCast? dt f a b).isOk = false := by
-  unfold zipWithCast?
-  split
-  · simp [NDArray.zipWith?_eq_none _ _ _ h, Except.isOk, Except.toBool]
-  · rfl
 
 /-- Addition with promotion and broadcasting, as NumPy's `np.add`. -/
 def add? (a b : AnyNDArray) : Except String AnyNDArray :=
@@ -182,136 +161,6 @@ instance : Add AnyNDArray := ⟨add!⟩
 instance : Sub AnyNDArray := ⟨sub!⟩
 instance : Mul AnyNDArray := ⟨mul!⟩
 instance : Div AnyNDArray := ⟨div!⟩
-
-theorem dtype_of_zipWithCast?_eq_ok {dt : DType} {f : dt.type → dt.type → dt.type}
-    {a b c : AnyNDArray} (h : zipWithCast? dt f a b = .ok c) : c.dtype = dt := by
-  unfold zipWithCast? at h
-  split at h
-  · split at h
-    · simp at h; rw [← h]
-    · simp at h
-  · simp at h
-
-theorem shape_of_zipWithCast?_eq_ok {dt : DType} {f : dt.type → dt.type → dt.type}
-    {a b c : AnyNDArray} (h : zipWithCast? dt f a b = .ok c) :
-    broadcastShapes a.shape b.shape = some c.shape := by
-  unfold zipWithCast? at h
-  split at h
-  · split at h
-    · rename_i c' hc
-      simp at h
-      rw [← h]
-      unfold NDArray.zipWith? at hc
-      split at hc
-      · rename_i r hr
-        simp at hc
-        rw [← hc]
-        simp only [AnyNDArray.shape]
-        rw [NDArray.shape_zipWith]
-        exact hr
-      · simp at hc
-    · simp at h
-  · simp at h
-
-/-- When both casts are allowed, `zipWithCast?` succeeds exactly when the shapes broadcast
-together. -/
-theorem zipWithCast?_isOk_iff {dt : DType} {f : dt.type → dt.type → dt.type} {a b : AnyNDArray}
-    (ha : DType.castable a.dtype dt) (hb : DType.castable b.dtype dt) :
-    (zipWithCast? dt f a b).isOk ↔ (broadcastShapes a.shape b.shape).isSome := by
-  rw [← DType.isSome_cast?] at ha hb
-  obtain ⟨ca, hca⟩ := Option.isSome_iff_exists.1 ha
-  obtain ⟨cb, hcb⟩ := Option.isSome_iff_exists.1 hb
-  cases h : broadcastShapes a.shape b.shape with
-  | none => simp [zipWithCast?_eq_error_of_broadcastShapes h]
-  | some r => simp [zipWithCast?_eq_ok hca hcb h, Except.isOk, Except.toBool]
-
-/-- `add?` succeeds exactly when the shapes broadcast together. -/
-theorem add?_isOk_iff (a b : AnyNDArray) :
-    (a.add? b).isOk ↔ (broadcastShapes a.shape b.shape).isSome :=
-  zipWithCast?_isOk_iff (DType.castable_of_canCast (DType.canCast_resultType_left _ _))
-    (DType.castable_of_canCast (DType.canCast_resultType_right _ _))
-
-/-- `mul?` succeeds exactly when the shapes broadcast together. -/
-theorem mul?_isOk_iff (a b : AnyNDArray) :
-    (a.mul? b).isOk ↔ (broadcastShapes a.shape b.shape).isSome :=
-  zipWithCast?_isOk_iff (DType.castable_of_canCast (DType.canCast_resultType_left _ _))
-    (DType.castable_of_canCast (DType.canCast_resultType_right _ _))
-
-/-- `sub?` succeeds exactly when the arrays are not both boolean and the shapes broadcast
-together. -/
-theorem sub?_isOk_iff (a b : AnyNDArray) :
-    (a.sub? b).isOk ↔ ¬(a.dtype = .bool ∧ b.dtype = .bool) ∧
-      (broadcastShapes a.shape b.shape).isSome := by
-  have hsub : ((DType.resultType a.dtype b.dtype).sub?).isSome ↔
-      ¬(a.dtype = .bool ∧ b.dtype = .bool) := by
-    cases ha : a.dtype <;> cases hb : b.dtype <;> simp [DType.resultType, DType.resultTypeAux,
-      DType.kind, DType.Kind.rank, DType.bits, DType.itemsize, DType.intOfBits, DType.sub?]
-  unfold sub?
-  split
-  · rename_i f hf
-    rw [zipWithCast?_isOk_iff (DType.castable_of_canCast (DType.canCast_resultType_left _ _))
-      (DType.castable_of_canCast (DType.canCast_resultType_right _ _))]
-    simp only [hf, Option.isSome_some, true_iff] at hsub
-    exact ⟨fun h => ⟨hsub, h⟩, fun h => h.2⟩
-  · rename_i hf
-    simp only [hf, Option.isSome_none, Bool.false_eq_true, false_iff, Classical.not_not] at hsub
-    simp [hsub, Except.isOk, Except.toBool]
-
-/-- `div?` succeeds exactly when the shapes broadcast together. -/
-theorem div?_isOk_iff (a b : AnyNDArray) :
-    (a.div? b).isOk ↔ (broadcastShapes a.shape b.shape).isSome := by
-  unfold div?
-  split
-  · exact zipWithCast?_isOk_iff
-      (DType.castable_of_canCast (DType.canCast_divResultType_left _ _))
-      (DType.castable_of_canCast (DType.canCast_divResultType_right _ _))
-  · rename_i hf
-    have := DType.isSome_div?_divResultType a.dtype b.dtype
-    simp [hf] at this
-
-theorem dtype_of_add?_eq_ok {a b c : AnyNDArray} (h : a.add? b = .ok c) :
-    c.dtype = DType.resultType a.dtype b.dtype :=
-  dtype_of_zipWithCast?_eq_ok h
-
-theorem shape_of_add?_eq_ok {a b c : AnyNDArray} (h : a.add? b = .ok c) :
-    broadcastShapes a.shape b.shape = some c.shape :=
-  shape_of_zipWithCast?_eq_ok h
-
-theorem dtype_of_mul?_eq_ok {a b c : AnyNDArray} (h : a.mul? b = .ok c) :
-    c.dtype = DType.resultType a.dtype b.dtype :=
-  dtype_of_zipWithCast?_eq_ok h
-
-theorem shape_of_mul?_eq_ok {a b c : AnyNDArray} (h : a.mul? b = .ok c) :
-    broadcastShapes a.shape b.shape = some c.shape :=
-  shape_of_zipWithCast?_eq_ok h
-
-theorem dtype_of_sub?_eq_ok {a b c : AnyNDArray} (h : a.sub? b = .ok c) :
-    c.dtype = DType.resultType a.dtype b.dtype := by
-  unfold sub? at h
-  split at h
-  · exact dtype_of_zipWithCast?_eq_ok h
-  · simp at h
-
-theorem shape_of_sub?_eq_ok {a b c : AnyNDArray} (h : a.sub? b = .ok c) :
-    broadcastShapes a.shape b.shape = some c.shape := by
-  unfold sub? at h
-  split at h
-  · exact shape_of_zipWithCast?_eq_ok h
-  · simp at h
-
-theorem dtype_of_div?_eq_ok {a b c : AnyNDArray} (h : a.div? b = .ok c) :
-    c.dtype = DType.divResultType a.dtype b.dtype := by
-  unfold div? at h
-  split at h
-  · exact dtype_of_zipWithCast?_eq_ok h
-  · simp at h
-
-theorem shape_of_div?_eq_ok {a b c : AnyNDArray} (h : a.div? b = .ok c) :
-    broadcastShapes a.shape b.shape = some c.shape := by
-  unfold div? at h
-  split at h
-  · exact shape_of_zipWithCast?_eq_ok h
-  · simp at h
 
 end AnyNDArray
 

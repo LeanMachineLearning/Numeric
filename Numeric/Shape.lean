@@ -125,19 +125,6 @@ theorem InBounds.append_right {i j : List Nat} {s t : Shape} (h : InBounds (i ++
     | nil => simp at hl
     | cons n s => exact ih h.2 (by simpa using hl)
 
-/-- The only valid multi-index of a shape whose axes all have length one is the list of zeros. -/
-theorem InBounds.eq_replicate_zero {i : List Nat} {k : Nat} (h : InBounds i (List.replicate k 1)) :
-    i = List.replicate k 0 := by
-  induction k generalizing i with
-  | zero => cases i <;> simp_all [List.replicate]
-  | succ k ih =>
-    cases i with
-    | nil => simp [List.replicate] at h
-    | cons a i =>
-      simp only [List.replicate, inBounds_cons_cons] at h
-      simp [List.replicate, ih h.2]
-      lia
-
 theorem inBounds_replicate_zero (k : Nat) {n : Nat} (hn : 0 < n) :
     InBounds (List.replicate k 0) (List.replicate k n) := by
   induction k with
@@ -197,18 +184,6 @@ theorem flatIndex_lt {s : Shape} {i : List Nat} (h : InBounds i s) : flatIndex s
       rw [Nat.succ_mul] at h₂
       lia
 
-/-- The row-major position in `s ++ t` of the multi-index `i ++ j`. -/
-theorem flatIndex_append {s t : Shape} {i j : List Nat} (h : i.length = s.length) :
-    flatIndex (s ++ t) (i ++ j) = flatIndex s i * size t + flatIndex t j := by
-  induction s generalizing i with
-  | nil => cases i <;> simp_all
-  | cons n s ih =>
-    cases i with
-    | nil => simp at h
-    | cons x i =>
-      simp only [List.cons_append, flatIndex_cons_cons, ih (by simpa using h), size_append]
-      rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
-
 /-- The multi-index at position `k` in the row-major enumeration of the valid multi-indices of
 `s`. -/
 def unflattenIndex : Shape → Nat → List Nat
@@ -222,8 +197,6 @@ def unflattenIndex : Shape → Nat → List Nat
 
 @[simp] theorem length_unflattenIndex (s : Shape) (k : Nat) : (unflattenIndex s k).length = s.length := by
   induction s generalizing k <;> simp_all
-
-theorem size_pos_of_lt {s : Shape} {k : Nat} (h : k < size s) : 0 < size s := by lia
 
 theorem inBounds_unflattenIndex {s : Shape} {k : Nat} (h : k < size s) :
     InBounds (unflattenIndex s k) s := by
@@ -258,35 +231,12 @@ theorem unflattenIndex_flatIndex {s : Shape} {i : List Nat} (h : InBounds i s) :
       · rw [Nat.add_comm, Nat.add_mul_div_right _ _ hs, Nat.div_eq_of_lt hi, Nat.zero_add]
       · rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hi, ih h.2]
 
-theorem flatIndex_injective {s : Shape} {i j : List Nat} (hi : InBounds i s) (hj : InBounds j s)
-    (h : flatIndex s i = flatIndex s j) : i = j := by
-  rw [← unflattenIndex_flatIndex hi, ← unflattenIndex_flatIndex hj, h]
-
 /-- The valid multi-indices of the shape `s`, in row-major order. -/
 def indices (s : Shape) : List (List Nat) :=
   (List.range (size s)).map (unflattenIndex s)
 
 @[simp] theorem length_indices (s : Shape) : (indices s).length = size s := by
   simp [indices]
-
-theorem getElem_indices (s : Shape) (k : Nat) (h : k < (indices s).length) :
-    (indices s)[k] = unflattenIndex s k := by
-  simp [indices]
-
-theorem mem_indices {s : Shape} {i : List Nat} : i ∈ indices s ↔ InBounds i s := by
-  simp only [indices, List.mem_map, List.mem_range]
-  constructor
-  · rintro ⟨k, hk, rfl⟩
-    exact inBounds_unflattenIndex hk
-  · intro h
-    exact ⟨flatIndex s i, flatIndex_lt h, unflattenIndex_flatIndex h⟩
-
-theorem nodup_indices (s : Shape) : (indices s).Nodup := by
-  unfold indices List.Nodup
-  rw [List.pairwise_map]
-  refine List.nodup_range.imp_of_mem fun {a b} ha hb hab heq => hab ?_
-  rw [List.mem_range] at ha hb
-  rw [← flatIndex_unflattenIndex ha, ← flatIndex_unflattenIndex hb, heq]
 
 end Shape
 

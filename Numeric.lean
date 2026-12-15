@@ -30,6 +30,27 @@ public import Numeric.AnyArith
 public import Numeric.IO.Npy
 public import Numeric.Format
 public import Numeric.Notation
+public import Numeric.Spec.AnyArith
+public import Numeric.Spec.Cast
+public import Numeric.Spec.Complex
+public import Numeric.Spec.DType
+public import Numeric.Spec.NDArray.AdvancedIndex
+public import Numeric.Spec.NDArray.Affine
+public import Numeric.Spec.NDArray.Basic
+public import Numeric.Spec.NDArray.Broadcast
+public import Numeric.Spec.NDArray.Elementwise
+public import Numeric.Spec.NDArray.Index
+public import Numeric.Spec.NDArray.Join
+public import Numeric.Spec.NDArray.Linalg
+public import Numeric.Spec.NDArray.Manipulation
+public import Numeric.Spec.NDArray.Reduce
+public import Numeric.Spec.NDArray.Search
+public import Numeric.Spec.NDArray.Set
+public import Numeric.Spec.NDArray.Sort
+public import Numeric.Spec.NDArray.Statistics
+public import Numeric.Spec.Promotion
+public import Numeric.Spec.Shape
+public import Numeric.Spec.Storage
 
 /-!
 # Numeric

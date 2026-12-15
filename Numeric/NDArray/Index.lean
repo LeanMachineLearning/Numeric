@@ -6,7 +6,11 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Manipulation
+public import Numeric.Spec.NDArray.Manipulation
 public import Numeric.NDArray.Affine
+public import Numeric.Spec.NDArray.Affine
+import all Numeric.NDArray.Affine
+import all Numeric.NDArray.Manipulation
 
 /-!
 # Basic indexing
@@ -26,7 +30,7 @@ The array API's basic indexing: a list of integers, slices `start:stop:step`, at
 `getElem_index` gives the entries of the result.
 -/
 
-@[expose] public section
+public section
 
 universe u
 
@@ -48,12 +52,12 @@ inductive IndexItem where
 deriving Repr, DecidableEq, Inhabited
 
 /-- Python's clamping of a slice bound to `[lower, upper]`, after adding `n` to negative values. -/
-def Slice.clampBound (n : Nat) (lower upper : Int) (b : Int) : Int :=
+@[expose] def Slice.clampBound (n : Nat) (lower upper : Int) (b : Int) : Int :=
   max lower (min upper (if b < 0 then b + n else b))
 
 /-- The first selected position, the step and the number of selected positions of the slice `sl`
 along an axis of length `n`, following Python's `slice.indices`. Returns `none` for a zero step. -/
-def Slice.normalize (sl : Slice) (n : Nat) : Option (Int × Int × Nat) :=
+@[expose] def Slice.normalize (sl : Slice) (n : Nat) : Option (Int × Int × Nat) :=
   let step := sl.step.getD 1
   if step = 0 then none
   else if step < 0 then
@@ -162,7 +166,7 @@ inductive AxisSel where
 deriving Repr, Inhabited
 
 /-- A resolved index selects positions inside the shape `s`. -/
-def AxisSel.Valid : List AxisSel → Shape → Prop
+@[expose] def AxisSel.Valid : List AxisSel → Shape → Prop
   | [], [] => True
   | .index i :: ops, n :: s => i < n ∧ Valid ops s
   | .range start step len :: ops, n :: s =>
@@ -171,14 +175,14 @@ def AxisSel.Valid : List AxisSel → Shape → Prop
   | _, _ => False
 
 /-- The shape selected by a resolved index. -/
-def AxisSel.outShape : List AxisSel → Shape
+@[expose] def AxisSel.outShape : List AxisSel → Shape
   | [] => []
   | .index _ :: ops => outShape ops
   | .range _ _ len :: ops => len :: outShape ops
   | .newaxis :: ops => 1 :: outShape ops
 
 /-- The multi-index of the input at the multi-index `j` of the output. -/
-def AxisSel.source : List AxisSel → List Nat → List Nat
+@[expose] def AxisSel.source : List AxisSel → List Nat → List Nat
   | [], _ => []
   | .index i :: ops, j => i :: source ops j
   | .range start step _ :: ops, j :: js => (start + j * step).toNat :: source ops js
@@ -204,7 +208,7 @@ theorem AxisSel.inBounds_source : {ops : List AxisSel} → {s : Shape} → {j : 
 
 /-- The offset and the strides of the affine index map of a resolved index, for the row-major
 strides `cs` of the input. -/
-def AxisSel.affine : List AxisSel → List Int → Int × List Int
+@[expose] def AxisSel.affine : List AxisSel → List Int → Int × List Int
   | [], _ => (0, [])
   | .index i :: ops, c :: cs => ((i : Int) * c + (affine ops cs).1, (affine ops cs).2)
   | .range start step _ :: ops, c :: cs =>
@@ -259,14 +263,14 @@ theorem AxisSel.dot_source : {ops : List AxisSel} → {s : Shape} → {j : List 
   | .newaxis :: _, _, [], _, _, hj, _ => by simp [outShape] at hj
 
 /-- The number of input axes that a resolved index consumes. -/
-def AxisSel.consumed : AxisSel → Nat
+@[expose] def AxisSel.consumed : AxisSel → Nat
   | .index _ => 1
   | .range _ _ _ => 1
   | .newaxis => 0
 
 /-- An integer index along an axis of length `n`, possibly negative and then counted from the end,
 as a position in `0, …, n - 1`. -/
-def normalizeIndex (n : Nat) (i : Int) : Option Nat :=
+@[expose] def normalizeIndex (n : Nat) (i : Int) : Option Nat :=
   if 0 ≤ i ∧ i < n then some i.toNat
   else if i < 0 ∧ 0 ≤ i + n then some (i + n).toNat
   else none
@@ -280,7 +284,7 @@ theorem normalizeIndex_lt {n : Nat} {i : Int} {k : Nat} (h : normalizeIndex n i 
     · cases h
 
 /-- Resolves the items of a basic index, without ellipsis, against the input axes `s`. -/
-def resolveItems : List IndexItem → Shape → Except String (List AxisSel)
+@[expose] def resolveItems : List IndexItem → Shape → Except String (List AxisSel)
   | [], [] => .ok []
   -- Missing trailing items are full slices.
   | [], n :: s => (resolveItems [] s).map (.range 0 1 n :: ·)
@@ -297,7 +301,7 @@ def resolveItems : List IndexItem → Shape → Except String (List AxisSel)
   | _ :: _, [] => .error "too many indices for the array"
 
 /-- Replaces the ellipsis, if any, by as many full slices as needed for `ndim` axes. -/
-def expandEllipsis (items : List IndexItem) (ndim : Nat) : Except String (List IndexItem) :=
+@[expose] def expandEllipsis (items : List IndexItem) (ndim : Nat) : Except String (List IndexItem) :=
   let consumed := items.countP fun | .int _ | .slice _ => true | _ => false
   match items.count .ellipsis with
   | 0 => .ok items
@@ -310,7 +314,7 @@ def expandEllipsis (items : List IndexItem) (ndim : Nat) : Except String (List I
   | _ => .error "an index can only have a single ellipsis"
 
 /-- Resolves a basic index against the shape `s`. -/
-def resolveIndex (items : List IndexItem) (s : Shape) : Except String (List AxisSel) := do
+@[expose] def resolveIndex (items : List IndexItem) (s : Shape) : Except String (List AxisSel) := do
   let items ← expandEllipsis items s.length
   resolveItems items s
 
@@ -390,15 +394,6 @@ view, in NumPy's terms), computed row by row. -/
     (AxisSel.length_affine h (length_cstrides _)) fun _ hj => by
       rw [flatIndex_eq_dot]
       exact AxisSel.dot_source h hj (length_cstrides _)
-
-@[simp] theorem shape_index (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) :
-    (a.index ops h).shape = AxisSel.outShape ops := by
-  simp [index]
-
-@[simp] theorem getElem_index (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
-    (j : List Nat) (hj : InBounds j (a.index ops h).shape) :
-    (a.index ops h)[j] = a[AxisSel.source ops j]'(AxisSel.inBounds_source h (by simpa using hj)) :=
-  getElem_gatherCert ..
 
 /-- Basic indexing, as in the array API: the entries of `a` selected by `items`, or an error
 message. -/

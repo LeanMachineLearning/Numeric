@@ -6,6 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.Storage
+public import Numeric.Spec.Storage
 
 /-!
 # Complex numbers
@@ -84,9 +85,6 @@ def ofReal [Zero α] (x : α) : Complex α := ⟨x, 0⟩
 /-- The imaginary unit. -/
 def I [Zero α] [One α] : Complex α := ⟨0, 1⟩
 
-@[simp] theorem re_ofReal [Zero α] (x : α) : (ofReal x).re = x := rfl
-@[simp] theorem im_ofReal [Zero α] (x : α) : (ofReal x).im = 0 := rfl
-
 instance [Zero α] : Zero (Complex α) := ⟨⟨0, 0⟩⟩
 instance [Zero α] [One α] : One (Complex α) := ⟨⟨1, 0⟩⟩
 
@@ -99,36 +97,18 @@ instance [Zero α] [One α] : One (Complex α) := ⟨⟨1, 0⟩⟩
 complex number with a NaN part is not `==` to itself. -/
 instance [BEq α] : BEq (Complex α) := ⟨fun z w => z.re == w.re && z.im == w.im⟩
 
-theorem beq_def [BEq α] (z w : Complex α) : (z == w) = (z.re == w.re && z.im == w.im) := rfl
-
 /-- The complex conjugate: the imaginary part is negated, so that the conjugate of `1 + 0i` is
 `1 - 0i`, as in NumPy. -/
 def conj [Neg α] (z : Complex α) : Complex α := ⟨z.re, -z.im⟩
-
-@[simp] theorem re_conj [Neg α] (z : Complex α) : z.conj.re = z.re := rfl
-@[simp] theorem im_conj [Neg α] (z : Complex α) : z.conj.im = -z.im := rfl
 
 instance [Neg α] : Neg (Complex α) := ⟨fun z => ⟨-z.re, -z.im⟩⟩
 instance [Add α] : Add (Complex α) := ⟨fun z w => ⟨z.re + w.re, z.im + w.im⟩⟩
 instance [Sub α] : Sub (Complex α) := ⟨fun z w => ⟨z.re - w.re, z.im - w.im⟩⟩
 
-@[simp] theorem re_neg [Neg α] (z : Complex α) : (-z).re = -z.re := rfl
-@[simp] theorem im_neg [Neg α] (z : Complex α) : (-z).im = -z.im := rfl
-@[simp] theorem re_add [Add α] (z w : Complex α) : (z + w).re = z.re + w.re := rfl
-@[simp] theorem im_add [Add α] (z w : Complex α) : (z + w).im = z.im + w.im := rfl
-@[simp] theorem re_sub [Sub α] (z w : Complex α) : (z - w).re = z.re - w.re := rfl
-@[simp] theorem im_sub [Sub α] (z w : Complex α) : (z - w).im = z.im - w.im := rfl
-
 /-- The product, as NumPy computes it with fused multiply-adds:
 `(a + bi)(c + di) = fma(a, c, -(b * d)) + fma(a, d, b * c) i`. -/
 instance [Mul α] [Neg α] [ComplexPart α] : Mul (Complex α) :=
   ⟨fun z w => ⟨ComplexPart.fma z.re w.re (-(z.im * w.im)), ComplexPart.fma z.re w.im (z.im * w.re)⟩⟩
-
-@[simp] theorem re_mul [Mul α] [Neg α] [ComplexPart α] (z w : Complex α) :
-    (z * w).re = ComplexPart.fma z.re w.re (-(z.im * w.im)) := rfl
-
-@[simp] theorem im_mul [Mul α] [Neg α] [ComplexPart α] (z w : Complex α) :
-    (z * w).im = ComplexPart.fma z.re w.im (z.im * w.re) := rfl
 
 /-- The quotient `z / w` by Smith's algorithm, as in NumPy's division loop. With `w = c + di`:
 
@@ -154,9 +134,6 @@ def div [Add α] [Sub α] [Mul α] [Div α] [LE α] [DecidableLE α] [BEq α] [Z
 
 instance [Add α] [Sub α] [Mul α] [Div α] [LE α] [DecidableLE α] [BEq α] [Zero α] [One α]
     [ComplexPart α] : Div (Complex α) := ⟨div⟩
-
-theorem div_def [Add α] [Sub α] [Mul α] [Div α] [LE α] [DecidableLE α] [BEq α] [Zero α] [One α]
-    [ComplexPart α] (z w : Complex α) : z / w = div z w := rfl
 
 /-- The absolute value, as NumPy's SIMD loop computes it. With `x = |z.re|` and `y = |z.im|`, after
 replacing both by `inf` if one of them is infinite, and otherwise by NaN if one of them is NaN, let

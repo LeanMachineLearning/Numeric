@@ -6,6 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Basic
+public import Numeric.Spec.NDArray.Basic
 
 /-!
 # Printing arrays

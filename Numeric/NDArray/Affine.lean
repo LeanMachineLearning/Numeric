@@ -6,6 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Basic
+public import Numeric.Spec.NDArray.Basic
 
 /-!
 # Affine gathers
@@ -291,21 +292,6 @@ theorem getElem_gatherAffine (a : NDArray α) (t : Shape) (o : Int) (st : List I
       let r := affineRow a t o st hst h ht q hq
       Nat.fold (t.getLast ht) (fun l hl acc =>
         op acc (Storage.get a.buf (r.val.at l) (r.property l hl))) acc) init
-
-theorem foldAffine_eq {β : Type v} (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
-    (hst : st.length = t.length) (h : AffineValid a t o st) (op : β → α → β) (init : β) :
-    a.foldAffine t o st hst h op init = (a.gatherAffine t o st hst h).foldl op init := by
-  unfold foldAffine
-  split
-  · rfl
-  · rename_i ht
-    rw [foldl_eq]
-    unfold gatherAffine
-    simp only [ht, ↓reduceDIte]
-    unfold NDArray.toArray
-    rw [Storage.toArray_ofFn2]
-    exact Storage.fold_rows_eq_foldl_ofFn op _ _ (affineRow a t o st hst h ht)
-      (fun r l hl => Storage.get a.buf (r.val.at l) (r.property l hl)) init
 
 /-- An affine gather whose certificate holds: the entry at `j` is `a[g j]`. -/
 theorem getElem_gatherAffine_of_cert (a : NDArray α) (t : Shape) (o : Int) (st : List Int)

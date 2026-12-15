@@ -6,6 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.Promotion
+public import Numeric.Spec.Promotion
 
 /-!
 # Casting
@@ -33,7 +34,7 @@ standard: NumPy discards the imaginary part with a `ComplexWarning`.
 This file also defines `finfo` and `iinfo`, the limits of the floating-point and integer types.
 -/
 
-@[expose] public section
+public section
 
 namespace Numeric
 
@@ -194,13 +195,6 @@ variable {α : Type} [Storage α]
 def astype (β : Type) [Storage β] [AsType α β] (a : NDArray α) : NDArray β :=
   a.map AsType.cast
 
-@[simp] theorem shape_astype (β : Type) [Storage β] [AsType α β] (a : NDArray α) :
-    (a.astype β).shape = a.shape := rfl
-
-@[simp] theorem getElem_astype (β : Type) [Storage β] [AsType α β] (a : NDArray α) (i : List Nat)
-    (h : InBounds i (a.astype β).shape) : (a.astype β)[i] = AsType.cast (a[i]'h) :=
-  getElem_map _ a i h
-
 end NDArray
 
 namespace DType
@@ -222,7 +216,7 @@ instance instCastTarget : (dt : DType) → CastTarget dt.type
 
 /-- The conversion of complex numbers to entries of data type `dt`, if `dt` is a complex type or
 `bool`. -/
-def complexCastTarget? : (dt : DType) → Option (ComplexCastTarget dt.type)
+@[expose] def complexCastTarget? : (dt : DType) → Option (ComplexCastTarget dt.type)
   | .bool => some inferInstance
   | .complex64 => some (inferInstanceAs (ComplexCastTarget Complex64))
   | .complex128 => some (inferInstanceAs (ComplexCastTarget Complex128))
@@ -230,12 +224,12 @@ def complexCastTarget? : (dt : DType) → Option (ComplexCastTarget dt.type)
 
 /-- Whether arrays of data type `src` can be cast to `dst`: always, except from a complex type to a
 real type other than `bool`. -/
-def castable (src dst : DType) : Bool :=
+@[expose] def castable (src dst : DType) : Bool :=
   src.kind != .complex || dst.kind == .complex || dst == .bool
 
 /-- The cast of entries of data type `src` to `dst`, as NumPy's `astype`, or `none` from a complex
 type to a real type other than `bool`. -/
-def cast? (src dst : DType) : Option (src.type → dst.type) :=
+@[expose] def cast? (src dst : DType) : Option (src.type → dst.type) :=
   match src with
   | .bool => some (AsType.cast (α := Bool))
   | .int8 => some (AsType.cast (α := Int8))
@@ -250,14 +244,6 @@ def cast? (src dst : DType) : Option (src.type → dst.type) :=
   | .float64 => some (AsType.cast (α := Float))
   | .complex64 => dst.complexCastTarget?.map fun (_ : ComplexCastTarget dst.type) => AsType.cast (α := Complex64)
   | .complex128 => dst.complexCastTarget?.map fun (_ : ComplexCastTarget dst.type) => AsType.cast (α := Complex128)
-
-theorem isSome_cast? (src dst : DType) : (cast? src dst).isSome = castable src dst := by
-  cases src <;> cases dst <;> rfl
-
-/-- Safe casts are always allowed. -/
-theorem castable_of_canCast {src dst : DType} (h : canCast src dst) : castable src dst := by
-  revert h
-  cases src <;> cases dst <;> decide
 
 /-! ### Limits of the data types -/
 
@@ -280,7 +266,7 @@ deriving Repr
 
 /-- The limits of a floating-point type, or of the parts of a complex type, as NumPy's `finfo`;
 `none` for the other types. -/
-def finfo? : DType → Option FInfo
+@[expose] def finfo? : DType → Option FInfo
   | .float32 | .complex64 => some {
       bits := 32
       eps := Float32.toFloat (Float32.ofBits 0x34000000) -- 2 ^ -23
@@ -310,18 +296,11 @@ structure IInfo where
 deriving Repr, DecidableEq
 
 /-- The limits of an integer type, as NumPy's `iinfo`; `none` for the other types. -/
-def iinfo? (dt : DType) : Option IInfo :=
+@[expose] def iinfo? (dt : DType) : Option IInfo :=
   match dt.kind with
   | .int => some ⟨dt.bits, -2 ^ (dt.bits - 1), 2 ^ (dt.bits - 1) - 1, dt⟩
   | .uint => some ⟨dt.bits, 0, 2 ^ dt.bits - 1, dt⟩
   | _ => none
-
-theorem isSome_finfo? (dt : DType) :
-    (finfo? dt).isSome ↔ dt.kind = .float ∨ dt.kind = .complex := by
-  cases dt <;> decide
-
-theorem isSome_iinfo? (dt : DType) : (iinfo? dt).isSome ↔ dt.kind = .int ∨ dt.kind = .uint := by
-  cases dt <;> decide
 
 end DType
 
@@ -344,28 +323,6 @@ def astype! (a : AnyNDArray) (dt : DType) : AnyNDArray :=
   match a.astype? dt with
   | .ok b => b
   | .error e => panic! e
-
-theorem astype?_eq_ok {a : AnyNDArray} {dt : DType} {f : a.dtype.type → dt.type}
-    (h : DType.cast? a.dtype dt = some f) : a.astype? dt = .ok ⟨dt, a.arr.map f⟩ := by
-  simp [astype?, h]
-
-theorem astype?_isOk (a : AnyNDArray) (dt : DType) :
-    (a.astype? dt).isOk = DType.castable a.dtype dt := by
-  rw [← DType.isSome_cast?]
-  unfold astype?
-  split <;> simp_all [Except.isOk, Except.toBool]
-
-theorem dtype_of_astype?_eq_ok {a b : AnyNDArray} {dt : DType} (h : a.astype? dt = .ok b) :
-    b.dtype = dt := by
-  unfold astype? at h
-  split at h <;> simp at h
-  rw [← h]
-
-theorem shape_of_astype?_eq_ok {a b : AnyNDArray} {dt : DType} (h : a.astype? dt = .ok b) :
-    b.shape = a.shape := by
-  unfold astype? at h
-  split at h <;> simp at h
-  rw [← h]; rfl
 
 end AnyNDArray
 
