@@ -49,7 +49,8 @@ conventions that every change follows.
   `scripts/NumericCliMain.lean`. Reject what NumPy rejects with `reject` (exit code 2).
 * Each area has its tests in `python/test_<area>.py`, using `harness.check` and the strategies of
   `python/strategies.py`. `check` compares dtypes, shapes and entries; floats are compared bit for
-  bit, any NaN matching any NaN. When NumPy raises, Numeric must reject.
+  bit, any NaN matching any NaN, and complex numbers part by part. When NumPy raises, Numeric must
+  reject. `strategies.ALL_DTYPES` lists the real data types, `DTYPES` all 13.
 * Run them with `.venv/bin/python -m pytest python -q` after `lake build numeric-cli`. The venv has
   `numpy==2.5.5`, `hypothesis` and `pytest` (`python/requirements.txt`). Use
   `HYPOTHESIS_PROFILE=thorough` before committing a new area.

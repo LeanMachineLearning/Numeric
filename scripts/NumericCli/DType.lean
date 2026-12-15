@@ -1,0 +1,104 @@
+import NumericCli.Common
+
+/-!
+# `numeric-cli`: data types
+
+Casting, promotion, arithmetic with promotion, `finfo` and `iinfo`, and the functions of complex
+numbers.
+
+* `astype OUT IN DTYPE` casts to the data type named `DTYPE`.
+* `result_type OUT DTYPE1 DTYPE2` and `can_cast OUT DTYPE1 DTYPE2` take data type names and write a
+  0-dimensional array: for `result_type`, the zero of the promoted type, so that the data type of the
+  file is the answer; for `can_cast`, a boolean.
+* `add_promote`, `sub_promote`, `mul_promote` and `div_promote` combine two arrays of any data types,
+  as `np.add`, `np.subtract`, `np.multiply` and `np.divide`.
+* `finfo OUT DTYPE` writes `[bits, eps, max, min, smallest_normal]` and `iinfo OUT DTYPE` writes
+  `[bits, min, max]`, as 1-dimensional arrays of the data type of the `finfo` or `iinfo` object.
+* `real`, `imag`, `conj` and `complex_abs` act on complex arrays.
+-/
+
+open Numeric
+
+namespace NumericCli.DTypeOps
+
+/-- Parses a data type name, such as `int8` or `complex128`. -/
+def parseDType (s : String) : Option DType := DType.ofName? s
+
+/-- The 0-dimensional array of data type `dt` whose entry has all its bits zero. -/
+def zeroScalar (dt : DType) : AnyNDArray := ⟨dt, NDArray.scalar (dt.ofBits fun _ => 0)⟩
+
+/-- Writes an array of any data type. -/
+def writeAny (out : String) (a : AnyNDArray) : IO UInt32 := do
+  a.save out
+  return 0
+
+/-- A binary operation with promotion. -/
+def promoting (name : String) (f : AnyNDArray → AnyNDArray → Except String AnyNDArray) : Op :=
+  ⟨name, 2, fun out ins args => match ins, args with
+    | [a, b], [] => match f a b with
+      | .ok c => writeAny out c
+      | .error e => reject e
+    | _, _ => reject "expected two inputs and no argument"⟩
+
+/-- An operation on complex arrays. -/
+def complexOp (name : String)
+    (f : {α : Type} → [Storage α] → [HasDType α] → [HasDType (Complex α)] → [ComplexPart α] →
+      [Add α] → [Mul α] → [Div α] → [Neg α] → [LT α] → [DecidableLT α] → [BEq α] → [Zero α] →
+      [One α] → String → NDArray (Complex α) → IO UInt32) : Op :=
+  ⟨name, 1, fun out ins args => match ins, args with
+    | [a], [] => match a.dtype with
+      | .complex64 => match HasDType.ofAny? (α := Complex64) a with
+        | some x => f out x
+        | none => reject "unreachable"
+      | .complex128 => match HasDType.ofAny? (α := Complex128) a with
+        | some x => f out x
+        | none => reject "unreachable"
+      | dt => reject s!"{name} expects a complex array, not {dt}"
+    | _, _ => reject "expected one input and no argument"⟩
+
+/-- The operations on data types. -/
+def ops : List Op := [
+  ⟨"astype", 1, fun out ins args => match ins, args with
+    | [a], [dt] => do
+      let some dt := parseDType dt | reject s!"unknown data type {dt}"
+      match a.astype? dt with
+      | .ok b => writeAny out b
+      | .error e => reject e
+    | _, _ => reject "expected one input and a data type"⟩,
+  ⟨"result_type", 0, fun out ins args => match ins, args with
+    | [], [a, b] => do
+      let some a := parseDType a | reject s!"unknown data type {a}"
+      let some b := parseDType b | reject s!"unknown data type {b}"
+      writeAny out (zeroScalar (DType.resultType a b))
+    | _, _ => reject "expected two data types"⟩,
+  ⟨"can_cast", 0, fun out ins args => match ins, args with
+    | [], [a, b] => do
+      let some a := parseDType a | reject s!"unknown data type {a}"
+      let some b := parseDType b | reject s!"unknown data type {b}"
+      write out (NDArray.scalar (DType.canCast a b))
+    | _, _ => reject "expected two data types"⟩,
+  promoting "add_promote" AnyNDArray.add?,
+  promoting "sub_promote" AnyNDArray.sub?,
+  promoting "mul_promote" AnyNDArray.mul?,
+  promoting "div_promote" AnyNDArray.div?,
+  ⟨"finfo", 0, fun out ins args => match ins, args with
+    | [], [dt] => do
+      let some dt := parseDType dt | reject s!"unknown data type {dt}"
+      let some fi := dt.finfo? | reject s!"{dt} is not a floating-point type"
+      let vals := [fi.bits.toFloat, fi.eps, fi.max, fi.min, fi.smallestNormal]
+      writeAny out ⟨fi.dtype, NDArray.ofList1 (vals.map CastTarget.ofFloat)⟩
+    | _, _ => reject "expected a data type"⟩,
+  ⟨"iinfo", 0, fun out ins args => match ins, args with
+    | [], [dt] => do
+      let some dt := parseDType dt | reject s!"unknown data type {dt}"
+      let some ii := dt.iinfo? | reject s!"{dt} is not an integer type"
+      let vals : List Int := [ii.bits, ii.min, ii.max]
+      writeAny out ⟨ii.dtype, NDArray.ofList1 (vals.map fun v => ii.dtype.ofBits fun _ => UInt64.ofInt v)⟩
+    | _, _ => reject "expected a data type"⟩,
+  complexOp "real" fun out x => write out (x.map (·.re)),
+  complexOp "imag" fun out x => write out (x.map (·.im)),
+  complexOp "conj" fun out x => write out (x.map Complex.conj),
+  complexOp "complex_abs" fun out x => write out (x.map Complex.abs)
+]
+
+end NumericCli.DTypeOps

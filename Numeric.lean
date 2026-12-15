@@ -13,7 +13,11 @@ public import Numeric.NDArray.Manipulation
 public import Numeric.NDArray.Reduce
 public import Numeric.NDArray.Linalg
 public import Numeric.NDArray.Index
+public import Numeric.Complex
 public import Numeric.DType
+public import Numeric.Promotion
+public import Numeric.Cast
+public import Numeric.AnyArith
 public import Numeric.IO.Npy
 public import Numeric.Format
 public import Numeric.Notation

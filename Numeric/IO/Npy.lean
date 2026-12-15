@@ -152,7 +152,8 @@ def encode (a : AnyNDArray) : ByteArray := Id.run do
   bytes := bytes ++ h.toUTF8
   let dt := a.dtype
   for x in a.arr.toArray do
-    bytes := pushUInt bytes (dt.toBits x) dt.itemsize
+    for k in [0:dt.words] do
+      bytes := pushUInt bytes (dt.toBits x k) dt.wordSize
   return bytes
 
 /-- Decodes an array in the `.npy` format. -/
@@ -185,7 +186,7 @@ def decode (bytes : ByteArray) : Except String AnyNDArray := do
   -- In Fortran order, the entries are those of the transposed array in row-major order.
   let storedShape := if fortran then shape.reverse else shape
   let entries : Array dt.type := Array.ofFn fun (k : Fin n) =>
-    dt.ofBits (readUInt bytes (dataStart + k * dt.itemsize) dt.itemsize bigEndian)
+    dt.ofBits fun w => readUInt bytes (dataStart + k * dt.itemsize + w * dt.wordSize) dt.wordSize bigEndian
   let stored : NDArray dt.type ← match NDArray.ofArray? storedShape entries with
     | some a => pure a
     | none => throw "inconsistent .npy shape"
