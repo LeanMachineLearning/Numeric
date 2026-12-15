@@ -103,9 +103,16 @@ the Mathlib-facing API.
 ## Design decisions
 
 - **Main type.** `Numeric.NDArray α` has its shape as data and its element type as a Lean type.
-  It is stored as NumPy stores an ndarray: a flat buffer, a shape, strides and an offset. So
-  `permuteDims`, basic slicing, `broadcastTo` and `reshape` on contiguous arrays are views
-  that copy nothing. The representation is private, and users go through the API.
+  Its entries are stored contiguously, in row-major order. *Changed during M1*: the plan first
+  stored NumPy's strides and offset, so that transposes and slices would be views. Arrays are
+  values, so views change only speed. The canonical layout makes equality of arrays the equality
+  of their shapes and entries (`NDArray.ext`, `DecidableEq`), and most specifications follow from
+  `getElem_ofFn`. `reshape` copies nothing.
+- **Affine gathers instead of views.** An operation whose source index is affine in the result
+  index proves an *affine certificate*: the row-major position of the source entry is
+  `o + Σ j_d · stride_d`. It then runs as `gatherAffine`, row by row, with one addition per entry
+  and no multi-index computation. Transposes, broadcasts, slices, `expandDims` and the fibers of
+  reductions are affine gathers; `matmul` runs a kernel on the broadcast buffers.
 - **Shapes are checked when the program runs.** Many NumPy shapes depend on data: a loaded
   `.npy` file, `reshape(-1)`, a boolean mask.
   - Operators (`+`, `*`, matrix product, indexing) are total. Like `arr[i]!`, they panic on
@@ -116,13 +123,14 @@ the Mathlib-facing API.
 - **Shapes and indices are plain lists of naturals.** A multi-index is a list of naturals with a
   bounds predicate, not a nested `Fin` type. This keeps the proofs about `reshape`,
   `permuteDims` and `tensordot` free of casts between types.
-- **Storage.** A `Storage` class with lawful `get`, `set` and `ofFn` has three instances:
+- **Storage.** A `Storage` class specified against `Array α` (`toArray`, with lawful `get`,
+  `push` and `empty`) has two kinds of instances:
   - `FloatArray` for `float64`. It is unboxed, whereas `Array Float` boxes every element.
-  - `ByteArray` for the integer types, `bool` and `float32`. Core Lean has `Float32` but no
-    `Float32Array`.
-  - `Array α` for any other `α`, such as `Int` or `Rat`.
+  - `Array α` for the other types (`Storage.array`), for now. `ByteArray`-backed buffers for the
+    narrow integer types and `float32` are left for later.
 
-  Generic code is marked `@[specialize]`.
+  There is no instance for every type, so that `NDArray (DType.type .float64)` and
+  `NDArray Float` use the same buffers. Generic code is marked `@[specialize]`.
 - **dtypes.** The array API dtypes: `bool`, `int8` to `int64`, `uint8` to `uint64`,
   `float32`, `float64`, `complex64` and `complex128`.
   - Lean core has no complex floats, so Numeric defines them.
@@ -130,9 +138,11 @@ the Mathlib-facing API.
     I/O and code that does not know its dtype in advance.
   - The promotion rules of the array API standard are implemented and verified: they are
     commutative, and promotion never loses values.
-- **Reductions.** The specification fixes a left fold in row-major order. NumericTheory proves
-  that it equals `Finset.sum` over commutative monoids, which is false for `Float`, as it should
-  be. Pairwise summation like NumPy's can come later, with its own specification.
+- **Reductions.** A reduction applies a function `φ` to each fiber (the entries that one output
+  entry reduces). `sum` and `prod` fold the fiber from `0` and `1` in row-major order, as NumPy
+  does (`np.sum([-0.0])` is `0.0`). NumericTheory proves that they equal `Finset.sum` and
+  `Finset.prod` over commutative monoids, which is false for `Float`, as it should be. NumPy sums
+  contiguous float data pairwise, so long float sums can differ in the last bits.
 - **Performance.** Numeric is a library to run, so performance is measured from M2 on:
   elementwise operations, reductions and matrix product on 10³ to 10⁷ elements, against NumPy.
   - Updates happen in place when the buffer has a single reference.
@@ -141,7 +151,7 @@ the Mathlib-facing API.
 - **Ergonomics.**
   - `#eval` prints arrays as NumPy does.
   - A literal syntax for nested arrays.
-  - Slicing syntax close to Python's (`a[1:3, :, ::-1]`).
+  - Slicing syntax close to Python's: `a⟦1:3, :, ::-1, ..., newaxis⟧`.
   - `NDArray.load` and `NDArray.save` for `.npy` files.
 - **Trusted base, written down.** It contains:
   - the Lean compiler;
@@ -167,6 +177,46 @@ The first milestones build a thin slice through every layer. Later ones widen th
 | M7 | All array API dtypes, complex numbers included; type promotion, `astype`, `finfo`, `iinfo`; `.npy` for every dtype, with a proof that reading back a written array gives it back. | Proved and tested against NumPy. |
 | M8 | First release: performance work driven by the benchmarks, documentation, a tagged `v0.1.0` of both repositories. | Benchmarks published next to NumPy's. |
 
+## Status
+
+As of 2026-12-15.
+
+| # | Status |
+|---|---|
+| M0 | Done. Both repositories and their CI; NumPy 2.5.5 pinned; `numeric-cli` and the hypothesis harness (`python/`), run in CI; `.npy` for all integer and float dtypes. |
+| M1 | Done. Shapes, the row-major bijection, `NDArray`, `ofFn`, extensionality, printing as NumPy's `str` and `repr`. |
+| M2 | Done. Broadcasting arithmetic, `reshape`, `permuteDims`, basic indexing, `sum`/`prod` with `axis` and `keepdims`, `matmul`, `.npy`; NumericTheory: vectors, matrices, `Finset.sum`, `Matrix.mul`, `Matrix.transpose`; benchmarks (`numeric-bench`, `python/bench.py`). |
+| M3 | Mostly done: full basic indexing and the indexing syntax, `expandDims`, `moveaxis`. `squeeze`, `flip` and `roll` are in progress with M6. |
+| M4 | In progress. |
+| M5 | `matmul` with promotion and batch broadcasting, `matrixTranspose`, and their Mathlib correspondence are done; `tensordot` and `vecdot` remain. |
+| M6 | In progress. |
+| M7 | In progress. |
+| M8 | Not started; first benchmark numbers below. |
+
+### Benchmarks
+
+`numeric-bench` against NumPy 2.5.5 on one machine, float64, best of 5 runs; each operation also
+sums its result. Run `lake build numeric-bench && .venv/bin/python python/bench.py`.
+
+| Operation (1000×1000 or 10⁶ entries) | Numeric (ms) | NumPy (ms) | ratio |
+|---|---|---|---|
+| elementwise add | 2.90 | 0.94 | 3.1 |
+| multiply by a scalar | 6.49 | 0.93 | 7.0 |
+| broadcast add (matrix + row) | 6.81 | 1.29 | 5.3 |
+| transpose (copy) | 5.45 | 0.84 | 6.5 |
+| sum along axis 0 | 5.48 | 0.21 | 26.7 |
+| sum along axis 1 | 4.78 | 0.21 | 22.6 |
+| sum of all entries | 1.01 | 0.20 | 5.2 |
+| slice `[::2]` (copy) | 2.31 | 0.30 | 7.6 |
+| matmul 100×100 | 3.59 | 0.04 | 80.0 |
+
+### What the differential tests taught
+
+- NumPy 2 starts its sums from the identity: `np.sum([-0.0])` is `0.0`, and `np.prod([-0.0])` is
+  `-0.0`.
+- NumPy's `reshape` treats any negative length as the unknown one, not only `-1`; Numeric does the
+  same.
+
 ## Conventions
 
 These are adapted from Hex.
@@ -177,6 +227,9 @@ These are adapted from Hex.
   live in Numeric.
 - The array representation stays private. The `get` lemmas are the simp normal form.
 - `native_decide` is banned in both repositories.
+- Files use the module system (`module`, `public import`, `@[expose] public section`) and the
+  Mathlib copyright header, as RandomDo. Arithmetic goals use `lia`, which replaces `omega`.
+- `AGENTS.md` in Numeric lists the conventions for code, specifications and tests.
 - Both repositories are tagged together. NumericTheory pins Numeric at the same tag.
 - Both track Lean and Mathlib releases together. They start on `v4.37.0-rc1`, like RandomDo, PCG64
   and Variates.
