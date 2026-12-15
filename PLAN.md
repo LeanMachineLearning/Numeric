@@ -191,26 +191,46 @@ As of 2026-12-15.
 | M5 | Done. `matmul` with promotion and batch broadcasting, `matrixTranspose`, `tensordot` (integer `axes`), `vecdot`; NumericTheory: `Matrix.mul` and `tensordot` as a finite sum. Open: `tensordot` with lists of axes. |
 | M6 | Done: `concat`, `stack`, `unstack` (with `stack_unstack`), `tile`, `repeat`; stable `sort`/`argsort` along an axis, proved to permute each lane, sort it and be stable, for lawful orders (NaNs last for floats); `searchsorted`, `nonzero`, `countNonzero`; `unique_values`, `unique_counts`, `unique_inverse`, `unique_all`, `isin`; `take`, `takeAlongAxis`, boolean masks, indexing by one integer array. Open: several index arrays at once; `isin` is quadratic. Indices are `NDArray Nat` (written as int64). |
 | M7 | Done, except the proof that reading back a written `.npy` gives the array back: complex64 and complex128 (with NumPy's FMA multiplication, Smith division and `abs`), NumPy's promotion `resultType` and the standard's table `promote?` with their properties, `canCast`, `astype`, `finfo`, `iinfo`, arithmetic with promotion on `AnyNDArray`. |
-| M8 | Started: affine gathers, the `matmul` kernel and folds without fibers (`reduceFold`) brought every benchmark below within a factor 15 of NumPy, except `matmul` (NumPy uses BLAS). Next: a blocked `matmul` kernel, a fast path for scalar operands, `ByteArray` storage for the narrow types, documentation, the `v0.1.0` tag. |
+| M8 | In progress. A performance round brought every operation of the benchmark within a factor 2 to 7 of NumPy, with the statements of all theorems unchanged. Before it, several operations were 70 to 330 times slower. The round added proved kernels (`Storage.ufold`, in-place maps and zips, broadcasting row kernels, block copies, in-place reductions and scans, a `matmul` kernel that computes four entries at a time, a merge sort on buffers that makes the same comparisons as `List.mergeSort`); `AGENTS.md` lists them. Next: `where` in place, `ByteArray` storage for the narrow types, documentation, the `v0.1.0` tag. |
 
 ### Benchmarks
 
 `numeric-bench` against NumPy 2.5.5 on one machine, float64, best of 5 runs; each operation also
 sums its result. Run `lake build numeric-bench && .venv/bin/python python/bench.py`.
 
-| Operation (1000×1000 or 10⁶ entries) | Numeric (ms) | NumPy (ms) | ratio |
-|---|---|---|---|
-| elementwise add | 2.78 | 0.85 | 3.3 |
-| multiply by a scalar | 6.22 | 0.84 | 7.4 |
-| broadcast add (matrix + row) | 6.35 | 1.18 | 5.4 |
-| transpose (copy) | 5.03 | 1.37 | 3.7 |
-| sum along axis 0 | 3.11 | 0.21 | 14.6 |
-| sum along axis 1 | 3.04 | 0.22 | 13.8 |
-| sum of all entries | 1.01 | 0.20 | 5.2 |
-| slice `[::2]` (copy) | 2.31 | 0.30 | 7.6 |
-| matmul 100×100 | 3.53 | 0.05 | 77.4 |
+| Operation (1000×1000 or 10⁶ entries) | Numeric (ms) | NumPy (ms) | ratio | before the round (ms) |
+|---|---|---|---|---|
+| elementwise add | 1.53 | 0.60–0.83 | 1.8–2.5 | 2.78 |
+| multiply by a scalar | 1.70 | 0.59–0.84 | 2.0–3.1 | 6.22 |
+| broadcast add (matrix + row) | 2.76 | 0.75–1.17 | 2.5–3.7 | 6.35 |
+| transpose (copy) | 2.82 | 0.84 | 3.4 | 5.03 |
+| sum along axis 0 | 0.67 | 0.21 | 3.2 | 3.11 |
+| sum along axis 1 | 0.54 | 0.21 | 2.5 | 3.04 |
+| sum of all entries | 0.53 | 0.20 | 2.6 | 1.01 |
+| slice `[::2]` (copy) | 1.14 | 0.31 | 3.7 | 2.31 |
+| matmul 100×100 | 0.19 | 0.05 | 3.8 | 3.53 |
+| exp | 5.52 | 4.72 | 1.2 | 6.84 |
+| mean along axis 1 | 0.57 | 0.22 | 2.6 | 4.75 |
+| max along axis 0 | 0.94 | 0.23 | 4.0 | 5.94 |
+| cumulative sum along axis 1 | 1.84 | 2.56 | 0.7 | 246 |
+| where (matrix > row) | 8.04 | 1.13 | 7.1 | 216 |
+| flip along axis 0 | 1.93 | 0.60 | 3.2 | 108 |
+| roll along axis 1 | 1.93 | 0.61 | 3.1 | 113 |
+| concat along axis 0 | 2.78 | 1.40 | 2.0 | 345 |
+| take 1000 rows | 1.93 | 0.61 | 3.2 | 193 |
+| sort along axis 1 | 23.0 | 4.5 | 5.1 | 304 |
+
+The rest of the gap comes from vector instructions and threads (NumPy calls SIMD loops and BLAS;
+Lean's C targets generic x86-64), from the out-of-line `push` when a result is built entry by
+entry, and from summation: NumPy sums contiguous data pairwise with several accumulators, while
+the specification fixes a left fold, which is latency-bound.
 
 ### What the differential tests taught
+
+- Open: `max` of a float32 array whose maximum ties `-0.0` and `0.0` (e.g.
+  `[[-0, 0, -1], [-1, -1, -1], [-1, -1, -1]]`) gives `-0.0` in NumPy, whose vectorized reduction
+  combines the entries in another order, and `0.0` in Numeric, whose specification is a left fold
+  in which the later of two tied entries wins. Found by the `thorough` profile.
 
 - NumPy 2 starts its sums from the identity: `np.sum([-0.0])` is `0.0`, and `np.prod([-0.0])` is
   `-0.0`.
