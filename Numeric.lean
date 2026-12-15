@@ -1,3 +1,10 @@
+import Numeric.Shape
+import Numeric.Storage
+import Numeric.NDArray.Basic
+import Numeric.NDArray.Broadcast
+import Numeric.NDArray.Manipulation
+import Numeric.NDArray.Reduce
+
 /-!
 # Numeric
 

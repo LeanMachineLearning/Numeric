@@ -1,3 +1,6 @@
 .lake/
+.venv/
 .DS_Store
 __pycache__/
+.hypothesis/
+.pytest_cache/
