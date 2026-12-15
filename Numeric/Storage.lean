@@ -24,6 +24,59 @@ universe u v w x
 
 namespace Numeric
 
+/-! ### Loops -/
+
+/-- Folds `f` over `i.toNat, …, n - 1`, counting with a `USize`: the loop of `ufold`. -/
+@[specialize] def uloop {β : Type v} (n : Nat) (nU : USize) (hnU : nU.toNat = n)
+    (f : (i : Nat) → i < n → β → β) (i : USize) (acc : β) : β :=
+  if h : i < nU then
+    uloop n nU hnU f (i + 1) (f i.toNat (hnU ▸ USize.lt_iff_toNat_lt.1 h) acc)
+  else acc
+termination_by n - i.toNat
+decreasing_by
+  have := USize.lt_iff_toNat_lt.1 h
+  have := nU.toNat_lt_size
+  rw [USize.toNat_add, USize.toNat_one, Nat.mod_eq_of_lt (by lia)]
+  lia
+
+/-- `Nat.fold n f init`, computed with a `USize` counter when `n` fits in a `USize`: the counter
+then costs machine arithmetic instead of `Nat` arithmetic. `ufold_eq_fold` states that the result is
+`Nat.fold n f init`. -/
+@[inline] def ufold {β : Type v} (n : Nat) (f : (i : Nat) → i < n → β → β) (init : β) : β :=
+  if hn : n < USize.size then uloop n n.toUSize (USize.toNat_ofNat_of_lt' hn) f 0 init
+  else Nat.fold n f init
+
+theorem uloop_eq_fold {β : Type v} (n : Nat) (nU : USize) (hnU : nU.toNat = n)
+    (f : (i : Nat) → i < n → β → β) :
+    ∀ (k : Nat) (i : USize) (acc : β) (hk : i.toNat + k = n),
+      uloop n nU hnU f i acc = Nat.fold k (fun j hj acc => f (i.toNat + j) (by lia) acc) acc
+  | 0, i, acc, hk => by
+    rw [uloop]
+    have h : ¬ i < nU := by rw [USize.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte, Nat.fold_zero]
+  | k + 1, i, acc, hk => by
+    rw [uloop]
+    have h : i < nU := by rw [USize.lt_iff_toNat_lt]; lia
+    have hi : (i + 1).toNat = i.toNat + 1 := by
+      have := nU.toNat_lt_size
+      rw [USize.toNat_add, USize.toNat_one, Nat.mod_eq_of_lt (by lia)]
+    simp only [h, ↓reduceDIte]
+    rw [uloop_eq_fold n nU hnU f k (i + 1) _ (by lia), Nat.fold_congr (Nat.add_comm k 1),
+      Nat.fold_add]
+    simp only [Nat.fold_succ, Nat.fold_zero, Nat.add_zero]
+    congr 1
+    funext j hj acc
+    congr 1
+    lia
+
+@[simp] theorem ufold_eq_fold {β : Type v} (n : Nat) (f : (i : Nat) → i < n → β → β) (init : β) :
+    ufold n f init = Nat.fold n f init := by
+  unfold ufold
+  split
+  · rw [uloop_eq_fold n _ _ f n 0 init (by simp)]
+    simp
+  · rfl
+
 /-- A buffer type for elements of type `α`, specified by its model `toArray : Buf → Array α`. -/
 class Storage (α : Type u) where
   /-- The buffer type. -/
@@ -44,6 +97,10 @@ class Storage (α : Type u) where
   /-- Appends an entry. -/
   push (b : Buf) (x : α) : Buf
   toArray_push (b : Buf) (x : α) : toArray (push b x) = (toArray b).push x
+  /-- Replaces the entry at a position, in place when the buffer is not shared. -/
+  set (b : Buf) (i : Nat) (x : α) (h : i < size b) : Buf
+  toArray_set (b : Buf) (i : Nat) (x : α) (h : i < size b) :
+    toArray (set b i x h) = (toArray b).set i x (size_eq b ▸ h)
 
 namespace Storage
 
@@ -60,6 +117,8 @@ namespace Storage
   toArray_empty _ := rfl
   push := Array.push
   toArray_push _ _ := rfl
+  set b i x h := b.set i x h
+  toArray_set _ _ _ _ := rfl
 
 instance : Storage Float where
   Buf := FloatArray
@@ -73,6 +132,8 @@ instance : Storage Float where
   toArray_empty _ := by simp [FloatArray.emptyWithCapacity]
   push := FloatArray.push
   toArray_push b _ := by cases b; rfl
+  set b i x h := b.set i x h
+  toArray_set b _ _ _ := by cases b; rfl
 
 instance : Storage Float32 := array Float32
 instance : Storage Bool := array Bool
@@ -88,7 +149,7 @@ instance : Storage Int16 := array Int16
 instance : Storage Int32 := array Int32
 instance : Storage Int64 := array Int64
 
-attribute [simp] toArray_empty toArray_push
+attribute [simp] toArray_empty toArray_push toArray_set
 
 variable {α : Type u} {β : Type v} {γ : Type w} {δ : Type x} [Storage α] [Storage β] [Storage γ]
 
@@ -98,7 +159,7 @@ variable {α : Type u} {β : Type v} {γ : Type w} {δ : Type x} [Storage α] [S
 
 /-- The buffer with entries `f 0, …, f (n - 1)`. -/
 @[inline] def ofFn (n : Nat) (f : Fin n → α) : Buf α :=
-  Nat.fold n (fun i h b => push b (f ⟨i, h⟩)) (empty n)
+  ufold n (fun i h b => push b (f ⟨i, h⟩)) (empty n)
 
 theorem toArray_fold_push : ∀ (n : Nat) (f : Fin n → α) (b : Buf α),
     toArray (Nat.fold n (fun i h b => push b (f ⟨i, h⟩)) b) = toArray b ++ Array.ofFn f
@@ -119,9 +180,9 @@ theorem toArray_fold_push : ∀ (n : Nat) (f : Fin n → α) (b : Buf α),
 `q * inner + l`: `outer` rows of `inner` entries, built row by row. `row q` is computed once per row. -/
 @[inline] def ofFn2 {β : Type v} (outer inner : Nat) (row : (q : Nat) → q < outer → β)
     (f : β → (l : Nat) → l < inner → α) : Buf α :=
-  Nat.fold outer (fun q hq b =>
+  ufold outer (fun q hq b =>
     let r := row q hq
-    Nat.fold inner (fun l hl b => push b (f r l hl)) b)
+    ufold inner (fun l hl b => push b (f r l hl)) b)
     (empty (outer * inner))
 
 theorem div_lt_of_lt_mul' {k outer inner : Nat} (h : k < outer * inner) : k / inner < outer := by
@@ -204,16 +265,115 @@ theorem toArray_fold_rows {β : Type v} : ∀ (outer inner : Nat) (row : (q : Na
     size (zipWith f b c h) = size b := by
   simp [zipWith]
 
+@[simp] theorem size_set (b : Buf α) (i : Nat) (x : α) (h : i < size b) :
+    size (set b i x h) = size b := by
+  simp [size_eq]
+
+/-- One step of `mapSame`: applies `f` to the entry at position `i`. -/
+@[inline] def mapSameStep (f : α → α) (b : Buf α) (i : Nat) (hi : i < size b)
+    (c : {c : Buf α // size c = size b}) : {c : Buf α // size c = size b} :=
+  ⟨set c.1 i (f (get c.1 i (by rw [c.2]; exact hi))) (by rw [c.2]; exact hi),
+    by rw [size_set, c.2]⟩
+
+/-- Applies `f` to every entry, in place when the buffer is not shared: the version of `map` for
+functions from a type to itself. -/
+@[inline] def mapSame (f : α → α) (b : Buf α) : Buf α :=
+  (ufold (size b) (mapSameStep f b) ⟨b, rfl⟩).1
+
+theorem toArray_fold_mapSameStep (f : α → α) (b : Buf α) : ∀ (k : Nat) (hk : k ≤ size b),
+    toArray (Nat.fold k (fun i h => mapSameStep f b i (by lia)) ⟨b, rfl⟩).1 =
+      (toArray b).mapFinIdx fun i x _ => if i < k then f x else x
+  | 0, _ => by
+    apply Array.ext (by simp)
+    intro i h₁ h₂
+    simp
+  | k + 1, hk => by
+    rw [Nat.fold_succ]
+    generalize hc : Nat.fold k _ _ = c
+    have ih := toArray_fold_mapSameStep f b k (by lia)
+    rw [hc] at ih
+    apply Array.ext (by simp [mapSameStep, ih])
+    intro i h₁ h₂
+    simp only [mapSameStep, toArray_set, get_eq', Array.getElem_set, ih, Array.getElem_mapFinIdx]
+    by_cases hik : k = i
+    · subst hik
+      simp
+    · simp only [hik, ↓reduceIte]
+      by_cases h : i < k
+      · simp [h, show i < k + 1 by lia]
+      · simp [h, show ¬ i < k + 1 by lia]
+
+@[simp] theorem toArray_mapSame (f : α → α) (b : Buf α) :
+    toArray (mapSame f b) = (toArray b).map f := by
+  have h := toArray_fold_mapSameStep f b (size b) (Nat.le_refl _)
+  rw [mapSame, ufold_eq_fold]
+  rw [h]
+  apply Array.ext (by simp)
+  intro i h₁ h₂
+  have : i < size b := by simp [size_eq] at h₁ ⊢; lia
+  simp [this]
+
+/-- One step of `zipWithSame`: combines the entries at position `i`. -/
+@[inline] def zipWithSameStep (f : α → β → α) (b : Buf α) (c : Buf β) (h : size b = size c)
+    (i : Nat) (hi : i < size b) (d : {d : Buf α // size d = size b}) :
+    {d : Buf α // size d = size b} :=
+  ⟨set d.1 i (f (get d.1 i (by rw [d.2]; exact hi)) (get c i (by rw [← h]; exact hi)))
+    (by rw [d.2]; exact hi), by rw [size_set, d.2]⟩
+
+/-- Combines the entries of two buffers of the same size position by position, in place in the first
+buffer when it is not shared: the version of `zipWith` for functions whose result has the type of
+their first argument. -/
+@[inline] def zipWithSame (f : α → β → α) (b : Buf α) (c : Buf β) (h : size b = size c) : Buf α :=
+  (ufold (size b) (zipWithSameStep f b c h) ⟨b, rfl⟩).1
+
+theorem toArray_fold_zipWithSameStep (f : α → β → α) (b : Buf α) (c : Buf β)
+    (h : size b = size c) : ∀ (k : Nat) (hk : k ≤ size b),
+    toArray (Nat.fold k (fun i hi => zipWithSameStep f b c h i (by lia)) ⟨b, rfl⟩).1 =
+      (toArray b).mapFinIdx fun i x hi =>
+        if i < k then f x ((toArray c)[i]'(by rw [← size_eq, ← h, size_eq]; exact hi))
+        else x
+  | 0, _ => by
+    apply Array.ext (by simp)
+    intro i h₁ h₂
+    simp
+  | k + 1, hk => by
+    rw [Nat.fold_succ]
+    generalize hd : Nat.fold k _ _ = d
+    have ih := toArray_fold_zipWithSameStep f b c h k (by lia)
+    rw [hd] at ih
+    apply Array.ext (by simp [zipWithSameStep, ih])
+    intro i h₁ h₂
+    simp only [zipWithSameStep, toArray_set, get_eq', Array.getElem_set, ih,
+      Array.getElem_mapFinIdx]
+    by_cases hik : k = i
+    · subst hik
+      simp
+    · simp only [hik, ↓reduceIte]
+      by_cases h' : i < k
+      · simp [h', show i < k + 1 by lia]
+      · simp [h', show ¬ i < k + 1 by lia]
+
+@[simp] theorem toArray_zipWithSame (f : α → β → α) (b : Buf α) (c : Buf β) (h : size b = size c) :
+    toArray (zipWithSame f b c h) = Array.zipWith f (toArray b) (toArray c) := by
+  have h₀ := toArray_fold_zipWithSameStep f b c h (size b) (Nat.le_refl _)
+  rw [zipWithSame, ufold_eq_fold]
+  rw [h₀]
+  have h' : (toArray b).size = (toArray c).size := by rw [← size_eq, ← size_eq, h]
+  apply Array.ext (by simp [h'])
+  intro i h₁ h₂
+  have : i < size b := by simp [size_eq] at h₁ ⊢; lia
+  simp [this]
+
 /-- Folds `f` over the entries, from the first to the last. -/
 @[inline] def foldl (f : δ → α → δ) (init : δ) (b : Buf α) : δ :=
-  Nat.fold (size b) (fun i h acc => f acc (get b i h)) init
+  ufold (size b) (fun i h acc => f acc (get b i h)) init
 
 /-- Folds `f` over the entries after the first one, starting from the first one, or returns `init`
 if the buffer is empty. This is the order of NumPy's reductions without an initial value. -/
 @[inline] def foldFirst (f : α → α → α) (init : α) (b : Buf α) : α :=
   let n := size b
   if h : 0 < n then
-    Nat.fold (n - 1) (fun i hi acc => f acc (get b (i + 1) (by lia))) (get b 0 h)
+    ufold (n - 1) (fun i hi acc => f acc (get b (i + 1) (by lia))) (get b 0 h)
   else init
 
 end Storage

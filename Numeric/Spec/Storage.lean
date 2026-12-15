@@ -102,7 +102,7 @@ theorem foldFirst_eq (f : α → α → α) (init : α) (b : Buf α) :
   unfold foldFirst
   have hs := size_eq b
   by_cases h : 0 < size b
-  · simp only [h, ↓reduceDIte, get_eq']
+  · simp only [h, ↓reduceDIte, get_eq', ufold_eq_fold]
     have hpos : 0 < (toArray b).size := by lia
     have key := Array.fold_getElem_succ_eq_foldl_tail (toArray b) (size b - 1) (by lia) f
       ((toArray b)[0]'hpos)
@@ -125,7 +125,7 @@ theorem foldl_eq (f : δ → α → δ) (init : δ) (b : Buf α) :
         (toArray b).foldl f init := by
     rintro n rfl
     exact Array.fold_getElem_eq_foldl _ _ _
-  simp only [foldl, get_eq']
+  simp only [foldl, get_eq', ufold_eq_fold]
   exact key _ (size_eq b)
 
 end Storage
