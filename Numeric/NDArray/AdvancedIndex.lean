@@ -272,6 +272,24 @@ of `ind`, wrapped. The slab base and the row start are computed once per slab an
 @[inline] def takeAlongBuf (src : Storage.Buf α) (ind : Array Int) (P M B N : Nat)
     (hind : ind.size = P * (M * B)) (hsrc : P * (N * B) ≤ Storage.size src)
     (hw : ∀ k (hk : k < ind.size), wrapIndex N ind[k] < N) : Storage.Buf α :=
+  if hB : B = 1 then
+    -- Rows of single entries: two loops instead of three.
+    ufold P (fun p hp acc =>
+      let base := p * N
+      let k0 := p * M
+      ufold M (fun i hi acc =>
+        Storage.push acc (Storage.get src
+          (base + wrapIndex N (ind[k0 + i]'(by
+            rw [hind, hB]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this)))
+          (by
+            have := takeAlongSame_bound (B := 1) hp (hw (p * M + i) (by
+              rw [hind, hB]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this))
+              Nat.one_pos
+            subst hB
+            simp only [Nat.mul_one, Nat.add_zero] at this hsrc
+            exact Nat.lt_of_lt_of_le this hsrc))) acc)
+      (Storage.empty (P * (M * B)))
+  else
   ufold P (fun p hp acc =>
     let base := p * (N * B)
     ufold M (fun i hi acc =>
@@ -295,7 +313,29 @@ theorem toArray_takeAlongBuf (src : Storage.Buf α) (ind : Array Int) (P M B N :
           have := takeAlongSame_bound h1 (hw k (by rw [hind]; exact hk)) h2
           rw [Nat.mod_mul_left_mod] at this
           lia)) := by
-  simp only [takeAlongBuf, ufold_eq_fold]
+  unfold takeAlongBuf
+  split
+  · rename_i hB
+    subst hB
+    simp only [ufold_eq_fold]
+    rw [Storage.toArray_fold_chunks (K := M) P _ (fun p hp i hi =>
+      (Storage.toArray src)[p * N + wrapIndex N (ind[p * M + i]'(by
+          rw [hind]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this))]'(by
+        rw [← Storage.size_eq]
+        have := takeAlongSame_bound (B := 1) hp (hw _ (by
+          rw [hind]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this))
+          Nat.one_pos
+        simp only [Nat.mul_one, Nat.add_zero] at this hsrc
+        exact Nat.lt_of_lt_of_le this hsrc))]
+    · apply Array.ext (by simp)
+      intro k h₁ h₂
+      have hk : k < P * M := by simpa using h₁
+      simp only [Array.getElem_ofFn, Storage.toArray_empty, Array.empty_append, Nat.mul_one,
+        Nat.mod_one, Nat.add_zero, Nat.div_add_mod']
+    · intro p hp acc
+      simp only [Storage.get_eq']
+      exact Storage.toArray_fold_push' M _ acc
+  simp only [ufold_eq_fold]
   rw [Storage.toArray_fold_chunks (K := M * B) P _ (fun p hp r hr =>
     (Storage.toArray src)[p * (N * B) + wrapIndex N (ind[p * (M * B) + r]'(by
         rw [hind]
