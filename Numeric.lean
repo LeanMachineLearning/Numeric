@@ -14,6 +14,7 @@ public import Numeric.NDArray.Reduce
 public import Numeric.NDArray.Linalg
 public import Numeric.NDArray.Index
 public import Numeric.NDArray.Elementwise
+public import Numeric.NDArray.Statistics
 public import Numeric.Scalar.Float
 public import Numeric.Scalar.Ops
 public import Numeric.DType

@@ -318,8 +318,8 @@ section
 
 variable [One α] [Div α]
 
-/-- The reciprocal of each entry: `1 / x`. NumPy's `reciprocal` on integers is integer division;
-the tests use floating-point arrays only. -/
+/-- The reciprocal of each entry: `1 / x`. Meant for floating-point arrays: on integers, NumPy's
+`reciprocal` is integer division with its own value at `0`. -/
 def reciprocal (a : NDArray α) : NDArray α := a.map (fun x => 1 / x)
 
 @[simp] theorem shape_reciprocal (a : NDArray α) : (reciprocal a).shape = a.shape := rfl
