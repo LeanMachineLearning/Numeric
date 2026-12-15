@@ -468,28 +468,9 @@ end Var
 
 /-! ### Cumulative sums and products -/
 
-/-- Changing the coordinate `k` of a valid multi-index of `s.set k x` to a coordinate below `y`
-gives a valid multi-index of `s.set k y`. -/
-theorem _root_.Numeric.InBounds.set {j : List Nat} {s : Shape} {k x y t : Nat}
-    (h : InBounds j (s.set k x)) (ht : t < y) : InBounds (j.set k t) (s.set k y) := by
-  induction j generalizing s k with
-  | nil =>
-    cases s with
-    | nil => simp
-    | cons n s => cases k <;> simp at h
-  | cons i j ih =>
-    cases s with
-    | nil => simp at h
-    | cons n s =>
-      cases k with
-      | zero => simp_all
-      | succ k =>
-        simp only [List.set_cons_succ, inBounds_cons_cons] at h ⊢
-        exact ⟨h.1, ih h.2⟩
-
 theorem inBounds_set_of_lt {j : List Nat} {s : Shape} {k x t : Nat} (hk : k < s.length)
     (h : InBounds j (s.set k x)) (ht : t < s[k]) : InBounds (j.set k t) s := by
-  have := h.set (y := s[k]) ht
+  have := h.set_set (n := s[k]) ht
   rwa [List.set_getElem_self] at this
 
 theorem lt_length_of_inBounds_set {j : List Nat} {s : Shape} {k x : Nat} (hk : k < s.length)
@@ -525,7 +506,7 @@ def cumulativeShape (s : Shape) (k : Nat) (hk : k < s.length) (includeInitial : 
 theorem inBounds_set_zero_of_cumulativeShape {s : Shape} {k : Nat} {hk : k < s.length}
     {includeInitial : Bool} {j : List Nat}
     (hj : InBounds j (cumulativeShape s k hk includeInitial)) : InBounds (j.set k 0) (s.set k 1) :=
-  hj.set Nat.one_pos
+  InBounds.set_set (s := s) (k := k) hj Nat.one_pos
 
 theorem getElem_lt_of_cumulativeShape {s : Shape} {k : Nat} {hk : k < s.length}
     {includeInitial : Bool} {j : List Nat}

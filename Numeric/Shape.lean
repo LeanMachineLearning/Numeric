@@ -144,6 +144,29 @@ theorem inBounds_replicate_zero (k : Nat) {n : Nat} (hn : 0 < n) :
   | zero => simp
   | succ k ih => exact ⟨hn, ih⟩
 
+/-- Replacing a coordinate by a position below `n` gives a valid multi-index of the shape whose
+length along that axis is `n`. -/
+theorem InBounds.set : {i : List Nat} → {s : Shape} → InBounds i s → {k x n : Nat} → x < n →
+    InBounds (i.set k x) (s.set k n)
+  | [], [], _, _, _, _, _ => trivial
+  | _ :: _, _ :: _, h, 0, _, _, hx => ⟨hx, h.2⟩
+  | _ :: _, _ :: _, h, _ + 1, _, _, hx => ⟨h.1, InBounds.set h.2 hx⟩
+  | [], _ :: _, h, _, _, _, _ => h.elim
+  | _ :: _, [], h, _, _, _, _ => h.elim
+
+theorem InBounds.set_set {i : List Nat} {s : Shape} {k m x n : Nat} (h : InBounds i (s.set k m))
+    (hx : x < n) : InBounds (i.set k x) (s.set k n) := by
+  have := h.set (k := k) hx
+  rwa [List.set_set] at this
+
+theorem InBounds.eraseIdx : {i : List Nat} → {s : Shape} → InBounds i s → (k : Nat) →
+    InBounds (i.eraseIdx k) (s.eraseIdx k)
+  | [], [], _, _ => by simp
+  | _ :: _, _ :: _, h, 0 => by simpa using h.2
+  | _ :: _, _ :: _, h, k + 1 => by simpa using ⟨h.1, InBounds.eraseIdx h.2 k⟩
+  | [], _ :: _, h, _ => h.elim
+  | _ :: _, [], h, _ => h.elim
+
 namespace Shape
 
 /-- The position of the multi-index `i` in the row-major enumeration of the valid multi-indices of

@@ -51,6 +51,9 @@ conventions that every change follows.
   `python/strategies.py`. `check` compares dtypes, shapes and entries; floats are compared bit for
   bit, any NaN matching any NaN, and complex numbers part by part. When NumPy raises, Numeric must
   reject. `strategies.ALL_DTYPES` lists the real data types, `DTYPES` all 13.
+* An operation on a list of arrays takes them as inputs before its other arguments (`Op` arity 0,
+  see `NumericCli.Join.listOp`). An operation with several results writes them to `OUT_0.npy`,
+  `OUT_1.npy`, …; test it with `harness_multi.check_multi`.
 * Run them with `.venv/bin/python -m pytest python -q` after `lake build numeric-cli`. The venv has
   `numpy==2.5.5`, `hypothesis` and `pytest` (`python/requirements.txt`). Use
   `HYPOTHESIS_PROFILE=thorough` before committing a new area.

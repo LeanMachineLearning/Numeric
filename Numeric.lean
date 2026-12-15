@@ -18,6 +18,11 @@ public import Numeric.NDArray.Elementwise
 public import Numeric.NDArray.Statistics
 public import Numeric.Scalar.Float
 public import Numeric.Scalar.Ops
+public import Numeric.NDArray.Join
+public import Numeric.NDArray.Sort
+public import Numeric.NDArray.Search
+public import Numeric.NDArray.Set
+public import Numeric.NDArray.AdvancedIndex
 public import Numeric.DType
 public import Numeric.Promotion
 public import Numeric.Cast
