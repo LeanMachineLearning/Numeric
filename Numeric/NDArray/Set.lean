@@ -194,6 +194,95 @@ variable [BEq α] (le : α → α → Bool) (l : List α)
 
 end Unique
 
+/-! ### Unique values of a buffer
+
+`Storage.uniqueBuf` computes the four results of `unique_all` from a stable argsort of the entries
+(`Storage.argsortLanes`), walking the sorted entries from the last one to the first as `runs` does (a
+`foldr`), with the runs stored last run first; a final pass puts them in order. -/
+
+namespace Storage
+
+variable {α : Type u} [Storage α]
+
+/-- Replaces the entry at position `i`, if there is one. -/
+@[inline] def setD (b : Buf α) (i : Nat) (x : α) : Buf α :=
+  if h : i < size b then set b i x h else b
+
+/-- The state of the walk of `uniqueBuf`: the runs found so far, last run first (their first entries,
+the positions of these entries, and their lengths), and for each position of the array processed so far,
+the number of its run counted from the last run. -/
+structure RunState (α : Type u) [Storage α] where
+  /-- The first entry of each run. -/
+  vals : Buf α
+  /-- The position of the first entry of each run. -/
+  idxs : Array Nat
+  /-- The length of each run. -/
+  cnts : Array Nat
+  /-- The number of the run of each position, counted from the last run. -/
+  inv : Array Nat
+
+variable [BEq α]
+
+/-- One step of the walk of `uniqueBuf`, at position `k` of the sorted order `perm`: the entry at
+position `perm[k]` of `b` joins the run after it if it is `==` to the next entry in sorted order, or
+starts a new run. -/
+@[inline] def runStep (b : Buf α) (x0 : α) (perm : Array Nat) (k : Nat) (st : RunState α) :
+    RunState α :=
+  let ⟨vals, idxs, cnts, inv⟩ := st
+  let i := perm[k]?.getD 0
+  let x := getD b i x0
+  if k + 1 < perm.size && (x == getD b (perm[k + 1]?.getD 0) x0) then
+    let t := cnts.size - 1
+    let c := cnts[t]?.getD 0
+    { vals := setD vals t x, idxs := idxs.setIfInBounds t i, cnts := cnts.setIfInBounds t (c + 1),
+      inv := inv.setIfInBounds i t }
+  else
+    let t := cnts.size
+    { vals := push vals x, idxs := idxs.push i, cnts := cnts.push 1, inv := inv.setIfInBounds i t }
+
+theorem size_inv_runStep (b : Buf α) (x0 : α) (perm : Array Nat) (k : Nat) (st : RunState α) :
+    (runStep b x0 perm k st).inv.size = st.inv.size := by
+  unfold runStep
+  dsimp only
+  split <;> simp
+
+/-- The walk of `uniqueBuf` over the sorted order `perm`, from its last position to its first. -/
+@[inline] def walkRuns (b : Buf α) (x0 : α) (perm : Array Nat) :
+    {st : RunState α // st.inv.size = perm.size} :=
+  ufold perm.size (fun j _ st =>
+      ⟨runStep b x0 perm (perm.size - 1 - j) st.1, by rw [size_inv_runStep, st.2]⟩)
+    ⟨⟨empty perm.size, #[], #[], Array.replicate perm.size 0⟩, by simp⟩
+
+/-- The results of `unique_all` on a buffer of `n` entries: the unique values, the positions of their
+first occurrences, the number of the unique value of each entry, and their numbers of occurrences. -/
+structure UniqueBuf (α : Type u) [Storage α] (n : Nat) where
+  /-- The unique values. -/
+  values : Buf α
+  /-- The position of the first occurrence of each unique value. -/
+  indices : Array Nat
+  /-- The number of the unique value of each entry. -/
+  inverse : Array Nat
+  /-- The number of occurrences of each unique value. -/
+  counts : Array Nat
+  size_inverse : inverse.size = n
+
+/-- The four results of `unique_all` for the stable sort by `le` (`uniqueValuesList`, …). -/
+@[specialize] def uniqueBuf (le : α → α → Bool) (b : Buf α) : UniqueBuf α (size b) :=
+  if h : size b = 0 then ⟨empty 0, #[], #[], #[], by simp [h]⟩
+  else
+    let n := size b
+    let x0 := get b 0 (by lia)
+    let perm : Array Nat := argsortLanes le 1 n 1 b (by simp [n])
+    let st := walkRuns b x0 perm
+    let r := st.1.cnts.size
+    { values := ofFn r fun j => getD st.1.vals (r - 1 - j) x0
+      indices := Array.ofFn fun j : Fin r => st.1.idxs[r - 1 - j]?.getD 0
+      inverse := st.1.inv.map (r - 1 - ·)
+      counts := Array.ofFn fun j : Fin r => st.1.cnts[r - 1 - j]?.getD 0
+      size_inverse := by rw [Array.size_map, st.2]; exact size_argsortLanes .. }
+
+end Storage
+
 /-! ### Unique values of an array -/
 
 /-- The results of `unique_all`. -/
@@ -211,43 +300,51 @@ namespace NDArray
 
 variable {α : Type u} [Storage α] [BEq α] (le : α → α → Bool) (a : NDArray α)
 
-/-- The unique values of `a`, sorted for `le`: the 1-dimensional array of `uniqueValuesList`. -/
-def uniqueValuesBy : NDArray α := ofList1 (uniqueValuesList le a.toList)
+/-- The unique values of `a`, sorted for `le`: the 1-dimensional array of `uniqueValuesList`
+(`uniqueValuesBy_eq`). -/
+@[specialize] def uniqueValuesBy : NDArray α :=
+  let u := Storage.uniqueBuf le a.buf
+  ⟨[Storage.size u.values], u.values, by simp⟩
 
-/-- The positions of the first occurrences of the unique values of `a`, in row-major order. -/
-def uniqueIndicesBy : NDArray Nat := ofList1 (uniqueIndicesList le a.toList)
+/-- The positions of the first occurrences of the unique values of `a`, in row-major order
+(`uniqueIndicesBy_eq`). -/
+@[specialize] def uniqueIndicesBy : NDArray Nat :=
+  let u := Storage.uniqueBuf le a.buf
+  ⟨[u.indices.size], u.indices, by simp; rfl⟩
 
-/-- The numbers of occurrences of the unique values of `a`. -/
-def uniqueCountsBy : NDArray Nat := ofList1 (uniqueCountsList le a.toList)
+/-- The numbers of occurrences of the unique values of `a` (`uniqueCountsBy_eq`). -/
+@[specialize] def uniqueCountsBy : NDArray Nat :=
+  let u := Storage.uniqueBuf le a.buf
+  ⟨[u.counts.size], u.counts, by simp; rfl⟩
 
-/-- The number of the unique value of each entry of `a`, with the shape of `a`. -/
-def uniqueInverseBy : NDArray Nat :=
-  ofArray a.shape (uniqueInverseList le a.toList).toArray (by simp)
+/-- The number of the unique value of each entry of `a`, with the shape of `a`
+(`getElem_uniqueInverseBy`). -/
+@[specialize] def uniqueInverseBy : NDArray Nat :=
+  let u := Storage.uniqueBuf le a.buf
+  ⟨a.shape, u.inverse, by rw [← a.size_buf]; exact u.size_inverse⟩
 
 /-- `unique_all`, with NumPy's sort order. The entries are sorted once for the four results, which
 are those of `uniqueValuesBy`, `uniqueIndicesBy`, `uniqueInverseBy` and `uniqueCountsBy`
 (`uniqueAll_values`, …). -/
-@[expose] def uniqueAll [SortOrder α] : UniqueAll α :=
-  let se := sortedEntries SortOrder.le a.toList
-  let rs := runs (fun p q : α × Nat => p.1 == q.1) se
-  { values := ofList1 (rs.map (·.1.1))
-    indices := ofList1 (rs.map (·.1.2))
-    inverseIndices := ofArray a.shape (inverseOfRuns se rs).toArray
-      (by simpa [uniqueInverseList, uniqueRuns] using length_uniqueInverse SortOrder.le a.toList)
-    counts := ofList1 (rs.map (·.2.length + 1)) }
+@[expose, specialize] def uniqueAll [SortOrder α] : UniqueAll α :=
+  let u := Storage.uniqueBuf SortOrder.le a.buf
+  { values := ⟨[Storage.size u.values], u.values, by simp⟩
+    indices := ⟨[u.indices.size], u.indices, by simp; rfl⟩
+    inverseIndices := ⟨a.shape, u.inverse, by rw [← a.size_buf]; exact u.size_inverse⟩
+    counts := ⟨[u.counts.size], u.counts, by simp; rfl⟩ }
 
 /-- `unique_values`, with NumPy's sort order. NumPy does not sort them. -/
-def uniqueValues [SortOrder α] : NDArray α := a.uniqueValuesBy SortOrder.le
+@[specialize] def uniqueValues [SortOrder α] : NDArray α := a.uniqueValuesBy SortOrder.le
 
 /-- `unique_counts`, with NumPy's sort order: the unique values and their numbers of occurrences,
 those of `uniqueValuesBy` and `uniqueCountsBy`. -/
-def uniqueCounts [SortOrder α] : NDArray α × NDArray Nat :=
+@[specialize] def uniqueCounts [SortOrder α] : NDArray α × NDArray Nat :=
   let u := a.uniqueAll
   (u.values, u.counts)
 
 /-- `unique_inverse`, with NumPy's sort order: the unique values and the number of the unique value
 of each entry, those of `uniqueValuesBy` and `uniqueInverseBy`. -/
-def uniqueInverse [SortOrder α] : NDArray α × NDArray Nat :=
+@[specialize] def uniqueInverse [SortOrder α] : NDArray α × NDArray Nat :=
   let u := a.uniqueAll
   (u.values, u.inverseIndices)
 

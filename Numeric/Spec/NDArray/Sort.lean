@@ -154,7 +154,7 @@ namespace Storage
 variable {α : Type u}
 
 /-- The `n` entries of `xs` from position `lo` (fewer at the end of `xs`). -/
-def seg (xs : Array α) (lo n : Nat) : List α := (xs.toList.drop lo).take n
+@[expose] def seg (xs : Array α) (lo n : Nat) : List α := (xs.toList.drop lo).take n
 
 @[simp] theorem seg_zero (xs : Array α) (lo : Nat) : seg xs lo 0 = [] := by simp [seg]
 
@@ -236,7 +236,7 @@ theorem seg_eq_filterMap {xs : Array α} {lo n : Nat} (h : lo + n ≤ xs.size) :
     simp [Array.getElem?_eq_getElem (show lo + n < xs.size by lia)]
 
 /-- The entries of lane `(q, r)` of a buffer with lanes of length `L` (see `sortLanes`). -/
-def laneA (xs : Array α) (L inner q r : Nat) : List α :=
+@[expose] def laneA (xs : Array α) (L inner q r : Nat) : List α :=
   (List.range L).filterMap fun k => xs[lanePos L inner q r k]?
 
 theorem lanePos_one (L q k : Nat) : lanePos L 1 q 0 k = q * L + k := by simp [lanePos]
@@ -263,6 +263,15 @@ theorem seg_eq_laneA {β : Type v} {b : Array α} {w : Array β} (F : α → β)
   apply filterMap_congr'
   intro k hk
   rw [h k (List.mem_range.1 hk)]
+
+/-- The only lane of a buffer of `n` entries, with `outer = inner = 1`, is the whole buffer. -/
+theorem laneA_flat {β : Type v} (xs : Array β) {n : Nat} (h : xs.size = n) :
+    laneA xs n 1 0 0 = xs.toList := by
+  have e : (List.range n).filterMap (fun k => xs[lanePos n 1 0 0 k]?) =
+      (List.range n).filterMap (fun k => xs[0 + k]?) := by
+    apply filterMap_congr'; intro k _; rw [lanePos_one]; simp
+  rw [laneA, e, ← seg_eq_filterMap (by lia)]
+  simp [seg, ← h, List.take_of_length_le]
 
 theorem laneA_eq_seg {β : Type v} {out w : Array β} {L inner q r : Nat}
     (hw : (q * inner + r) * L + L ≤ w.size)
