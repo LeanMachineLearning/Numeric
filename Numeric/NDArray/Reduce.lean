@@ -251,6 +251,29 @@ theorem getElem_reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
   | some m => a.reduce φ m (length_axisMask h) keepdims
   | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
 
+/-- `reduceAxes` is `reduce` with the mask of the axes. -/
+theorem reduceAxes_eq (φ : NDArray α → β) (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
+    (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    a.reduceAxes φ axis keepdims = a.reduce φ m (length_axisMask h) keepdims := by
+  unfold reduceAxes
+  split
+  · rename_i m' h'
+    rw [h] at h'
+    cases h'
+    rfl
+  · rename_i h'
+    rw [h] at h'
+    cases h'
+
+theorem axisMask_none (n : Nat) : axisMask n none = some (List.replicate n true) := rfl
+
+/-- A reduction over all axes, without `keepdims`, is the 0-dimensional array of `φ a`. -/
+theorem reduceAxes_none (φ : NDArray α → β) (a : NDArray α) :
+    a.reduceAxes φ none false = scalar (φ a) := by
+  rw [reduceAxes_eq φ a (axisMask_none a.ndim)]
+  unfold reduce
+  simp [List.all_replicate]
+
 /-- The sum of the entries along the axes `axis` (all of them if `none`): each fiber is summed from
 `0`, in row-major order. As in NumPy, the sum of `[-0.0]` is `0.0`. -/
 @[specialize] def sum [Add α] [Zero α] (a : NDArray α) (axis : Option (List Int) := none)
