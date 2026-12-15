@@ -251,6 +251,60 @@ decreasing_by
   rw [toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)]
   lia
 
+theorem toNat_add_of_lt {x y : USize} (h : x.toNat + y.toNat < USize.size) :
+    (x + y).toNat = x.toNat + y.toNat := by
+  rw [USize.toNat_add, Nat.mod_eq_of_lt h]
+
+/-- One step of `accumRow4`: replaces `out[q]` by the fold of `op q` from it over the entries of
+`b` at the positions `p₀`, `p₁`, `p₂`, `p₃`. -/
+@[inline] def accumStep4 {N : Nat} (op : (q : Nat) → q < N → β → α → β) (b : Buf α)
+    (q p₀ p₁ p₂ p₃ : Nat) (hq : q < N) (h₀ : p₀ < size b) (h₁ : p₁ < size b) (h₂ : p₂ < size b)
+    (h₃ : p₃ < size b) (out : {c : Buf β // size c = N}) : {c : Buf β // size c = N} :=
+  ⟨set out.1 q (op q hq (op q hq (op q hq (op q hq (get out.1 q (by rw [out.2]; exact hq))
+      (get b p₀ h₀)) (get b p₁ h₁)) (get b p₂ h₂)) (get b p₃ h₃))
+    (by rw [out.2]; exact hq), by rw [size_set, out.2]⟩
+
+/-- The loop of `accumRow4`, with `USize` counters: `accumStep4` at the positions `q, q + 1, …`
+below `qEnd` of `out`, reading `b` at `p + i`, `p + i + d`, `p + i + 2 * d` and `p + i + 3 * d`
+(`accumLoop4_eq_fold`). -/
+@[specialize] def accumLoop4 {N : Nat} (op : (q : Nat) → q < N → β → α → β) (b : Buf α)
+    (qEnd : USize) (hqEnd : qEnd.toNat ≤ N) (hb : size b < USize.size) (d q p : USize)
+    (hp : p.toNat + (qEnd.toNat - q.toNat) + 3 * d.toNat ≤ size b)
+    (out : {c : Buf β // size c = N}) : {c : Buf β // size c = N} :=
+  if h : q < qEnd then
+    have hq : q.toNat < qEnd.toNat := USize.lt_iff_toNat_lt.1 h
+    have h₁ : (p + d).toNat = p.toNat + d.toNat := toNat_add_of_lt (by lia)
+    have h₂ : (p + d + d).toNat = p.toNat + d.toNat + d.toNat := by
+      rw [toNat_add_of_lt (by lia), h₁]
+    have h₃ : (p + d + d + d).toNat = p.toNat + d.toNat + d.toNat + d.toNat := by
+      rw [toNat_add_of_lt (by lia), h₂]
+    accumLoop4 op b qEnd hqEnd hb d (q + 1) (p + 1) (by
+        rw [toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia),
+          toNat_add_one_of_lt (by lia)]
+        lia)
+      (accumStep4 op b q.toNat p.toNat (p + d).toNat (p + d + d).toNat (p + d + d + d).toNat
+        (by lia) (by lia) (by lia) (by lia) (by lia) out)
+  else out
+termination_by qEnd.toNat - q.toNat
+decreasing_by
+  rw [toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)]
+  lia
+
+/-- Replaces the entries of `out` at the positions `qb + i`, for `i < len`, by the fold of
+`op (qb + i)` from them over the entries of `b` at the positions `pb + i + j * d`, `j < 4`: four
+slices of `b` added at once (`accumRow4_eq_fold`). -/
+@[inline] def accumRow4 {N : Nat} (op : (q : Nat) → q < N → β → α → β) (b : Buf α)
+    (qb pb len d : Nat) (hq : qb + len ≤ N) (hp : pb + len + 3 * d ≤ size b)
+    (out : {c : Buf β // size c = N}) : {c : Buf β // size c = N} :=
+  if h : size b < USize.size ∧ qb + len < USize.size then
+    accumLoop4 op b (qb + len).toUSize (by rw [USize.toNat_ofNat_of_lt' h.2]; exact hq) h.1
+      d.toUSize qb.toUSize pb.toUSize (by
+        rw [USize.toNat_ofNat_of_lt' h.2, USize.toNat_ofNat_of_lt' (by lia),
+          USize.toNat_ofNat_of_lt' (by lia), USize.toNat_ofNat_of_lt' (by lia)]
+        lia) out
+  else Nat.fold len (fun i _ out => accumStep4 op b (qb + i) (pb + i) (pb + i + d) (pb + i + d + d)
+    (pb + i + d + d + d) (by lia) (by lia) (by lia) (by lia) (by lia) out) out
+
 /-- Replaces the entries of `out` at the positions `qb + i`, for `i < len`, by
 `op (qb + i) out[qb + i] b[pb + i]`, in place when `out` is not shared (`accumRow_eq_fold`). -/
 @[inline] def accumRow {N : Nat} (op : (q : Nat) → q < N → β → α → β) (b : Buf α)
@@ -287,6 +341,22 @@ fold of `op o` from it over the entries `r0, …, r0 + cnt - 1` of slice `o` of 
   accumRow op b (o * inner) ((o * n + (r0 + r)) * inner) inner (mul_add_le_mul_of_lt ho)
     (Nat.le_trans (block_row_le ho (by lia)) hb) out
 
+/-- The step of `reduceBlock` for the slices `r0 + 4 * g, …, r0 + 4 * g + 3` of block `o`: adds
+the four slices to block `o` of `out` with `op`, in one pass. -/
+@[inline] def reduceQuadStep (outer n inner r0 cnt : Nat)
+    (op : (q : Nat) → q < outer * inner → β → α → β) (b : Buf α) (hr : r0 + cnt ≤ n)
+    (hb : outer * n * inner ≤ size b) (o : Nat) (ho : o < outer) (g : Nat) (hg : g < cnt / 4)
+    (out : {c : Buf β // size c = outer * inner}) : {c : Buf β // size c = outer * inner} :=
+  accumRow4 op b (o * inner) ((o * n + (r0 + 4 * g)) * inner) inner inner (mul_add_le_mul_of_lt ho)
+    (by
+      have h4 : 4 * g + 4 ≤ cnt := by
+        have := Nat.div_add_mod cnt 4
+        have := Nat.mod_lt cnt (show 0 < 4 by lia)
+        lia
+      have := block_row_le (inner := inner) ho (show r0 + 4 * g + 3 < n by lia)
+      rw [show o * n + (r0 + 4 * g + 3) = o * n + (r0 + 4 * g) + 3 by lia, Nat.add_mul] at this
+      lia) out
+
 /-- A reduction of `b`, viewed as `outer` blocks of `n` slices of `inner` entries, along the
 slices: the entry `q = o * inner + i` of `out` becomes the fold of `op q` from `out[q]` over the
 entries `i` of the slices `r0, …, r0 + cnt - 1` of block `o` (`toArray_reduceBlock`). It is
@@ -299,7 +369,10 @@ adding the slices one by one to the block of `out`. -/
     (ufold outer (reduceRowStep outer n inner r0 cnt op b hr hb h1)
       (⟨out, hout⟩ : {c : Buf β // size c = outer * inner})).1
   else
-    (ufold outer (fun o ho out => ufold cnt (reduceSliceStep outer n inner r0 cnt op b hr hb o ho) out)
+    (ufold outer (fun o ho out =>
+        ufold (cnt % 4) (fun r hr' => reduceSliceStep outer n inner r0 cnt op b hr hb o ho
+            (cnt / 4 * 4 + r) (by have := Nat.div_add_mod cnt 4; lia))
+          (ufold (cnt / 4) (reduceQuadStep outer n inner r0 cnt op b hr hb o ho) out))
       (⟨out, hout⟩ : {c : Buf β // size c = outer * inner})).1
 
 end Storage
