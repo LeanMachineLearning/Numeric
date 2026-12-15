@@ -363,11 +363,32 @@ theorem select_lt {s : Shape} {axis k : Nat} (hk : k < s.getD axis 0) :
   rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (select_axis_lt hk),
     Option.getD_some] at hk
 
+/-- The affine certificate of `select`: inserting the coordinate `k` at position `axis` adds
+`k * cs[axis]` and leaves the other strides. -/
+theorem dot_insertIdx {j : List Nat} {cs : List Int} {axis k : Nat} (hax : axis < cs.length)
+    (hj : j.length + 1 = cs.length) :
+    dot (j.insertIdx axis k) cs = (k : Int) * cs[axis] + dot j (cs.eraseIdx axis) := by
+  have hl : (j.take axis).length = (cs.take axis).length := by simp; lia
+  rw [insertIdx_eq_take_cons_drop (by lia), List.eraseIdx_eq_take_drop_succ]
+  conv => lhs; rw [← take_append_getElem_cons_drop cs hax]
+  conv => rhs; rw [← List.take_append_drop axis j]
+  rw [dot_append hl, dot_append hl, dot_cons_cons]
+  lia
+
+theorem length_eraseIdx_cstrides {s : Shape} {axis : Nat} :
+    ((cstrides s).eraseIdx axis).length = (s.eraseIdx axis).length := by
+  simp [List.length_eraseIdx]
+
 /-- The subarray at position `k` along `axis`, `a[:, …, :, k]`: the entry at `j` is the entry of
-`a` at `j` with `k` inserted at position `axis`. -/
+`a` at `j` with `k` inserted at position `axis`. This is an affine gather, computed row by row. -/
 def select (a : NDArray α) (axis k : Nat) (hk : k < a.shape.getD axis 0) : NDArray α :=
-  a.gatherAxis axis (select_axis_lt hk) [] (a.shape.eraseIdx axis)
-    (by rw [List.eraseIdx_eq_take_drop_succ, List.nil_append]) fun _ _ => ⟨k, select_lt hk⟩
+  a.gatherCert (a.shape.eraseIdx axis) (fun j => j.insertIdx axis k)
+    (fun _ hj => select_inBounds hk hj) ((k : Int) * (cstrides a.shape)[axis]'(by
+      rw [length_cstrides]; exact select_axis_lt hk))
+    ((cstrides a.shape).eraseIdx axis) length_eraseIdx_cstrides fun j hj => by
+      have hax := select_axis_lt hk
+      rw [flatIndex_eq_dot, dot_insertIdx (by rw [length_cstrides]; exact hax)
+        (by rw [hj.length_eq, length_cstrides, List.length_eraseIdx_of_lt hax]; lia)]
 
 /-- Splits `a` along `axis` into the list of its subarrays `a.select axis k`, as the array API's
 `unstack`. -/

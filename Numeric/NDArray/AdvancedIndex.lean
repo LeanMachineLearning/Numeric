@@ -431,7 +431,8 @@ theorem maskIndex_inBounds {a : NDArray α} {mask : NDArray Bool}
 /-- The row-major positions of the entries of `mask` that are `true`, in increasing order. -/
 def maskPositions (mask : NDArray Bool) : Array Nat :=
   ufold mask.shape.size (fun i hi acc =>
-    if mask.toArray[i]'(by rw [size_toArray]; exact hi) then acc.push i else acc) #[]
+    if mask.toArray[i]'(by rw [size_toArray]; exact hi) then acc.push i else acc)
+    (Array.emptyWithCapacity mask.shape.size)
 
 theorem fold_maskPositions (xs : Array Bool) : ∀ (n : Nat) (hn : n ≤ xs.size),
     (Nat.fold n (fun i hi acc => if xs[i]'(by lia) then acc.push i else acc) #[]).toList =
@@ -454,7 +455,7 @@ theorem toList_maskPositions (mask : NDArray Bool) :
     (maskPositions mask).toList = ((mask.toList.zipIdx.filter (·.1)).map (·.2)) := by
   have := fold_maskPositions mask.toArray mask.shape.size (by simp)
   rw [List.take_of_length_le (by simp)] at this
-  simp only [maskPositions, ufold_eq_fold, NDArray.toList]
+  simp only [maskPositions, ufold_eq_fold, NDArray.toList, Array.emptyWithCapacity_eq]
   exact this
 
 theorem maskPositions_lt (mask : NDArray Bool) :

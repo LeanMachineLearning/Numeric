@@ -310,19 +310,12 @@ theorem stack?_eq {a : NDArray α} {rest : List (NDArray α)} {axis : Int} {k : 
 @[simp] theorem shape_select (a : NDArray α) (axis k : Nat) (hk : k < a.shape.getD axis 0) :
     (a.select axis k hk).shape = a.shape.eraseIdx axis := by
   unfold select
-  exact shape_gatherAxis ..
+  exact shape_gatherCert ..
 
 @[simp] theorem getElem_select (a : NDArray α) (axis k : Nat) (hk : k < a.shape.getD axis 0)
     (j : List Nat) (hj : InBounds j (a.select axis k hk).shape) :
-    (a.select axis k hk)[j] = a[j.insertIdx axis k]'(select_inBounds hk (by simpa using hj)) := by
-  have hj' : InBounds j (a.shape.eraseIdx axis) := by simpa using hj
-  have hax := select_axis_lt hk
-  have hl : axis ≤ j.length := by
-    rw [hj'.length_eq, List.length_eraseIdx_of_lt hax]; lia
-  have e : a.select axis k hk = a.gatherAxis axis (select_axis_lt hk) [] (a.shape.eraseIdx axis)
-      (by rw [List.eraseIdx_eq_take_drop_succ, List.nil_append]) (fun _ _ => ⟨k, select_lt hk⟩) := rfl
-  rw [getElem_of_eq e, getElem_gatherAxis]
-  exact getElem_congr (by rw [insertIdx_eq_take_cons_drop hl]; simp) _
+    (a.select axis k hk)[j] = a[j.insertIdx axis k]'(select_inBounds hk (by simpa using hj)) :=
+  getElem_gatherCert ..
 
 @[simp] theorem length_unstack (a : NDArray α) (axis : Nat) :
     (a.unstack axis).length = a.shape.getD axis 0 := by
