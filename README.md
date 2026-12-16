@@ -21,7 +21,7 @@ def v : NDArray Float := NDArray.ofArray [3] #[10, 20, 30] rfl
 
 - **Coverage**: the [Python array API standard](https://data-apis.org/array-api/latest/) first, then
   more of NumPy. See [PLAN.md](PLAN.md) for the plan, the status of each milestone and benchmarks
-  against NumPy.
+  against NumPy. [COVERAGE.md](COVERAGE.md) lists what is covered.
 - **Verification**: every operation has a theorem for the shape of its result and one for each of
   its entries, proved for every element type (so for `Float` too, with no assumption about floating
   point). The code is in `Numeric/` and the theorems about it in `Numeric/Spec/`, one file per file
