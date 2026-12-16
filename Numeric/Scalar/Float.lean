@@ -2,6 +2,20 @@
 Copyright (c) 2026 Remy Degenne. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Remy Degenne
+
+The functions `logaddexp`, `divmod`, `floorDivide` and `remainder` of this file are translated to
+Lean from NumPy 2.5.5 and modified. The original code is in
+`numpy/_core/src/npymath/npy_math_internal.h.src`, which this notice covers:
+Copyright (c) 2005-2025, NumPy Developers. All rights reserved.
+It is released under the BSD 3-Clause license, reproduced in the file LICENSES/NumPy.txt.
+
+The code of `divmod` in NumPy is itself mostly copied from CPython 3.5 (`float_divmod`, in
+`Objects/floatobject.c`), with the notice:
+Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014,
+2015 Python Software Foundation; All Rights Reserved
+It is released under the PSF License Agreement, reproduced in the file LICENSES/CPython.txt. NumPy
+returns `a / b` and `fmod a b` for `b = 0`, where CPython raises an error. The Lean version returns
+the quotient and the remainder as a pair, and calls the `fmod` of this file.
 -/
 module
 

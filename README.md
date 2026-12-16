@@ -49,3 +49,8 @@ lake build numeric-bench && .venv/bin/python python/bench.py
 ## License
 
 Apache 2.0, see [LICENSE](LICENSE).
+
+A few functions in `Numeric/Scalar/Float.lean` and `Numeric/Complex.lean` are translated from
+[NumPy](https://github.com/numpy/numpy), one of which NumPy took from
+[CPython](https://github.com/python/cpython). The headers of these files give the copyright notices
+of the original code, and [LICENSES](LICENSES) contains its licenses.
