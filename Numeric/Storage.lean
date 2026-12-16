@@ -147,7 +147,7 @@ class Storage (α : Type u) where
 namespace Storage
 
 /-- The storage of `α` in `Array α`. -/
-@[reducible] def array (α : Type u) : Storage α where
+@[reducible, inline] def array (α : Type u) : Storage α where
   Buf := Array α
   toArray := id
   ext h := h
