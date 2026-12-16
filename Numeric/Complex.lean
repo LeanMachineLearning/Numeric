@@ -2,6 +2,12 @@
 Copyright (c) 2026 Remy Degenne. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Remy Degenne
+
+The functions `div` and `abs` of this file are translated to Lean from NumPy 2.5.5 and modified.
+The original code is in `numpy/_core/src/umath/loops.c.src` and
+`numpy/_core/src/umath/loops_unary_complex.dispatch.c.src`, which this notice covers:
+Copyright (c) 2005-2025, NumPy Developers. All rights reserved.
+It is released under the BSD 3-Clause license, reproduced in the file LICENSES/NumPy.txt.
 -/
 module
 
