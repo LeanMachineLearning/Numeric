@@ -122,6 +122,64 @@ theorem percentile?_eq [Storage β] [QuantileOps α β] (a : NDArray α) (q : Fl
     (a.percentile? q axis keepdims : Option (NDArray β)) = a.quantile? (q / 100) axis keepdims := by
   rfl
 
+
+/-- `sortedNonNaN` is the merge sort of the entries in NumPy's order, without the NaNs. -/
+theorem sortedNonNaN_eq [MedianOps α β] (a : NDArray α) :
+    sortedNonNaN (β := β) a =
+      (a.toList.mergeSort SortOrder.le).filter fun x => !MedianOps.isNaN (β := β) x := by
+  rw [sortedNonNaN, sortedList_eq]
+
+/-- `nanmedian?` of a nonempty array reduces each fiber with the median of its sorted non-NaN
+entries: `medianPairSorted` on NumPy's masked path, `medianSorted` otherwise. -/
+theorem nanmedian?_eq [Storage β] [MedianOps α β] (a : NDArray α) {axis : Option (List Int)}
+    {keepdims : Bool} {m : List Bool} (h : axisMask a.ndim axis = some m) (hs : a.shape.size ≠ 0) :
+    a.nanmedian? axis keepdims = some (a.reduce (fun f =>
+      if nanmedianMasked axis m (Shape.size (reducedShape m a.shape)) then
+        medianPairSorted (sortedNonNaN (β := β) f)
+      else medianSorted (sortedNonNaN (β := β) f)) m (length_axisMask h) keepdims) := by
+  unfold nanmedian?
+  split
+  · rename_i h'; rw [h] at h'; cases h'
+  · rename_i m' h'
+    have : m' = m := by rw [h] at h'; exact (Option.some.inj h').symm
+    subst this
+    simp only [hs, ↓reduceIte]
+    split <;> simp_all
+
+/-- `nanmedian?` of an empty array is NaN everywhere. -/
+theorem nanmedian?_empty [Storage β] [MedianOps α β] (a : NDArray α) {axis : Option (List Int)}
+    {keepdims : Bool} {m : List Bool} (h : axisMask a.ndim axis = some m) (hs : a.shape.size = 0) :
+    a.nanmedian? axis keepdims = some (full (reduceShape m a.shape keepdims) (MedianOps.nan α)) := by
+  unfold nanmedian?
+  split
+  · rename_i h'; rw [h] at h'; cases h'
+  · rename_i m' h'
+    have : m' = m := by rw [h] at h'; exact (Option.some.inj h').symm
+    subst this
+    simp only [hs, ↓reduceIte]
+
+/-- `nanquantile?` at a valid `q` of a nonempty array reduces each fiber with the quantile of its
+sorted non-NaN entries. -/
+theorem nanquantile?_eq [Storage β] [QuantileOps α β] (a : NDArray α) {q : Float}
+    {axis : Option (List Int)} {keepdims : Bool} {m : List Bool} (hq : validQuantile q = true)
+    (h : axisMask a.ndim axis = some m) (hs : a.shape.size ≠ 0) :
+    a.nanquantile? q axis keepdims = some (a.reduce
+      (fun f => quantileSorted (sortedNonNaN (β := β) f) q) m (length_axisMask h) keepdims) := by
+  unfold nanquantile?
+  simp only [hq, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  split
+  · rename_i h'; rw [h] at h'; cases h'
+  · rename_i m' h'
+    have : m' = m := by rw [h] at h'; exact (Option.some.inj h').symm
+    subst this
+    simp only [hs, ↓reduceIte]
+
+theorem nanpercentile?_eq [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
+    (axis : Option (List Int)) (keepdims : Bool) :
+    (a.nanpercentile? q axis keepdims : Option (NDArray β)) =
+      a.nanquantile? (q / 100) axis keepdims := by
+  rfl
+
 end NDArray
 
 end Numeric

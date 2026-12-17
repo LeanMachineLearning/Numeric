@@ -136,6 +136,18 @@ Meaningful for `xs ≠ []` (NumPy raises otherwise). -/
         let i := p.toUInt64.toNat
         QuantileOps.lerp (xs.getD i last) (xs.getD (i + 1) last) (v - p)
 
+/-- NumPy's `median` of the sorted entries `xs` through masked arrays (`numpy.ma.median`, which
+`nanmedian` uses along an axis shorter than `600` of an array that keeps an axis): the sum of the
+two middle entries divided by `2`, where the middle entry counts twice when there is an odd number
+of entries (so that `[1e308]` has the median `inf`). NaN for no entries. -/
+@[expose] def medianPairSorted [MedianOps α β] (xs : List α) : β :=
+  match xs.getLast? with
+  | none => MedianOps.nan α
+  | some last =>
+    let n := xs.length
+    if n % 2 = 1 then MedianOps.mean2 (xs.getD (n / 2) last) (xs.getD (n / 2) last)
+    else MedianOps.mean2 (xs.getD (n / 2 - 1) last) (xs.getD (n / 2) last)
+
 /-- Whether `q` is a valid quantile: `0 ≤ q ≤ 1` (not NaN). -/
 @[expose] def validQuantile (q : Float) : Bool := 0 ≤ q && q ≤ 1
 
@@ -172,6 +184,52 @@ def quantile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
 def percentile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   a.quantile? (q / 100) axis keepdims
+
+/-- The non-NaN entries of `a` sorted in NumPy's order. -/
+def sortedNonNaN [MedianOps α β] (a : NDArray α) : List α :=
+  a.sortedList.filter fun x => !MedianOps.isNaN (β := β) x
+
+/-- Whether NumPy's `nanmedian` takes its masked-array path: along given axes (not all of them),
+when the reduced fibers have fewer than `600` entries. -/
+@[expose] def nanmedianMasked (axis : Option (List Int)) (m : List Bool) (n : Nat) : Bool :=
+  axis.isSome && m.any (· == false) && n < 600
+
+/-- NumPy's `nanmedian(a, axis, keepdims)`: the median of the non-NaN entries of each fiber, NaN if
+there are none (`medianSorted`, or `medianPairSorted` on NumPy's masked-array path). NaNs everywhere
+for an empty array. `none` if an axis is out of range or repeated. -/
+def nanmedian? [Storage β] [MedianOps α β] (a : NDArray α) (axis : Option (List Int) := none)
+    (keepdims : Bool := false) : Option (NDArray β) :=
+  match h : axisMask a.ndim axis with
+  | none => none
+  | some m =>
+    if a.shape.size = 0 then some (full (reduceShape m a.shape keepdims) (MedianOps.nan α))
+    else if nanmedianMasked axis m (Shape.size (reducedShape m a.shape)) then
+      some (a.reduce (fun f => medianPairSorted (sortedNonNaN (β := β) f)) m (length_axisMask h)
+        keepdims)
+    else
+      some (a.reduce (fun f => medianSorted (sortedNonNaN (β := β) f)) m (length_axisMask h)
+        keepdims)
+
+/-- NumPy's `nanquantile(a, q, axis, keepdims)` for a scalar `q ∈ [0, 1]` (method `linear`): the
+quantile of the non-NaN entries of each fiber, NaN if there are none. NaNs everywhere for an empty
+array. `none` where NumPy raises: `q` outside `[0, 1]`, or an axis out of range or repeated. (NumPy
+also returns NaNs for an empty boolean array, which has no `QuantileOps`: that is `nanmedian?`.) -/
+def nanquantile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
+    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
+  if !validQuantile q then none
+  else
+    match h : axisMask a.ndim axis with
+    | none => none
+    | some m =>
+      if a.shape.size = 0 then some (full (reduceShape m a.shape keepdims) (MedianOps.nan α))
+      else
+        some (a.reduce (fun f => quantileSorted (sortedNonNaN (β := β) f) q) m (length_axisMask h)
+          keepdims)
+
+/-- NumPy's `nanpercentile(a, q, axis, keepdims)`: `nanquantile` at `q / 100`. -/
+def nanpercentile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
+    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
+  a.nanquantile? (q / 100) axis keepdims
 
 end NDArray
 

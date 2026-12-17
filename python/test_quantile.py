@@ -70,3 +70,44 @@ def test_examples():
     check("quantile", [e], [float_arg(0.5), "1", "false"], lambda: np.quantile(e, 0.5, axis=1))
     f = np.array([3.0, 1.0, 2.0, 5.0], dtype=np.float32)
     check("percentile", [f], [float_arg(33.0), "none", "false"], lambda: np.percentile(f, 33.0))
+
+
+# --- the nan versions ------------------------------------------------------------------------------
+
+@st.composite
+def nan_cases(draw):
+    """Arrays with NaNs, along axes of any length (NumPy's nanmedian takes another path below 600
+    entries)."""
+    dt = draw(DTYPES)
+    if np.dtype(dt).kind == "f":
+        width = np.dtype(dt).itemsize * 8
+        elems = st.one_of(st.floats(width=width), st.just(float("nan")))
+        s = draw(st.sampled_from([draw(SMALL_SHAPES), (2, 601), (601,)]))
+        a = draw(hnp.arrays(dt, s, elements=elems))
+    else:
+        a = draw(SMALL_SHAPES.flatmap(lambda s: arrays(dt, s)))
+    return a, draw(axes_for(a.ndim)), draw(st.booleans())
+
+
+@given(nan_cases())
+def test_nanmedian(case):
+    a, axes, keepdims = case
+    check("nanmedian", [a], [axes_arg(axes), str(keepdims).lower()],
+          lambda: numpy_call(lambda: np.nanmedian(a, axis=axis_kw(axes), keepdims=keepdims)))
+
+
+@given(nan_cases(), QS, st.sampled_from(["nanquantile", "nanpercentile"]))
+def test_nanquantile(case, q, op):
+    a, axes, keepdims = case
+    qq = q * 100 if op == "nanpercentile" else q
+    fn = getattr(np, op)
+    check(op, [a], [float_arg(qq), axes_arg(axes), str(keepdims).lower()],
+          lambda: numpy_call(lambda: fn(a, qq, axis=axis_kw(axes), keepdims=keepdims)))
+
+
+def test_nanmedian_examples():
+    for a, ax in [(np.array([[1e308]]), "1"), (np.array([[-0.0, -0.0]]), "1"),
+                  (np.array([[np.nan, np.nan]]), "1"), (np.array([1e308, 1e308, 1e308]), "none"),
+                  (np.zeros((0, 3)), "1"), (np.array([[1.0, np.nan, 3.0, 5.0]]), "1")]:
+        axis = None if ax == "none" else int(ax)
+        check("nanmedian", [a], [ax, "false"], lambda: numpy_call(lambda: np.nanmedian(a, axis=axis)))

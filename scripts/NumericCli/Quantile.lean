@@ -69,7 +69,21 @@ def quantileOp (name : String)
     (f : {α β : Type} → [Storage α] → [SortOrder α] → [Storage β] → [QuantileOps α β] →
       NDArray α → Float → Option (List Int) → Bool → Option (NDArray β)) : Op :=
   ⟨name, 1, fun out ins args => match ins, args with
-    | [a], [q, axes, keepdims] => withQuantile a fun {α β} _ _ _ _ _ (x : NDArray α) => do
+    | [a], [q, axes, keepdims] =>
+      -- NumPy's `nanquantile` of an empty boolean array is NaN (its shortcut for empty arrays runs
+      -- before the arithmetic that rejects booleans): the `nanmedian` of the empty array.
+      if name.startsWith "nan" && a.dtype == .bool && a.shape.size == 0 then
+        withMedian a fun {α β} _ _ _ _ _ (x : NDArray α) => do
+          let some q := parseFloat q | reject s!"bad quantile {q}"
+          let q := if name == "nanpercentile" then q / 100 else q
+          let some axes := parseAxes axes | reject s!"bad axes {axes}"
+          let some keepdims := parseBool keepdims | reject s!"bad flag {keepdims}"
+          if !validQuantile q then reject "invalid quantile" else
+          match (x.nanmedian? axes keepdims : Option (NDArray β)) with
+          | some r => write out r
+          | none => reject s!"invalid axes {axes}"
+      else
+      withQuantile a fun {α β} _ _ _ _ _ (x : NDArray α) => do
       let some q := parseFloat q | reject s!"bad quantile {q}"
       let some axes := parseAxes axes | reject s!"bad axes {axes}"
       let some keepdims := parseBool keepdims | reject s!"bad flag {keepdims}"
@@ -88,7 +102,17 @@ def ops : List Op := [
       | some r => write out r
       | none => reject s!"invalid axes {axes}"
     | _, _ => reject "expected one input and the arguments axes and keepdims"⟩,
+  ⟨"nanmedian", 1, fun out ins args => match ins, args with
+    | [a], [axes, keepdims] => withMedian a fun {α β} _ _ _ _ _ (x : NDArray α) => do
+      let some axes := parseAxes axes | reject s!"bad axes {axes}"
+      let some keepdims := parseBool keepdims | reject s!"bad flag {keepdims}"
+      match (x.nanmedian? axes keepdims : Option (NDArray β)) with
+      | some r => write out r
+      | none => reject s!"invalid axes {axes}"
+    | _, _ => reject "expected one input and the arguments axes and keepdims"⟩,
   quantileOp "quantile" fun x q axes keepdims => x.quantile? q axes keepdims,
-  quantileOp "percentile" fun x q axes keepdims => x.percentile? q axes keepdims]
+  quantileOp "percentile" fun x q axes keepdims => x.percentile? q axes keepdims,
+  quantileOp "nanquantile" fun x q axes keepdims => x.nanquantile? q axes keepdims,
+  quantileOp "nanpercentile" fun x q axes keepdims => x.nanpercentile? q axes keepdims]
 
 end NumericCli.Quantile
