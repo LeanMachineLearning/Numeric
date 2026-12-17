@@ -64,19 +64,34 @@ theorem wrapIndex_lt {n : Nat} {x : Int} (h1 : -(n : Int) ≤ x) (h2 : x < n) : 
 /-- The entries of `ind` are valid indices along an axis of length `n`: `-n ≤ x < n`. -/
 @[expose] def IndicesIn (ind : NDArray Int) (n : Nat) : Prop := ∀ x ∈ ind.toList, -(n : Int) ≤ x ∧ x < n
 
-/-- Whether all the entries of `xs` lie in `[lo, hi)`, in one loop over the entries. -/
-@[expose] def allIn (xs : Array Int) (lo hi : Int) : Bool :=
+/-- Whether all the entries of `xs` lie in `[lo, hi)`. This is the specification; the code is
+`allInImpl` (`allIn_eq_allInImpl`). -/
+@[expose] noncomputable def allIn (xs : Array Int) (lo hi : Int) : Bool :=
+  xs.toList.all fun x => decide (lo ≤ x) && decide (x < hi)
+
+/-- `allIn`, in one loop over the entries. -/
+def allInImpl (xs : Array Int) (lo hi : Int) : Bool :=
   ufold xs.size (fun i h acc => acc && (decide (lo ≤ xs[i]) && decide (xs[i] < hi))) true
 
-theorem allIn_iff (xs : Array Int) (lo hi : Int) :
-    allIn xs lo hi = true ↔ ∀ x ∈ xs.toList, lo ≤ x ∧ x < hi := by
-  rw [allIn, ufold_eq_fold, Nat.fold_and_le_and_lt_eq_true_iff xs lo hi xs.size (Nat.le_refl _)]
+theorem allInImpl_iff (xs : Array Int) (lo hi : Int) :
+    allInImpl xs lo hi = true ↔ ∀ x ∈ xs.toList, lo ≤ x ∧ x < hi := by
+  rw [allInImpl, ufold_eq_fold, Nat.fold_and_le_and_lt_eq_true_iff xs lo hi xs.size (Nat.le_refl _)]
   constructor
   · intro h x hx
     obtain ⟨i, hi', rfl⟩ := List.mem_iff_getElem.1 hx
     simpa using h i (by simpa using hi')
   · intro h i hi'
     exact h _ (by simp)
+
+theorem allIn_iff (xs : Array Int) (lo hi : Int) :
+    allIn xs lo hi = true ↔ ∀ x ∈ xs.toList, lo ≤ x ∧ x < hi := by
+  rw [allIn, List.all_eq_true]
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+
+/-- The code of `allIn` computes `allIn`. -/
+@[csimp] theorem allIn_eq_allInImpl : @allIn = @allInImpl := by
+  funext xs lo hi
+  exact Bool.eq_iff_iff.2 ((allIn_iff xs lo hi).trans (allInImpl_iff xs lo hi).symm)
 
 /-- Checked in one loop over the entries, without building a list. -/
 instance (ind : NDArray Int) (n : Nat) : Decidable (IndicesIn ind n) :=
@@ -174,13 +189,51 @@ def takeBy (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.sha
       rw [← hn]; exact IndicesIn.wrapIndex_lt_toArray h _⟩
 
 /-- The positions `ind` along `axis`, as the array API's `take` (with index arrays of any shape, as
-NumPy): the entry of the result at `j` is the entry of `a` at `j` with the coordinates of `ind`
-replaced by the entry of `ind` they designate. Each output row of the axes after `axis` is copied
-as a contiguous block. -/
-def take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
+NumPy): the entry of the result at `j` is the entry of `a` at `takeSource`, `j` with the coordinates
+of `ind` replaced by the entry of `ind` they designate. This is the specification; the code is
+`takeImpl` (`take_eq_takeImpl`). -/
+@[expose] noncomputable def take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
+    (h : IndicesIn ind (a.shape.getD axis 0)) : NDArray α :=
+  a.gather (takeShape a.shape ind.shape axis) (takeSource (a.shape.getD axis 0) ind axis)
+    fun _ hj => inBounds_takeSource hax h hj
+
+/-- `take`, with each output row of the axes after `axis` copied as a contiguous block. -/
+def takeImpl (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
     (h : IndicesIn ind (a.shape.getD axis 0)) : NDArray α :=
   a.takeBy ind axis hax (a.shape.getD axis 0) (by
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax, Option.getD_some]) h
+
+@[simp] theorem shape_takeImpl (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
+    (h : IndicesIn ind (a.shape.getD axis 0)) :
+    (a.takeImpl ind axis hax h).shape = takeShape a.shape ind.shape axis := by
+  unfold takeImpl takeBy
+  exact shape_gatherAxis ..
+
+theorem getElem_takeImpl (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
+    (h : IndicesIn ind (a.shape.getD axis 0)) (j : List Nat)
+    (hj : InBounds j (a.takeImpl ind axis hax h).shape) :
+    (a.takeImpl ind axis hax h)[j] =
+      a[j.take axis ++ wrapIndex (a.shape.getD axis 0)
+          (ind[(j.drop axis).take ind.ndim]'(takeShape_parts hax (by simpa using hj)).2.1) ::
+        j.drop (axis + ind.ndim)]'(take_inBounds hax h (by simpa using hj)
+          (takeShape_parts hax (by simpa using hj)).2.1) := by
+  have hax' : axis < a.shape.length := hax
+  have hn : a.shape.getD axis 0 = a.shape[axis] := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax', Option.getD_some]
+  have e : a.takeImpl ind axis hax h = a.takeBy ind axis hax' (a.shape.getD axis 0) hn h := rfl
+  rw [getElem_of_eq e]
+  refine (getElem_gatherAxis a axis hax' ind.shape _ rfl _ j _).trans ?_
+  refine getElem_congr ?_ _
+  simp only [ndim, getElem_eq_toArray]
+
+/-- The code of `take` computes `take`. -/
+@[csimp] theorem take_eq_takeImpl : @take = @takeImpl := by
+  funext α _ a ind axis hax h
+  apply NDArray.ext (by rw [shape_takeImpl]; rfl)
+  intro j hj _
+  rw [getElem_takeImpl]
+  simp only [take, getElem_gather]
+  exact getElem_congr (takeSource_eq hax _ hj) _
 
 /-- `take` as in NumPy: along `axis`, possibly negative, or of the flattened array if `axis` is
 `none`; a 0-dimensional array accepts the axes `0` and `-1`, and is then flattened. Returns `none`

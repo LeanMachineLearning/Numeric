@@ -59,8 +59,7 @@ variable {α : Type u} [Storage α]
 @[simp] theorem shape_take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
     (h : IndicesIn ind (a.shape.getD axis 0)) :
     (a.take ind axis hax h).shape = takeShape a.shape ind.shape axis := by
-  unfold take takeBy
-  exact shape_gatherAxis ..
+  rfl
 
 theorem getElem_take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
     (h : IndicesIn ind (a.shape.getD axis 0)) (j : List Nat) (hj : InBounds j (a.take ind axis hax h).shape) :
@@ -68,14 +67,8 @@ theorem getElem_take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : ax
       a[j.take axis ++ wrapIndex (a.shape.getD axis 0)
           (ind[(j.drop axis).take ind.ndim]'(takeShape_parts hax (by simpa using hj)).2.1) ::
         j.drop (axis + ind.ndim)]'(take_inBounds hax h (by simpa using hj) (takeShape_parts hax (by simpa using hj)).2.1) := by
-  have hax' : axis < a.shape.length := hax
-  have hn : a.shape.getD axis 0 = a.shape[axis] := by
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax', Option.getD_some]
-  have e : a.take ind axis hax h = a.takeBy ind axis hax' (a.shape.getD axis 0) hn h := rfl
-  rw [getElem_of_eq e]
-  refine (getElem_gatherAxis a axis hax' ind.shape _ rfl _ j _).trans ?_
-  refine getElem_congr ?_ _
-  simp only [ndim, getElem_eq_toArray]
+  simp only [take, getElem_gather]
+  exact getElem_congr (takeSource_eq hax _ hj) _
 
 /-- `take?` succeeds along a valid axis of an array with axes, with valid indices. -/
 theorem take?_eq {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} (hnd : a.ndim ≠ 0)

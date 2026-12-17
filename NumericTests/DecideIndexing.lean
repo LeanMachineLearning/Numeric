@@ -53,7 +53,17 @@ example : a23.fillIndex [.index 1, .range 0 2 2] valid_index_one_step_two 0 =
 example : a23.index [.range 0 1 2, .range 0 1 3] ⟨fun _ _ => ⟨by lia, by lia⟩,
     fun _ _ => ⟨by lia, by lia⟩, trivial⟩ = a23 := by decide +kernel
 
-/-! ### Advanced indexing: `takeAlongAxis` and boolean masks -/
+/-! ### Advanced indexing: `take`, `takeAlongAxis` and boolean masks -/
+
+-- `take(a23, [[2, -3]], axis=1)` and `take(a23, [1, 1, 0], axis=0)`.
+example : a23.take (NDArray.ofArray [1, 2] #[2, -3] rfl) 1 (by decide) (by decide +kernel) =
+    NDArray.ofArray [2, 1, 2] #[3, 1, 6, 4] rfl := by decide +kernel
+example : a23.take (NDArray.ofArray [3] #[1, 1, 0] rfl) 0 (by decide) (by decide +kernel) =
+    NDArray.ofArray [3, 3] #[4, 5, 6, 4, 5, 6, 1, 2, 3] rfl := by decide +kernel
+
+-- The check of the indices: `-3 ≤ x < 3` for every entry.
+example : allIn #[2, -3, 0] (-3) 3 = true := by decide +kernel
+example : allIn #[2, 3] (-3) 3 = false := by decide +kernel
 
 /-- `[[0, 2, 1], [-1, 0, 0]]`: indices along the last axis of `a23`, negative ones counting from the
 end. -/
