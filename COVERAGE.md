@@ -116,12 +116,12 @@ Partly covered: each row names what is done and what is missing.
 | Area | Status | Examples |
 |---|---|---|
 | Indexing | partial | Done: several integer arrays and masks at once (`indexArrays?`), `argwhere`. Missing: `put`, `place`, `ix_` |
-| Manipulation | partial | Done: `split`, `array_split`, `hsplit`, `vsplit`, `dsplit`, `vstack`, `hstack`, `dstack`, `column_stack`, `pad` (modes constant, edge, reflect, symmetric, wrap), `swapaxes`, `ravel`, `atleast_1d`, `atleast_2d`, `atleast_3d`, `insert`, `delete`, `append`. Missing: `resize`, `trim_zeros`, `pad` with other modes or per-axis constants |
+| Manipulation | partial | Done: `split`, `array_split`, `hsplit`, `vsplit`, `dsplit`, `vstack`, `hstack`, `dstack`, `column_stack`, `pad` (modes constant, edge, reflect, symmetric, wrap), `swapaxes`, `ravel`, `atleast_1d`, `atleast_2d`, `atleast_3d`, `insert`, `delete`, `append`. `resize`, `trim_zeros`. Missing: `pad` with other modes or per-axis constants |
 | Creation | partial | Done: `logspace`, `geomspace`, `diag`, `identity`. Missing: `fromfunction`, `logspace`/`geomspace` with array arguments or `dtype` |
 | Elementwise | partial | Missing: `round` with `decimals`, `cbrt`, `exp2`, `fmod`, `divmod`, `modf`, `gcd`, `lcm`, `ldexp`, `frexp`, `degrees`, `radians`, `sinc`, `heaviside` (some exist as scalar functions in `Numeric/Scalar/`) |
 | Linear algebra | partial | Done: `dot`, `inner`, `vdot`, `outer`, `kron`, `trace`, `diagonal`. Missing: `einsum`, `numpy.linalg` (the extension above) |
 | Statistics | partial | Done: `median`, `percentile`, `quantile` (method `linear`, scalar `q`), `ptp`, `bincount`, `digitize`, `nansum`, `nanprod`, `nancumsum`, `nancumprod`, `nanmax`, `nanmin`, `nanargmax`, `nanargmin`, `nanmedian`, `nanquantile`, `nanpercentile`. Missing: `average`, `cov`, `corrcoef`, `histogram`, `nanmean`, `nanvar`, `nanstd`, the other quantile methods, array `q` |
-| Sorting and searching | missing | `partition`, `argpartition`, `lexsort` |
+| Sorting and searching | partial | `lexsort` (1-dimensional keys) done. Missing: `partition`, `argpartition` |
 | Comparison | done | `isclose`, `allclose`, `array_equal` (with `equal_nan`), `array_equiv` |
 | Random | missing | `numpy.random`, planned on PCG64 and Variates |
 | FFT | missing | `numpy.fft` |
