@@ -80,11 +80,13 @@ theorem of_reflBEq (α : Type) [HasNaN α] [BEq α] [ReflBEq α] (h : ∀ x : α
 
 end LawfulHasNaN
 
-/-! The NaNs of `Float` and `Float32` are the floats not `==` to themselves (`Float.beq_self_eq_not_isNaN`); the
-integer types and `Bool` have no NaN. -/
+/-! The NaNs of `Float` and `Float32` are the floats not `==` to themselves
+(`Float.beq_self_eq_not_isNaN`); the integer types and `Bool` have no NaN. -/
 
-instance : LawfulHasNaN Float := ⟨fun x => by rw [Float.beq_self_eq_not_isNaN]; simp [HasNaN.isNaN]⟩
-instance : LawfulHasNaN Float32 := ⟨fun x => by rw [Float32.beq_self_eq_not_isNaN]; simp [HasNaN.isNaN]⟩
+instance : LawfulHasNaN Float :=
+  ⟨fun x => by rw [Float.beq_self_eq_not_isNaN]; simp [HasNaN.isNaN]⟩
+instance : LawfulHasNaN Float32 :=
+  ⟨fun x => by rw [Float32.beq_self_eq_not_isNaN]; simp [HasNaN.isNaN]⟩
 instance : LawfulHasNaN Bool := .of_reflBEq Bool fun _ => rfl
 instance : LawfulHasNaN Int8 := .of_reflBEq Int8 fun _ => rfl
 instance : LawfulHasNaN Int16 := .of_reflBEq Int16 fun _ => rfl

@@ -32,8 +32,9 @@ namespace Nat
 exactly when all these tests hold. -/
 theorem fold_and_le_and_lt_eq_true_iff (xs : Array Int) (lo hi : Int) :
     ∀ (k : Nat) (hk : k ≤ xs.size),
-    Nat.fold k (fun i h acc => acc && (decide (lo ≤ xs[i]'(by lia)) && decide (xs[i]'(by lia) < hi)))
-        true = true ↔ ∀ i (hi' : i < k), lo ≤ xs[i]'(by lia) ∧ xs[i]'(by lia) < hi
+    Nat.fold k (fun i h acc =>
+        acc && (decide (lo ≤ xs[i]'(by lia)) && decide (xs[i]'(by lia) < hi))) true = true ↔
+      ∀ i (hi' : i < k), lo ≤ xs[i]'(by lia) ∧ xs[i]'(by lia) < hi
   | 0, _ => by simp
   | k + 1, hk => by
     rw [Nat.fold_succ, Bool.and_eq_true, fold_and_le_and_lt_eq_true_iff xs lo hi k (by lia)]
@@ -84,8 +85,8 @@ theorem fold_push_eq_append_replicate (x : Nat) : ∀ (r : Nat) (acc : Array Nat
     rw [Nat.fold_succ, Array.size_setIfInBounds]
     exact size_fold_setIfInBounds N (fun k hk => P k (by lia)) (fun k hk => V k (by lia)) xs
 
-/-- In a fold that writes `V k` at position `P k` at step `k`, a position that no write reaches keeps
-its entry. -/
+/-- In a fold that writes `V k` at position `P k` at step `k`, a position that no write reaches
+keeps its entry. -/
 theorem getElem_fold_setIfInBounds_of_forall_ne : ∀ (N : Nat) (P : (k : Nat) → k < N → Nat)
     (V : (k : Nat) → k < N → β) (xs : Array β) (x : Nat)
     (hx : x < (Nat.fold N (fun k hk acc => acc.setIfInBounds (P k hk) (V k hk)) xs).size),
@@ -166,8 +167,8 @@ theorem fold_induction {β : Type v} {n : Nat} (f : (i : Nat) → i < n → β �
     rw [Nat.fold_succ]
     exact hs k (by lia) _ (ih (by lia))
 
-/-- Folding `op` over the values `g i` from `xs.foldl op x` is folding `op` over `xs` with the values
-`g i` pushed. -/
+/-- Folding `op` over the values `g i` from `xs.foldl op x` is folding `op` over `xs` with the
+values `g i` pushed. -/
 theorem fold_op_eq_foldl_fold_push {δ : Type x} (op : δ → α → δ) :
     ∀ (n : Nat) (g : (i : Nat) → i < n → α) (xs : Array α) (x : δ),
     Nat.fold n (fun i h acc => op acc (g i h)) (xs.foldl op x) =
@@ -257,8 +258,9 @@ theorem fold_getElem_succ_eq_foldl_tail (xs : Array α) (n : Nat) (hn : n + 1 = 
     Nat.fold n (fun i h acc => f acc (xs[i + 1]'(by lia))) init = xs.toList.tail.foldl f init := by
   rw [Nat.fold_eq_finRange_foldl]
   have h : (List.finRange n).map (fun i => xs[i.val + 1]'(by lia)) = xs.toList.tail := by
-    apply List.ext_getElem
-      (by simp only [List.length_map, List.length_finRange, List.length_tail, Array.length_toList]; lia)
+    apply List.ext_getElem (by
+      simp only [List.length_map, List.length_finRange, List.length_tail, Array.length_toList]
+      lia)
     intro i h₁ h₂
     rw [List.getElem_map, List.getElem_tail]
     simp

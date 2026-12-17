@@ -26,9 +26,9 @@ their code needs, are in `Numeric.NDArray.Statistics`.
 
 The theorems on the order of the results assume `LawfulNaNOrder α` (`Numeric.Spec.FloatOrder`): the
 order laws of IEEE 754, where a NaN is an element `x` with `(x == x) = false` (for floats, exactly
-the `x` with `x.isNaN`, by `Float.beq_self_eq_not_isNaN`). The integer types, `Bool`, `Float` and `Float32` satisfy
-them, and so do `Complex Float` and `Complex Float32` with NumPy's lexicographic order, a complex
-number being NaN when a part is (`LawfulNaNOrder.complex`).
+the `x` with `x.isNaN`, by `Float.beq_self_eq_not_isNaN`). The integer types, `Bool`, `Float` and
+`Float32` satisfy them, and so do `Complex Float` and `Complex Float32` with NumPy's lexicographic
+order, a complex number being NaN when a part is (`LawfulNaNOrder.complex`).
 
 ## Maximum and minimum
 
@@ -708,13 +708,14 @@ theorem LawfulNaNOrder.complex (α : Type) [ComplexFloat α] [LawfulNaNOrder α]
 /-- NumPy's order on `Complex Float` satisfies the order laws, a NaN being a number with a NaN part.
 So the theorems on `max?`, `min?`, `argmax?` and `argmin?` apply to complex arrays. -/
 instance : LawfulNaNOrder (Complex Float) :=
-  LawfulNaNOrder.complex Float (fun x => by show x.isNaN = _; rw [Float.beq_self_eq_not_isNaN]; simp)
-    Float.beq_iff_le_and_le
+  LawfulNaNOrder.complex Float
+    (fun x => by show x.isNaN = _; rw [Float.beq_self_eq_not_isNaN]; simp) Float.beq_iff_le_and_le
 
 /-- NumPy's order on `Complex Float32` satisfies the order laws, a NaN being a number with a NaN
 part. -/
 instance : LawfulNaNOrder (Complex Float32) :=
-  LawfulNaNOrder.complex Float32 (fun x => by show x.isNaN = _; rw [Float32.beq_self_eq_not_isNaN]; simp)
+  LawfulNaNOrder.complex Float32
+    (fun x => by show x.isNaN = _; rw [Float32.beq_self_eq_not_isNaN]; simp)
     Float32.beq_iff_le_and_le
 
 /-! ### Kernels of the cumulative folds -/
