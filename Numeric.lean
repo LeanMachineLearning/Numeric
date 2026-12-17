@@ -52,6 +52,7 @@ public import Numeric.Spec.AnyReduce
 public import Numeric.Spec.Cast
 public import Numeric.Spec.Complex
 public import Numeric.Spec.DType
+public import Numeric.Spec.FloatOrder
 public import Numeric.Spec.NDArray.AdvancedIndex
 public import Numeric.Spec.NDArray.MultiIndex
 public import Numeric.Spec.NDArray.Split
