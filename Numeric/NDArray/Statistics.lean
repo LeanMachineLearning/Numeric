@@ -114,20 +114,35 @@ identity (`maximum`, `argmax`, …) raise then. -/
     if (reducedShape m a.shape).size = 0 then none
     else some (a.reduce φ m (length_axisMask h) keepdims)
 
-/-- Applies `f` to every entry, in place when the buffer of `a` is not shared. -/
-@[inline] def mapInPlace (f : α → α) (a : NDArray α) : NDArray α where
+/-- Applies `f` to every entry: `a.map f`. This is the specification; the code is
+`mapInPlaceImpl` (`mapInPlace_eq_mapInPlaceImpl`), which writes in place when the buffer of `a` is
+not shared. -/
+@[expose] noncomputable def mapInPlace (f : α → α) (a : NDArray α) : NDArray α := a.map f
+
+/-- The code of `mapInPlace`: applies `f` to every entry, in place when the buffer of `a` is not
+shared. -/
+@[inline] def mapInPlaceImpl (f : α → α) (a : NDArray α) : NDArray α where
   shape := a.shape
   buf := Storage.mapSame f a.buf
   size_buf := by rw [Storage.size_eq, Storage.toArray_mapSame, Array.size_map, ← Storage.size_eq,
     a.size_buf]
+
+/-- The code of `mapInPlace` computes `mapInPlace`. -/
+@[csimp] theorem mapInPlace_eq_mapInPlaceImpl : @mapInPlace = @mapInPlaceImpl := by
+  funext α _ f a
+  apply NDArray.ext (by simp [mapInPlace, mapInPlaceImpl])
+  intro j h1 h2
+  simp only [mapInPlace, getElem_map]
+  show f (Storage.get _ _ _) = Storage.get _ _ _
+  simp [mapInPlaceImpl]
 
 @[simp] theorem shape_mapInPlace (f : α → α) (a : NDArray α) : (a.mapInPlace f).shape = a.shape := by
   rfl
 
 @[simp] theorem getElem_mapInPlace (f : α → α) (a : NDArray α) (j : List Nat)
     (hj : InBounds j (a.mapInPlace f).shape) : (a.mapInPlace f)[j] = f (a[j]'(by simpa using hj)) := by
-  show Storage.get _ _ _ = f (Storage.get _ _ _)
-  simp [mapInPlace]
+  simp only [mapInPlace, getElem_map]
+  rfl
 
 /-- Folds each fiber along the axes `axis` (all of them if `none`) with `f` from its first entry, like
 `reduceNonempty? (·.foldFirst f init)`, without building the fibers (`reduceFoldFirst`). Returns

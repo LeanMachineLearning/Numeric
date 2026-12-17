@@ -103,6 +103,9 @@ example : c33.reduceArgBest? Scalar.argmaxBetter (some 2) = none := by decide +k
 
 /-! ### Mean and variance -/
 
+example : a23.mapInPlace (· * 2) = NDArray.ofArray [2, 3] #[2, 4, 6, 8, 10, 12] rfl := by
+  decide +kernel
+
 example : (v23.meanMask [false, true] rfl false).toList = [3, 4] := by decide +kernel
 example : (v23.meanMask [true, false] rfl false).toList = [3 / 2, 7 / 2, 11 / 2] := by
   decide +kernel
