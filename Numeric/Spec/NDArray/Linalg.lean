@@ -26,7 +26,14 @@ their code needs, are in `Numeric.NDArray.Linalg`. Each entry of a product is a 
   specification.
 * `getElem_matmulCore`, `getElem_matmulCore_matrix`, `matmulND?_eq`, `matmul?_matrix`: the entries
   of a batched matrix product.
-* `getElem_tensordotCore`: the entries of `tensordot`.
+* `matmul?`, case by case: two stacks of matrices (`isSome_matmul?_iff_of_two_le`,
+  `shape_matmul?_of_two_le`, `getElem_matmul?_of_two_le`: the batch axes broadcast), a vector and a
+  stack (`isSome_matmul?_vector_left_iff`, `shape_matmul?_vector_left`,
+  `getElem_matmul?_vector_left`), a stack and a vector (`..._vector_right`), two vectors
+  (`isSome_matmul?_vector_iff`, `getElem_matmul?_vector`), and a 0-dimensional factor
+  (`matmul?_eq_none_of_ndim_eq_zero`).
+* `getElem_tensordotCore`, and `isSome_tensordot?_iff`, `shape_tensordot?`, `getElem_tensordot?`:
+  the entries of `tensordot` with an integer number of axes.
 * `isSome_tensordotAxes?_iff`, `shape_tensordotAxes?`, `getElem_tensordotAxes?`: when `tensordot`
   with lists of axes succeeds, its shape and its entries.
 * `isSome_tensordotAxes?_singleton_iff`, `shape_tensordotAxes?_singleton`,
@@ -1973,6 +1980,473 @@ theorem getElem_vecdot? [Add α] [Mul α] [Zero α] {a b c : NDArray α} {axis :
   have e := Option.some.inj h
   subst e
   rw [getElem_ofFn]
+
+end NDArray
+
+/-! ### `tensordot` with an integer, and `matmul` of stacks of matrices -/
+
+namespace NDArray
+
+variable {α : Type u} [Storage α]
+
+/-- `tensordot? a b n` succeeds exactly when the last `n` axes of `a` have the lengths of the first
+`n` axes of `b`. -/
+theorem isSome_tensordot?_iff [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat) :
+    (a.tensordot? b n).isSome ↔ a.shape.drop (a.ndim - n) = b.shape.take n := by
+  unfold tensordot?
+  split <;> simp_all
+
+theorem tensordot?_eq [Add α] [Mul α] [Zero α] (a b : NDArray α) {n : Nat}
+    (h : a.shape.drop (a.ndim - n) = b.shape.take n) : a.tensordot? b n = some (tensordotCore a b n h) := by
+  unfold tensordot?
+  simp only [h, ↓reduceDIte]
+
+/-- The shape of `tensordot? a b n`: the free axes of `a` (all but its last `n`), then those of `b`
+(all but its first `n`). -/
+theorem shape_tensordot? [Add α] [Mul α] [Zero α] {a b c : NDArray α} {n : Nat}
+    (h : a.tensordot? b n = some c) : c.shape = tdFree1 a n ++ tdFree2 b n := by
+  have hc := (isSome_tensordot?_iff a b n).1 (by simp [h])
+  rw [tensordot?_eq a b hc] at h
+  rw [← Option.some.inj h]
+  rfl
+
+/-- The entries of `tensordot? a b n`: the entry at `i ++ j` (free coordinates of `a`, then of `b`)
+is the sum of `a[i ++ k] * b[k ++ j]` over the multi-indices `k` of the contracted axes in
+row-major order, accumulated from `0` from left to right. -/
+theorem getElem_tensordot? [Add α] [Mul α] [Zero α] {a b c : NDArray α} {n : Nat}
+    (h : a.tensordot? b n = some c) {i j : List Nat} (hi : InBounds i (tdFree1 a n))
+    (hj : InBounds j (tdFree2 b n)) (hij : InBounds (i ++ j) c.shape) :
+    c[i ++ j] = Fin.foldl (Shape.size (tdContracted b n)) (fun acc t =>
+      acc + a[i ++ unflattenIndex (tdContracted b n) t]'(inBounds_tdLeftIndex
+          ((isSome_tensordot?_iff a b n).1 (by simp [h])) hi t.isLt) *
+        b[unflattenIndex (tdContracted b n) t ++ j]'(inBounds_tdRightIndex hj t.isLt)) 0 := by
+  have hc := (isSome_tensordot?_iff a b n).1 (by simp [h])
+  rw [tensordot?_eq a b hc] at h
+  have e := Option.some.inj h
+  subst e
+  exact getElem_tensordotCore a b n hc hi hj hij
+
+/-- `matmul?` of two arrays with at least two axes each, of shapes `A ++ [p, n]` and
+`B ++ [n', q]`, succeeds exactly when `n = n'` and the batch shapes `A` and `B` broadcast
+together. -/
+theorem isSome_matmul?_iff_of_two_le [Add α] [Mul α] [Zero α] {a b : NDArray α} {A B : Shape}
+    {p n n' q : Nat} (ha : a.shape = A ++ [p, n]) (hb : b.shape = B ++ [n', q]) :
+    (a.matmul? b).isSome ↔ n' = n ∧ (broadcastShapes A B).isSome := by
+  rw [matmul?_eq_matmulND? (by simp [ndim, ha]) (by simp [ndim, hb])]
+  by_cases hn : n' = n
+  · subst hn
+    cases hr : broadcastShapes A B with
+    | none => simp [matmulND?_eq_none_of_broadcast ha hb hr]
+    | some r => simp [matmulND?_eq ha hb hr]
+  · simp [matmulND?_eq_none_of_ne ha hb hn, hn]
+
+/-- The shape of `matmul?` of stacks of matrices of shapes `A ++ [p, n]` and `B ++ [n, q]`: the
+broadcast batch shape, then `[p, q]`. -/
+theorem shape_matmul?_of_two_le [Add α] [Mul α] [Zero α] {a b c : NDArray α} {A B batch : Shape}
+    {p n q : Nat} (h : a.matmul? b = some c) (ha : a.shape = A ++ [p, n])
+    (hb : b.shape = B ++ [n, q]) (hbatch : broadcastShapes A B = some batch) :
+    c.shape = batch ++ [p, q] := by
+  rw [matmul?_eq_matmulND? (by simp [ndim, ha]) (by simp [ndim, hb]), matmulND?_eq ha hb hbatch]
+    at h
+  rw [← Option.some.inj h]
+  rfl
+
+/-- The entries of `matmul?` of stacks of matrices of shapes `A ++ [p, n]` and `B ++ [n, q]`: the
+entry at `J ++ [i, l]` (`J` a multi-index of the broadcast batch shape) is
+`a[J_A ++ [i, 0]] * b[J_B ++ [0, l]] + ⋯ + a[J_A ++ [i, n-1]] * b[J_B ++ [n-1, l]]`, accumulated
+from `0` from left to right, where `J_A` and `J_B` are `J` broadcast to `A` and `B`. -/
+theorem getElem_matmul?_of_two_le [Add α] [Mul α] [Zero α] {a b c : NDArray α}
+    {A B batch : Shape} {p n q : Nat} (h : a.matmul? b = some c) (ha : a.shape = A ++ [p, n])
+    (hb : b.shape = B ++ [n, q]) (hbatch : broadcastShapes A B = some batch) {J : List Nat}
+    {i l : Nat} (hJ : InBounds (J ++ [i, l]) c.shape) :
+    c[J ++ [i, l]] = Fin.foldl n (fun acc k =>
+      acc + a[broadcastIndex A J ++ [i, k.val]]'(by
+          have hJ' : InBounds (J ++ [i, l]) (batch ++ [p, q]) :=
+            shape_matmul?_of_two_le h ha hb hbatch ▸ hJ
+          have hl : J.length = batch.length := by have := hJ'.length_eq; simp at this; lia
+          rw [ha]
+          exact inBounds_append (inBounds_broadcastIndex
+            (broadcastsTo_of_broadcastShapes hbatch).1 (hJ'.append_left hl))
+            ⟨(hJ'.append_right hl).1, k.isLt, trivial⟩) *
+        b[broadcastIndex B J ++ [k.val, l]]'(by
+          have hJ' : InBounds (J ++ [i, l]) (batch ++ [p, q]) :=
+            shape_matmul?_of_two_le h ha hb hbatch ▸ hJ
+          have hl : J.length = batch.length := by have := hJ'.length_eq; simp at this; lia
+          rw [hb]
+          exact inBounds_append (inBounds_broadcastIndex
+            (broadcastsTo_of_broadcastShapes hbatch).2 (hJ'.append_left hl))
+            ⟨k.isLt, (hJ'.append_right hl).2.1, trivial⟩)) 0 := by
+  have hJ' : InBounds (J ++ [i, l]) (batch ++ [p, q]) :=
+    shape_matmul?_of_two_le h ha hb hbatch ▸ hJ
+  have hl : J.length = batch.length := by have := hJ'.length_eq; simp at this; lia
+  rw [matmul?_eq_matmulND? (by simp [ndim, ha]) (by simp [ndim, hb]), matmulND?_eq ha hb hbatch]
+    at h
+  have e := Option.some.inj h
+  subst e
+  rw [getElem_matmulCore]
+  congr 1
+  funext acc k
+  congr 2
+  · apply getElem_congr
+    simp [matmulLeftIndex, ← hl]
+  · apply getElem_congr
+    simp [matmulRightIndex, ← hl]
+
+end NDArray
+
+/-! ### `matmul` with a vector -/
+
+namespace NDArray
+
+variable {α : Type u} [Storage α]
+
+theorem reshape?_eraseIdx_eq {c : NDArray α} {B : Shape} {q : Nat} (hc : c.shape = B ++ [1, q]) :
+    c.reshape? ((c.shape.eraseIdx (c.ndim - 2)).map Int.ofNat) =
+      some (c.reshape (B ++ [q]) (by rw [hc, size_append, size_append]; simp)) := by
+  have e : c.shape.eraseIdx (c.ndim - 2) = B ++ [q] := by
+    simp only [ndim, hc, List.length_append, List.length_cons, List.length_nil]
+    rw [show B.length + (0 + 1 + 1) - 2 = B.length by lia,
+      List.eraseIdx_append_of_length_le (Nat.le_refl _)]
+    simp
+  rw [e, reshape?_map_ofNat]
+
+theorem reshape?_dropLast_eq {c : NDArray α} {A : Shape} {p : Nat} (hc : c.shape = A ++ [p, 1]) :
+    c.reshape? (c.shape.dropLast.map Int.ofNat) =
+      some (c.reshape (A ++ [p]) (by rw [hc, size_append, size_append]; simp)) := by
+  have e : c.shape.dropLast = A ++ [p] := by
+    rw [hc, show A ++ [p, 1] = (A ++ [p]) ++ [1] by simp, List.dropLast_concat]
+  rw [e, reshape?_map_ofNat]
+
+theorem reshape?_pair (a : NDArray α) (x y : Nat) (h : Shape.size [x, y] = a.shape.size) :
+    a.reshape? [(x : Int), (y : Int)] = some (a.reshape [x, y] h) :=
+  reshape?_map_ofNat a [x, y] h
+
+/-- `matmul?` of a vector of length `n` and a stack of matrices of shape `B ++ [n', q]` succeeds
+exactly when `n' = n`. -/
+theorem isSome_matmul?_vector_left_iff [Add α] [Mul α] [Zero α] {a b : NDArray α} {n n' q : Nat}
+    {B : Shape} (ha : a.shape = [n]) (hb : b.shape = B ++ [n', q]) :
+    (a.matmul? b).isSome ↔ n' = n := by
+  have hr : a.reshape? [1, (n : Int)] = some (a.reshape [1, n] (by rw [ha]; simp)) :=
+    reshape?_pair a 1 n (by rw [ha]; simp)
+  unfold matmul?
+  split
+  · rename_i n0 n0' ha0 hb0
+    rw [hb] at hb0
+    have := congrArg List.length hb0
+    simp at this
+  · rename_i n0 ha0 hb0
+    rw [ha] at ha0
+    cases ha0
+    simp only [hr, Option.bind_eq_bind, Option.bind_some]
+    by_cases hn : n' = n
+    · subst hn
+      rw [matmulND?_eq (A := []) (B := B) (batch := B) (p := 1) (n := n') (q := q) (by simp) hb
+        (broadcastShapes_nil_left B)]
+      simp only [Option.bind_some, iff_true]
+      rw [reshape?_eraseIdx_eq (by rw [shape_matmulCore])]
+      rfl
+    · rw [matmulND?_eq_none_of_ne (A := []) (B := B) (p := 1) (n := n) (n' := n') (q := q)
+        (by simp) hb hn]
+      simp [hn]
+  · rename_i _ _ _ _ hne
+    exact (hne n ha).elim
+  · rename_i _ _ hne _ _
+    exact (hne n ha).elim
+
+/-- `matmul?` of a vector of length `n` and a stack of matrices of shape `B ++ [n, q]`: the product
+of the row vector by each matrix, with the axis of the row removed. -/
+theorem matmul?_vector_left_eq [Add α] [Mul α] [Zero α] {a b : NDArray α} {n q : Nat} {B : Shape}
+    (ha : a.shape = [n]) (hb : b.shape = B ++ [n, q]) :
+    a.matmul? b = some ((matmulCore (a.reshape [1, n] (by rw [ha]; simp)) b [] B B 1 n q
+      (by simp) hb (broadcastShapes_nil_left B)).reshape (B ++ [q]) (by simp [size_append])) := by
+  have hr : a.reshape? [1, (n : Int)] = some (a.reshape [1, n] (by rw [ha]; simp)) :=
+    reshape?_pair a 1 n (by rw [ha]; simp)
+  unfold matmul?
+  split
+  · rename_i n0 n0' ha0 hb0
+    rw [hb] at hb0
+    have := congrArg List.length hb0
+    simp at this
+  · rename_i n0 ha0 hb0
+    rw [ha] at ha0
+    cases ha0
+    simp only [hr, Option.bind_eq_bind, Option.bind_some]
+    rw [matmulND?_eq (A := []) (B := B) (batch := B) (p := 1) (n := n) (q := q) (by simp) hb
+      (broadcastShapes_nil_left B)]
+    simp only [Option.bind_some]
+    exact reshape?_eraseIdx_eq (by rw [shape_matmulCore])
+  · rename_i _ _ _ _ hne
+    exact (hne n ha).elim
+  · rename_i _ _ hne _ _
+    exact (hne n ha).elim
+
+/-- The shape of `matmul?` of a vector and a stack of matrices of shape `B ++ [n, q]`:
+`B ++ [q]`. -/
+theorem shape_matmul?_vector_left [Add α] [Mul α] [Zero α] {a b c : NDArray α} {n q : Nat}
+    {B : Shape} (h : a.matmul? b = some c) (ha : a.shape = [n]) (hb : b.shape = B ++ [n, q]) :
+    c.shape = B ++ [q] := by
+  rw [matmul?_vector_left_eq ha hb] at h
+  rw [← Option.some.inj h]
+  rfl
+
+/-- The entries of `matmul?` of a vector `a` of length `n` and a stack of matrices `b` of shape
+`B ++ [n, q]`: the entry at `J ++ [l]` is `a[[0]] * b[J ++ [0, l]] + ⋯ + a[[n-1]] * b[J ++ [n-1, l]]`,
+accumulated from `0` from left to right. -/
+theorem getElem_matmul?_vector_left [Add α] [Mul α] [Zero α] {a b c : NDArray α} {n q : Nat}
+    {B : Shape} (h : a.matmul? b = some c) (ha : a.shape = [n]) (hb : b.shape = B ++ [n, q])
+    {J : List Nat} {l : Nat} (hJ : InBounds (J ++ [l]) c.shape) :
+    c[J ++ [l]] = Fin.foldl n (fun acc k =>
+      acc + a[[k.val]]'(by rw [ha]; exact ⟨k.isLt, trivial⟩) *
+        b[J ++ [k.val, l]]'(by
+          have hJ' : InBounds (J ++ [l]) (B ++ [q]) := shape_matmul?_vector_left h ha hb ▸ hJ
+          have hl : J.length = B.length := by have := hJ'.length_eq; simp at this; lia
+          rw [hb]
+          exact inBounds_append (hJ'.append_left hl) ⟨k.isLt, (hJ'.append_right hl).1, trivial⟩))
+      0 := by
+  have hJ' : InBounds (J ++ [l]) (B ++ [q]) := shape_matmul?_vector_left h ha hb ▸ hJ
+  have hl : J.length = B.length := by have := hJ'.length_eq; simp at this; lia
+  have hJB := hJ'.append_left hl
+  have hlq : l < q := (hJ'.append_right hl).1
+  rw [matmul?_vector_left_eq ha hb] at h
+  have e := Option.some.inj h
+  subst e
+  rw [getElem_reshape]
+  have hidx : unflattenIndex (B ++ [1, q]) (flatIndex (B ++ [q]) (J ++ [l])) = J ++ [0, l] := by
+    rw [flatIndex_append_singleton hl,
+      show flatIndex B J * q + l = flatIndex (B ++ [1, q]) (J ++ [0, l]) by
+        rw [flatIndex_append_pair hl]; simp]
+    exact unflattenIndex_flatIndex (inBounds_append hJB ⟨by decide, hlq, trivial⟩)
+  rw [getElem_congr (j := J ++ [0, l]) (by rw [shape_matmulCore]; exact hidx),
+    getElem_matmulCore]
+  congr 1
+  funext acc k
+  congr 2
+  · rw [getElem_reshape]
+    apply getElem_congr
+    rw [ha]
+    simp [matmulLeftIndex, broadcastIndex, broadcastIndexAux, ← hl]
+  · apply getElem_congr
+    simp [matmulRightIndex, ← hl, broadcastIndex_self hJB]
+
+/-- `matmul?` of a stack of matrices of shape `A ++ [p, n]` and a vector of length `n'` succeeds
+exactly when `n' = n`. -/
+theorem isSome_matmul?_vector_right_iff [Add α] [Mul α] [Zero α] {a b : NDArray α} {p n n' : Nat}
+    {A : Shape} (ha : a.shape = A ++ [p, n]) (hb : b.shape = [n']) :
+    (a.matmul? b).isSome ↔ n' = n := by
+  have hr : b.reshape? [(n' : Int), 1] = some (b.reshape [n', 1] (by rw [hb]; simp)) :=
+    reshape?_pair b n' 1 (by rw [hb]; simp)
+  unfold matmul?
+  split
+  · rename_i n0 n0' ha0 hb0
+    rw [ha] at ha0
+    have := congrArg List.length ha0
+    simp at this
+  · rename_i n0 ha0 hb0
+    rw [ha] at ha0
+    have := congrArg List.length ha0
+    simp at this
+  · rename_i _ _ n0' hb0 _
+    rw [hb] at hb0
+    cases hb0
+    simp only [hr, Option.bind_eq_bind, Option.bind_some]
+    by_cases hn : n' = n
+    · subst hn
+      rw [matmulND?_eq (A := A) (B := []) (batch := A) (p := p) (n := n') (q := 1) ha (by simp)
+        (broadcastShapes_nil_right A)]
+      simp only [Option.bind_some, iff_true]
+      rw [reshape?_dropLast_eq (by rw [shape_matmulCore])]
+      rfl
+    · rw [matmulND?_eq_none_of_ne (A := A) (B := []) (p := p) (n := n) (n' := n') (q := 1)
+        ha (by simp) hn]
+      simp [hn]
+  · rename_i _ _ _ hne _
+    exact (hne n' hb).elim
+
+/-- `matmul?` of a stack of matrices of shape `A ++ [p, n]` and a vector of length `n`: the product
+of each matrix by the column vector, with the axis of the column removed. -/
+theorem matmul?_vector_right_eq [Add α] [Mul α] [Zero α] {a b : NDArray α} {p n : Nat} {A : Shape}
+    (ha : a.shape = A ++ [p, n]) (hb : b.shape = [n]) :
+    a.matmul? b = some ((matmulCore a (b.reshape [n, 1] (by rw [hb]; simp)) A [] A p n 1 ha
+      (by simp) (broadcastShapes_nil_right A)).reshape (A ++ [p]) (by simp [size_append])) := by
+  have hr : b.reshape? [(n : Int), 1] = some (b.reshape [n, 1] (by rw [hb]; simp)) :=
+    reshape?_pair b n 1 (by rw [hb]; simp)
+  unfold matmul?
+  split
+  · rename_i n0 n0' ha0 hb0
+    rw [ha] at ha0
+    have := congrArg List.length ha0
+    simp at this
+  · rename_i n0 ha0 hb0
+    rw [ha] at ha0
+    have := congrArg List.length ha0
+    simp at this
+  · rename_i _ _ n0' hb0 _
+    rw [hb] at hb0
+    cases hb0
+    simp only [hr, Option.bind_eq_bind, Option.bind_some]
+    rw [matmulND?_eq (A := A) (B := []) (batch := A) (p := p) (n := n) (q := 1) ha (by simp)
+      (broadcastShapes_nil_right A)]
+    simp only [Option.bind_some]
+    exact reshape?_dropLast_eq (by rw [shape_matmulCore])
+  · rename_i _ _ _ hne _
+    exact (hne n hb).elim
+
+/-- The shape of `matmul?` of a stack of matrices of shape `A ++ [p, n]` and a vector: `A ++ [p]`. -/
+theorem shape_matmul?_vector_right [Add α] [Mul α] [Zero α] {a b c : NDArray α} {p n : Nat}
+    {A : Shape} (h : a.matmul? b = some c) (ha : a.shape = A ++ [p, n]) (hb : b.shape = [n]) :
+    c.shape = A ++ [p] := by
+  rw [matmul?_vector_right_eq ha hb] at h
+  rw [← Option.some.inj h]
+  rfl
+
+/-- The entries of `matmul?` of a stack of matrices `a` of shape `A ++ [p, n]` and a vector `b` of
+length `n`: the entry at `I ++ [i]` is `a[I ++ [i, 0]] * b[[0]] + ⋯ + a[I ++ [i, n-1]] * b[[n-1]]`,
+accumulated from `0` from left to right. -/
+theorem getElem_matmul?_vector_right [Add α] [Mul α] [Zero α] {a b c : NDArray α} {p n : Nat}
+    {A : Shape} (h : a.matmul? b = some c) (ha : a.shape = A ++ [p, n]) (hb : b.shape = [n])
+    {I : List Nat} {i : Nat} (hI : InBounds (I ++ [i]) c.shape) :
+    c[I ++ [i]] = Fin.foldl n (fun acc k =>
+      acc + a[I ++ [i, k.val]]'(by
+          have hI' : InBounds (I ++ [i]) (A ++ [p]) := shape_matmul?_vector_right h ha hb ▸ hI
+          have hl : I.length = A.length := by have := hI'.length_eq; simp at this; lia
+          rw [ha]
+          exact inBounds_append (hI'.append_left hl) ⟨(hI'.append_right hl).1, k.isLt, trivial⟩) *
+        b[[k.val]]'(by rw [hb]; exact ⟨k.isLt, trivial⟩)) 0 := by
+  have hI' : InBounds (I ++ [i]) (A ++ [p]) := shape_matmul?_vector_right h ha hb ▸ hI
+  have hl : I.length = A.length := by have := hI'.length_eq; simp at this; lia
+  have hIA := hI'.append_left hl
+  have hip : i < p := (hI'.append_right hl).1
+  rw [matmul?_vector_right_eq ha hb] at h
+  have e := Option.some.inj h
+  subst e
+  rw [getElem_reshape]
+  have hidx : unflattenIndex (A ++ [p, 1]) (flatIndex (A ++ [p]) (I ++ [i])) = I ++ [i, 0] := by
+    rw [flatIndex_append_singleton hl,
+      show flatIndex A I * p + i = flatIndex (A ++ [p, 1]) (I ++ [i, 0]) by
+        rw [flatIndex_append_pair hl]; simp]
+    exact unflattenIndex_flatIndex (inBounds_append hIA ⟨hip, by decide, trivial⟩)
+  rw [getElem_congr (j := I ++ [i, 0]) (by rw [shape_matmulCore]; exact hidx),
+    getElem_matmulCore]
+  congr 1
+  funext acc k
+  congr 2
+  · apply getElem_congr
+    simp [matmulLeftIndex, ← hl, broadcastIndex_self hIA]
+  · rw [getElem_reshape]
+    apply getElem_congr
+    rw [hb]
+    simp [matmulRightIndex, broadcastIndex, broadcastIndexAux, ← hl]
+
+/-- `matmul?` of two vectors succeeds exactly when they have the same length. -/
+theorem isSome_matmul?_vector_iff [Add α] [Mul α] [Zero α] {a b : NDArray α} {n n' : Nat}
+    (ha : a.shape = [n]) (hb : b.shape = [n']) : (a.matmul? b).isSome ↔ n' = n := by
+  have hra : a.reshape? [1, (n : Int)] = some (a.reshape [1, n] (by rw [ha]; simp)) :=
+    reshape?_pair a 1 n (by rw [ha]; simp)
+  have hrb : b.reshape? [(n' : Int), 1] = some (b.reshape [n', 1] (by rw [hb]; simp)) :=
+    reshape?_pair b n' 1 (by rw [hb]; simp)
+  unfold matmul?
+  split
+  · rename_i n0 n0' ha0 hb0
+    rw [ha] at ha0
+    rw [hb] at hb0
+    cases ha0; cases hb0
+    simp only [hra, hrb, Option.bind_eq_bind, Option.bind_some]
+    by_cases hn : n' = n
+    · subst hn
+      rw [matmulND?_eq (A := []) (B := []) (batch := []) (p := 1) (n := n') (q := 1) (by simp)
+        (by simp) (broadcastShapes_self [])]
+      simp only [Option.bind_some, iff_true]
+      rw [show ([] : List Int) = ([] : Shape).map Int.ofNat from rfl,
+        reshape?_map_ofNat _ _ (by simp)]
+      rfl
+    · rw [matmulND?_eq_none_of_ne (A := []) (B := []) (p := 1) (n := n) (n' := n') (q := 1)
+        (by simp) (by simp) hn]
+      simp [hn]
+  · rename_i _ _ _ _ hne
+    exact (hne n' hb).elim
+  · rename_i _ _ _ _ hne
+    exact (hne n ha).elim
+  · rename_i _ _ hne _ _
+    exact (hne n ha).elim
+
+/-- `matmul?` of two vectors of the same length `n`: the 0-dimensional array of
+`a[[0]] * b[[0]] + ⋯ + a[[n-1]] * b[[n-1]]`, accumulated from `0` from left to right. -/
+theorem getElem_matmul?_vector [Add α] [Mul α] [Zero α] {a b c : NDArray α} {n : Nat}
+    (h : a.matmul? b = some c) (ha : a.shape = [n]) (hb : b.shape = [n]) :
+    ∃ hc : c.shape = [], c[([] : List Nat)]'(by rw [hc]; trivial) =
+      Fin.foldl n (fun acc k => acc + a[[k.val]]'(by rw [ha]; exact ⟨k.isLt, trivial⟩) *
+        b[[k.val]]'(by rw [hb]; exact ⟨k.isLt, trivial⟩)) 0 := by
+  have hra : a.reshape? [1, (n : Int)] = some (a.reshape [1, n] (by rw [ha]; simp)) :=
+    reshape?_pair a 1 n (by rw [ha]; simp)
+  have hrb : b.reshape? [(n : Int), 1] = some (b.reshape [n, 1] (by rw [hb]; simp)) :=
+    reshape?_pair b n 1 (by rw [hb]; simp)
+  have e : a.matmul? b = some ((matmulCore (a.reshape [1, n] (by rw [ha]; simp))
+      (b.reshape [n, 1] (by rw [hb]; simp)) [] [] [] 1 n 1 (by simp) (by simp)
+      (broadcastShapes_self [])).reshape [] (by simp)) := by
+    unfold matmul?
+    split
+    · rename_i n0 n0' ha0 hb0
+      rw [ha] at ha0
+      rw [hb] at hb0
+      cases ha0; cases hb0
+      simp only [hra, hrb, Option.bind_eq_bind, Option.bind_some]
+      rw [matmulND?_eq (A := []) (B := []) (batch := []) (p := 1) (n := n) (q := 1) (by simp)
+        (by simp) (broadcastShapes_self [])]
+      simp only [Option.bind_some]
+      exact reshape?_map_ofNat _ [] (by simp)
+    · rename_i _ _ _ _ hne
+      exact (hne n hb).elim
+    · rename_i _ _ _ _ hne
+      exact (hne n ha).elim
+    · rename_i _ _ hne _ _
+      exact (hne n ha).elim
+  rw [e] at h
+  have e' := Option.some.inj h
+  subst e'
+  refine ⟨rfl, (getElem_reshape _ _ _ [] _).trans ?_⟩
+  rw [getElem_congr (j := [0, 0]) (by rw [shape_matmulCore]; rfl), getElem_matmulCore]
+  congr 1
+  funext acc k
+  congr 2
+  · rw [getElem_reshape]
+    apply getElem_congr
+    rw [ha]
+    simp [matmulLeftIndex, broadcastIndex, broadcastIndexAux]
+  · rw [getElem_reshape]
+    apply getElem_congr
+    rw [hb]
+    simp [matmulRightIndex, broadcastIndex, broadcastIndexAux]
+
+theorem matmulND?_eq_none_of_lt_two [Add α] [Mul α] [Zero α] {a b : NDArray α}
+    (h : a.ndim < 2 ∨ b.ndim < 2) : matmulND? a b = none := by
+  unfold matmulND?
+  split
+  · rename_i A p n B n' q ha hb
+    have ha' := congrArg List.length (eq_of_splitLast2? ha)
+    have hb' := congrArg List.length (eq_of_splitLast2? hb)
+    simp only [ndim] at h
+    simp at ha' hb'
+    lia
+  · rfl
+
+/-- `matmul?` fails when a factor is 0-dimensional. -/
+theorem matmul?_eq_none_of_ndim_eq_zero [Add α] [Mul α] [Zero α] {a b : NDArray α}
+    (h : a.ndim = 0 ∨ b.ndim = 0) : a.matmul? b = none := by
+  unfold matmul?
+  split
+  · rename_i n n' ha hb
+    simp [ndim, ha, hb] at h
+  · rename_i n ha _
+    have hb : b.ndim = 0 := by simpa [ndim, ha] using h
+    have hb' : ∀ x : NDArray α, matmulND? x b = none :=
+      fun x => matmulND?_eq_none_of_lt_two (Or.inr (by lia))
+    simp [hb']
+  · rename_i _ _ n' hb _
+    have ha : a.ndim = 0 := by simpa [ndim, hb] using h
+    have ha' : ∀ x : NDArray α, matmulND? a x = none :=
+      fun x => matmulND?_eq_none_of_lt_two (Or.inl (by lia))
+    simp [ha']
+  · exact matmulND?_eq_none_of_lt_two (by lia)
 
 end NDArray
 
