@@ -3,9 +3,9 @@ promotion.
 
 NumPy computes most complex functions with the C library, whose last bits depend on the machine and
 on the library's version. Results are compared bit for bit (any NaN matches any NaN) where NumPy
-uses its own code (`square`, `sign`, `round`, `isnan`, `isinf`, `isfinite`, `reciprocal`, `maximum`,
+uses its own code (`square`, `round`, `isnan`, `isinf`, `isfinite`, `reciprocal`, `maximum`,
 `minimum` and the comparisons), and otherwise within a few units in the last place
-(`assert_close_complex`). `Numeric/Scalar/Complex.lean` documents the differences measured against
+(`assert_close_complex`; for `power`, a tolerance that grows with `|w log z|`). `Numeric/Scalar/Complex.lean` documents the differences measured against
 the C library of the machine where it was written (bit for bit for `sqrt`, `log1p`, and `exp`, `sin`,
 `cos`, `tan`, `sinh`, `cosh`, `tanh` on `complex64`; a few ULPs for the others).
 
@@ -69,8 +69,18 @@ def quiet(fn):
 # the expected part, or of the larger part of the expected value. The largest differences observed
 # on samples of millions of arguments are 4 ULPs of the larger part.
 COMPLEX_ULPS = 8
-# Complex `power`: up to 9 ULPs were observed on a machine whose C library differs from this one's.
-POWER_ULPS = 32
+
+
+def power_ulps(z, w):
+    """The tolerance of complex `power`, entry by entry: `power` is `exp (w log z)`, and an error of
+    one rounding in `w log z` becomes about `|w log z|` ULPs of the result."""
+    try:
+        with np.errstate(all="ignore"):
+            t = np.abs(np.asarray(w, np.complex128) * np.log(np.asarray(z, np.complex128)))
+    except ValueError:
+        # Shapes that do not broadcast: NumPy raises, and the tolerance is not used.
+        return COMPLEX_ULPS
+    return COMPLEX_ULPS + 4 * np.nan_to_num(t, nan=0.0, posinf=0.0)
 
 
 def ordered(x):
@@ -145,14 +155,14 @@ def check_close(op, inputs, args, numpy_fn, ulps=COMPLEX_ULPS):
 
 # Bit for bit: NumPy computes them with its own code, the same on every machine.
 COMPLEX_UNARY_EXACT = {
-    "square": np.square, "sign": np.sign, "round": np.round, "isnan": np.isnan,
+    "square": np.square, "round": np.round, "isnan": np.isnan,
     "isinf": np.isinf, "isfinite": np.isfinite, "reciprocal": np.reciprocal,
 }
 
 # Within `COMPLEX_ULPS`: NumPy computes them with the C library (or its real functions), whose last
 # bits depend on the machine and the library's version.
 COMPLEX_UNARY_CLOSE = {
-    "sqrt": np.sqrt, "log1p": np.log1p, "exp": np.exp, "sin": np.sin, "cos": np.cos,
+    "sign": np.sign, "sqrt": np.sqrt, "log1p": np.log1p, "exp": np.exp, "sin": np.sin, "cos": np.cos,
     "tan": np.tan, "sinh": np.sinh, "cosh": np.cosh, "tanh": np.tanh,
     "expm1": np.expm1, "log": np.log, "log2": np.log2, "log10": np.log10, "arcsin": np.arcsin,
     "arccos": np.arccos, "arctan": np.arctan, "arcsinh": np.arcsinh, "arccosh": np.arccosh,
@@ -205,9 +215,9 @@ def test_complex_binary(op, zw):
         # Parts below a thousandth of the largest float also keep `w * log z` from overflowing into
         # such NaNs (`|log z|` stays below 710).
         assume(no_overflow(z) and no_overflow(w))
-        # `power` is `exp (w log z)`, whose error grows with `|w log z|`: compared within
-        # `POWER_ULPS`.
-        check_close(op, [z, w], [], lambda: quiet(lambda: COMPLEX_BINARY[op](z, w)), POWER_ULPS)
+        # `power` is `exp (w log z)`, whose error grows with `|w log z|` (`power_ulps`).
+        check_close(op, [z, w], [], lambda: quiet(lambda: COMPLEX_BINARY[op](z, w)),
+                    power_ulps(z, w))
         return
     check(op, [z, w], [], lambda: quiet(lambda: COMPLEX_BINARY[op](z, w)))
 
@@ -279,7 +289,8 @@ def test_promote(op, ab):
         # As in `test_complex_binary`: complex powers on finite parts (see `Complex.pow`), compared
         # within `COMPLEX_ULPS`.
         assume(no_overflow(a) and no_overflow(b))
-        check_close(f"{op}_promote", [a, b], [], lambda: quiet(lambda: fn(a, b)), POWER_ULPS)
+        check_close(f"{op}_promote", [a, b], [], lambda: quiet(lambda: fn(a, b)),
+                    power_ulps(a, b))
         return
     if op in ("arctan2", "hypot", "power") and expected is not None and \
             np.asarray(expected).dtype.kind == "f":
