@@ -16,6 +16,8 @@ public import Numeric.Storage.Sort
 public import Numeric.NDArray.Basic
 public import Numeric.NDArray.Broadcast
 public import Numeric.NDArray.Manipulation
+public import Numeric.Storage.Reduce
+public import Numeric.NDArray.Fiber
 public import Numeric.NDArray.Reduce
 public import Numeric.Pairwise
 public import Numeric.NDArray.Sum
@@ -84,6 +86,8 @@ public import Numeric.Spec.NDArray.Index
 public import Numeric.Spec.NDArray.Join
 public import Numeric.Spec.NDArray.Linalg
 public import Numeric.Spec.NDArray.Manipulation
+public import Numeric.Spec.Storage.Reduce
+public import Numeric.Spec.NDArray.Fiber
 public import Numeric.Spec.NDArray.Reduce
 public import Numeric.Spec.Pairwise
 public import Numeric.Spec.NDArray.Sum

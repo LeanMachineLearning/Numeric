@@ -66,12 +66,6 @@ section Lists
 
 variable {α : Type u}
 
-/-- Folds `f` over a list from its first element, or returns `init` for the empty list. This is the
-order of NumPy's reductions and accumulations without an initial value (`NDArray.foldFirst`). -/
-@[expose] def foldFirstList (f : α → α → α) (init : α) : List α → α
-  | [] => init
-  | x :: xs => xs.foldl f x
-
 /-- The folds of the prefixes of a list, from the shortest: the entry at `i` is
 `foldFirstList f init (l.take i)` (`getElem_scanFirst`). -/
 @[expose] def scanFirst (f : α → α → α) (init : α) : List α → List α
@@ -81,17 +75,6 @@ order of NumPy's reductions and accumulations without an initial value (`NDArray
 @[simp] theorem length_scanFirst (f : α → α → α) (init : α) (l : List α) :
     (scanFirst f init l).length = l.length + 1 := by
   cases l <;> simp [scanFirst]
-
-/-- The step of `argBestList`: the state is the position of the best element so far, the best
-element so far, and the position of the next element. -/
-@[expose] def argBestStep (better : α → α → Bool) (acc : Nat × α × Nat) (y : α) : Nat × α × Nat :=
-  if better y acc.2.1 then (acc.2.2, y, acc.2.2 + 1) else (acc.1, acc.2.1, acc.2.2 + 1)
-
-/-- The position of the best element of a list: scanning from the first element, an element `y`
-replaces the best element `b` so far when `better y b`. `0` for the empty list. -/
-@[expose] def argBestList (better : α → α → Bool) : List α → Nat
-  | [] => 0
-  | x :: xs => (xs.foldl (argBestStep better) (0, x, 1)).1
 
 end Lists
 
@@ -108,119 +91,6 @@ NaN and `b` is not. -/
 @[expose] def argminBetter (y b : α) : Bool := decide (y < b) || (!(y == y) && b == b)
 
 end Scalar
-
-/-! ### Kernels of the cumulative folds -/
-
-namespace Storage
-
-variable {α : Type u} [Storage α]
-
-/-- One step of `shiftRange`: replaces `out[q]` by `f out[p] out[q]`. -/
-@[inline] def shiftStep {N : Nat} (f : α → α → α) (q p : Nat) (hq : q < N) (hp : p < N)
-    (out : {c : Buf α // size c = N}) : {c : Buf α // size c = N} :=
-  ⟨set out.1 q (f (get out.1 p (by rw [out.2]; exact hp)) (get out.1 q (by rw [out.2]; exact hq)))
-    (by rw [out.2]; exact hq), by rw [size_set, out.2]⟩
-
-/-- The loop of `shiftRange`, with `USize` counters: `shiftStep` at the positions `q, q + 1, …`
-below `qEnd`, reading the positions `p, p + 1, …` (`shiftLoop_eq_fold`). -/
-@[specialize] def shiftLoop {N : Nat} (f : α → α → α) (hN : N < USize.size) (qEnd : USize)
-    (hqEnd : qEnd.toNat ≤ N) (q p : USize) (hp : p.toNat + (qEnd.toNat - q.toNat) ≤ N)
-    (out : {c : Buf α // size c = N}) : {c : Buf α // size c = N} :=
-  if h : q < qEnd then
-    have hq : q.toNat < qEnd.toNat := USize.lt_iff_toNat_lt.1 h
-    shiftLoop f hN qEnd hqEnd (q + 1) (p + 1) (by
-        rw [USize.toNat_add_one_of_lt (by lia), USize.toNat_add_one_of_lt (by lia)]
-        lia)
-      (shiftStep f q.toNat p.toNat (by lia) (by lia) out)
-  else out
-termination_by qEnd.toNat - q.toNat
-decreasing_by
-  rw [USize.toNat_add_one_of_lt (by lia)]
-  lia
-
-/-- The loop of `shiftRange` when it scans the range (`pb + 1 = qb`), with a `USize` counter:
-the entry written last is kept in `acc` instead of being read back (`scanLoop_eq_fold`). -/
-@[specialize] def scanLoop {N : Nat} (f : α → α → α) (hN : N < USize.size) (qEnd : USize)
-    (hqEnd : qEnd.toNat ≤ N) (q : USize) (acc : α) (out : {c : Buf α // size c = N}) :
-    {c : Buf α // size c = N} :=
-  if h : q < qEnd then
-    have hq : q.toNat < qEnd.toNat := USize.lt_iff_toNat_lt.1 h
-    let acc' := f acc (get out.1 q.toNat (by rw [out.2]; lia))
-    scanLoop f hN qEnd hqEnd (q + 1) acc'
-      ⟨set out.1 q.toNat acc' (by rw [out.2]; lia), by rw [size_set, out.2]⟩
-  else out
-termination_by qEnd.toNat - q.toNat
-decreasing_by
-  rw [USize.toNat_add_one_of_lt (by lia)]
-  lia
-
-/-- For `i < len` in order, replaces `out[qb + i]` by `f out[pb + i] out[qb + i]`, in place when
-`out` is not shared (`shiftRange_eq_fold`). With `pb < qb`, it reads entries it has already
-replaced: with `pb + 1 = qb`, it scans the range (`scanLoop`). -/
-@[inline] def shiftRange {N : Nat} (f : α → α → α) (qb pb len : Nat) (hq : qb + len ≤ N)
-    (hp : pb + len ≤ N) (out : {c : Buf α // size c = N}) : {c : Buf α // size c = N} :=
-  if hN : N < USize.size then
-    if hs : pb + 1 = qb ∧ 0 < len then
-      scanLoop f hN (qb + len).toUSize (by rw [USize.toNat_ofNat_of_lt' (by lia)]; exact hq)
-        qb.toUSize (get out.1 pb (by rw [out.2]; lia)) out
-    else
-      shiftLoop f hN (qb + len).toUSize (by rw [USize.toNat_ofNat_of_lt' (by lia)]; exact hq)
-        qb.toUSize pb.toUSize (by
-          rw [USize.toNat_ofNat_of_lt' (by lia), USize.toNat_ofNat_of_lt' (by lia),
-            USize.toNat_ofNat_of_lt' (by lia)]
-          lia) out
-  else Nat.fold len (fun i _ out => shiftStep f (qb + i) (pb + i) (by lia) (by lia) out) out
-
-/-- The step of `scanBlock` for block `o`: a single `shiftRange` over the rows
-`tStart, …, L - 1` of the block, since the entry above an entry is `inner` positions before it. -/
-@[inline] def scanBlockStep (f : α → α → α) (outer L inner tStart : Nat) (o : Nat) (ho : o < outer)
-    (out : {c : Buf α // size c = outer * L * inner}) : {c : Buf α // size c = outer * L * inner} :=
-  if h : tStart < L then
-    shiftRange f ((o * L + tStart) * inner) ((o * L + (tStart - 1)) * inner)
-      ((L - tStart) * inner) (Nat.mul_add_mul_add_mul_le_mul_mul ho (by lia)) (Nat.mul_add_mul_add_mul_le_mul_mul ho (by lia)) out
-  else out
-
-/-- The scans along the rows of `out`, in place, viewed as `outer` blocks of `L` rows of `inner`
-entries: in each block, the entries of the rows `tStart, …, L - 1` are replaced in order by `f` of
-the entry above them, in the previous row, and themselves (`toArray_scanBlock`). -/
-@[inline] def scanBlock (f : α → α → α) (outer L inner tStart : Nat) (_ht : 1 ≤ tStart)
-    (out : Buf α) (hout : size out = outer * L * inner) : Buf α :=
-  (ufold outer (scanBlockStep f outer L inner tStart)
-    (⟨out, hout⟩ : {c : Buf α // size c = outer * L * inner})).1
-
-theorem size_scanBlock (f : α → α → α) (outer L inner tStart : Nat) (ht : 1 ≤ tStart)
-    (out : Buf α) (hout : size out = outer * L * inner) :
-    size (scanBlock f outer L inner tStart ht out hout) = outer * L * inner := by
-  unfold scanBlock
-  exact Subtype.property (p := fun c => size c = outer * L * inner) _
-
-/-- The position in `b` of the best entry at the positions `p, …, pEnd - 1`, scanning from the
-best entry `best` so far, at the position `bp`: an entry `x` replaces it when `better x best`. The
-loop keeps the best entry and its position as `USize` and unboxed values (`argLoop_eq_foldl`). -/
-@[specialize] def argLoop (better : α → α → Bool) (b : Buf α) (pEnd : USize)
-    (hEnd : pEnd.toNat ≤ size b) (p bp : USize) (best : α) : USize :=
-  if h : p < pEnd then
-    have hp : p.toNat < pEnd.toNat := USize.lt_iff_toNat_lt.1 h
-    let x := get b p.toNat (by lia)
-    if better x best then argLoop better b pEnd hEnd (p + 1) p x
-    else argLoop better b pEnd hEnd (p + 1) bp best
-  else bp
-termination_by pEnd.toNat - p.toNat
-decreasing_by
-  all_goals
-    rw [USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
-    lia
-
-/-- The position, from `lo`, of the best entry of `b` at the positions `lo, …, lo + len - 1`:
-`argBestList` of these entries (`argRange_eq`). -/
-@[inline] def argRange (better : α → α → Bool) (b : Buf α) (lo len : Nat) (h : lo + len ≤ size b)
-    (hlen : 0 < len) : Nat :=
-  if hs : lo + len < USize.size then
-    (argLoop better b (lo + len).toUSize (by rw [USize.toNat_ofNat_of_lt' hs]; exact h)
-      (lo + 1).toUSize lo.toUSize (get b lo (by lia))).toNat - lo
-  else argBestList better (List.ofFn fun r : Fin len => get b (lo + r) (by lia))
-
-end Storage
 
 theorem blockMid_one {s : Shape} {k : Nat} (hk : k < s.length) : blockMid s k 1 = s[k] := by
   rw [blockMid, List.drop_eq_getElem_cons hk, List.take_succ_cons, List.take_zero, size_cons,
