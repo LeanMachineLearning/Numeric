@@ -43,6 +43,9 @@ All products (`matmul`, `tensordot`, `vecdot`) run through `matmulCore`.
 `tensordotAxesImpl?` and `vecdotCoreImpl?` are the code of the specifications `tensordotAxes?` and
 `vecdotCore?` of `Numeric.NDArray.Contraction`, whose `@[csimp]` theorems use their properties
 (`Numeric.Spec.NDArray.Linalg`).
+
+`conjugate` is the specification `a.mapSame Conjugate.conj`; its code `conjugateImpl` returns `a`
+itself on a real type (`conjugate_eq_conjugateImpl`).
 -/
 
 public section
@@ -438,9 +441,28 @@ its last axis. -/
 def moveaxisLast? (a : NDArray α) (k : Nat) : Option (NDArray α) :=
   if k + 1 = a.ndim then some a else a.moveaxis? k (a.ndim - 1)
 
-/-- The conjugates of the entries of `a`, as NumPy's `conj`: `a` itself on a real type. -/
-def conjugate [Conjugate α] (a : NDArray α) : NDArray α :=
+/-- The conjugates of the entries of `a`, as NumPy's `conj`.
+
+This is the specification; the code is `conjugateImpl` (`conjugate_eq_conjugateImpl`), which returns
+`a` itself on a real type. -/
+@[expose] noncomputable def conjugate [Conjugate α] (a : NDArray α) : NDArray α :=
+  a.mapSame Conjugate.conj
+
+/-- `conjugate`, without copying `a` on a real type, whose conjugation is the identity. -/
+def conjugateImpl [Conjugate α] (a : NDArray α) : NDArray α :=
   if Conjugate.isReal α then a else a.mapSame Conjugate.conj
+
+/-- The code of `conjugate` computes `conjugate`. -/
+@[csimp] theorem conjugate_eq_conjugateImpl : @conjugate = @conjugateImpl := by
+  funext α _ _ a
+  unfold conjugate conjugateImpl
+  split
+  · rename_i h
+    apply NDArray.ext (shape_mapSame _ _)
+    intro i _ _
+    rw [getElem_mapSame, Conjugate.conj_of_isReal h]
+    rfl
+  · rfl
 
 /-- The code of `vecdotCore?` (`Numeric.NDArray.Contraction`): it moves the contracted axis to
 the end, as a row of `a` and a column of `b`, and runs a batched matrix product of rows by columns

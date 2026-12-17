@@ -42,7 +42,7 @@ their code needs, are in `Numeric.NDArray.Linalg`. Each entry of a product is a 
 * `vecdotCoreImpl?_eq_ofFn`, `vecdotCoreImpl?_eq_none_of_axis`, `vecdotCoreImpl?_eq_none`: the code
   of `vecdot` computes the specification `vecdotCore?` (`Numeric.NDArray.Contraction`).
 * `getElem_conjugate`: `conjugate` conjugates each entry (`Conjugate.conj`, the identity on real
-  types).
+  types); `conjugate_of_isReal`: on a real type, it is the array itself.
 -/
 
 public section
@@ -1585,28 +1585,25 @@ variable [Conjugate α]
 
 /-- `conjugate` on a real type returns the array itself. -/
 theorem conjugate_of_isReal (a : NDArray α) (h : Conjugate.isReal α = true) : a.conjugate = a := by
-  simp [conjugate, h]
+  rw [conjugate_eq_conjugateImpl]
+  simp [conjugateImpl, h]
 
-/-- `conjugate` on a complex type maps `Conjugate.conj` over the entries. -/
-theorem conjugate_of_not_isReal (a : NDArray α) (h : Conjugate.isReal α = false) :
+/-- `conjugate` on a complex type maps `Conjugate.conj` over the entries, as it does on every type
+by definition. -/
+theorem conjugate_of_not_isReal (a : NDArray α) (_h : Conjugate.isReal α = false) :
     a.conjugate = a.mapSame Conjugate.conj := by
-  simp [conjugate, h]
+  rfl
 
 @[simp] theorem shape_conjugate (a : NDArray α) : a.conjugate.shape = a.shape := by
-  cases h : Conjugate.isReal α
-  · rw [conjugate_of_not_isReal a h, shape_mapSame]
-  · rw [conjugate_of_isReal a h]
+  rfl
 
 @[simp] theorem ndim_conjugate (a : NDArray α) : a.conjugate.ndim = a.ndim := by
   simp [ndim]
 
 /-- The entries of `conjugate a` are the conjugates of the entries of `a`. -/
 theorem getElem_conjugate (a : NDArray α) (i : List Nat) (h : InBounds i a.conjugate.shape) :
-    a.conjugate[i] = Conjugate.conj (a[i]'(by simpa using h)) := by
-  cases hr : Conjugate.isReal α
-  · rw [getElem_of_eq (conjugate_of_not_isReal a hr), getElem_mapSame]
-    rfl
-  · rw [getElem_of_eq (conjugate_of_isReal a hr), Conjugate.conj_of_isReal hr]
+    a.conjugate[i] = Conjugate.conj (a[i]'(by simpa using h)) :=
+  getElem_mapSame ..
 
 end Conjugate
 

@@ -79,6 +79,14 @@ example : NDArray.kron b32 c212 = NDArray.ofArray [2, 3, 4]
     #[1, 2, 0, 0, -1, -2, 2, 4, 3, 6, 1, 2, 3, 4, 0, 0, -3, -4, 6, 8, 9, 12, 3, 4] rfl := by
   decide +kernel
 
+/-! ### `conjugate` -/
+
+-- On a real type, `conjugate` returns the array.
+example : a23.conjugate = a23 := by decide +kernel
+
+example : (NDArray.ofArray [2] #[⟨1, 2⟩, ⟨3, -4⟩] rfl : NDArray (Complex Int)).conjugate =
+    NDArray.ofArray [2] #[⟨1, -2⟩, ⟨3, 4⟩] rfl := by decide +kernel
+
 /-! ### Creation
 
 `geomspace?` is a specification too, but on `Float`, whose arithmetic the kernel does not evaluate.
