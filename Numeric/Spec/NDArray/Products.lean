@@ -257,10 +257,6 @@ theorem normalizeAxis_neg_two {n : Nat} (h : 2 ≤ n) : normalizeAxis n (-2) = s
 theorem normalizeAxis_zero {n : Nat} (h : n ≠ 0) : normalizeAxis n 0 = some 0 := by
   unfold normalizeAxis; simp; lia
 
-theorem insertIdx_eq_append {i : List Nat} {m : Nat} (h : i.length = m) (x : Nat) :
-    i.insertIdx m x = i ++ [x] := by
-  subst h; exact List.insertIdx_length_self
-
 /-- A multi-index of a shape without its last axis, followed by a coordinate of the last axis, is a
 multi-index of the shape. -/
 theorem InBounds.append_last {s : Shape} (hs : s.length ≠ 0) {i : List Nat}

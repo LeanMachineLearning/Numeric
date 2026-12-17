@@ -32,6 +32,13 @@ their code needs, are in `Numeric.NDArray.Linalg`. Each entry of a product is a 
 * `isSome_tensordotAxes?_singleton_iff`, `shape_tensordotAxes?_singleton`,
   `getElem_tensordotAxes?_singleton`: the same over one axis of each factor, with the multi-indices
   of the factors written with `List.insertIdx`.
+* `isSome_moveaxisLast?_iff`, `shape_moveaxisLast?`, `getElem_moveaxisLast?`: moving an axis to the
+  end; the entry at `i ++ [t]` is the entry at `i` with `t` inserted at the axis.
+* `isSome_vecdot?_iff`, `shape_vecdot?`, `getElem_vecdot?` (`vecdot?_eq_ofFn`): `vecdot?` succeeds
+  when the axis is in range for both arrays, the contracted axes have the same length, and the other
+  axes broadcast together, to the shape of the result. The entry at `J` is the sum over `k` of the
+  products of the entries of `a` and `b` at `J` broadcast to their other axes, with `k` inserted at
+  the contracted axis.
 -/
 
 public section
@@ -1480,6 +1487,492 @@ theorem getElem_tensordotAxes?_singleton [Add α] [Mul α] [Zero α] {a b c : ND
     simp only [tdAxesShape_singleton, unflattenIndex_singleton, freeAxes_singleton,
       List.singleton_append]
     exact permuteSource_cons_erase_range hql hjl k
+
+end NDArray
+
+/-! ### Moving an axis to the end -/
+
+theorem insertIdx_eq_append {i : List Nat} {m : Nat} (h : i.length = m) (x : Nat) :
+    i.insertIdx m x = i ++ [x] := by
+  subst h; exact List.insertIdx_length_self
+
+theorem erase_range_append_last {n : Nat} (hn : n ≠ 0) :
+    (List.range n).erase (n - 1) ++ [n - 1] = List.range n := by
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by lia⟩
+  rw [List.erase_range, Nat.add_sub_cancel, Nat.min_eq_right (by lia),
+    show m + 1 - (m + 1) = 0 by lia, List.range'_zero, List.append_nil, List.range_succ]
+
+namespace NDArray
+
+variable {α : Type u} [Storage α]
+
+theorem moveaxisPerm_last {n k : Nat} (hk : k < n) :
+    moveaxisPerm n k (n - 1) = (List.range n).erase k ++ [k] := by
+  unfold moveaxisPerm
+  exact insertIdx_eq_append (length_erase_range hk) k
+
+theorem permuteDims_congr (a : NDArray α) {p q : List Nat} (h : p = q) (hp : IsPermutation p a.ndim) :
+    a.permuteDims p hp = a.permuteDims q (h ▸ hp) := by
+  subst h; rfl
+
+/-- `moveaxisLast?` with an axis in range permutes the axes: the other axes in order, then `k`. -/
+theorem moveaxisLast?_eq (a : NDArray α) {k : Nat} (hk : k < a.ndim) :
+    a.moveaxisLast? k = some (a.permuteDims ((List.range a.ndim).erase k ++ [k])
+      (isPermutation_erase_range_append hk)) := by
+  unfold moveaxisLast?
+  split
+  · rename_i h
+    have e : (List.range a.ndim).erase k ++ [k] = List.range a.ndim := by
+      rw [show k = a.ndim - 1 by lia]; exact erase_range_append_last (by lia)
+    rw [permuteDims_congr a e, permuteDims_range]
+  · simp only [moveaxis?, permuteDims?, moveaxisPerm_last hk, isPermutation_erase_range_append hk,
+      ↓reduceDIte]
+
+/-- `moveaxisLast?` succeeds exactly when the axis is in range. -/
+theorem isSome_moveaxisLast?_iff (a : NDArray α) (k : Nat) :
+    (a.moveaxisLast? k).isSome ↔ k < a.ndim := by
+  constructor
+  · intro h
+    refine Classical.byContradiction fun hk => ?_
+    unfold moveaxisLast? at h
+    split at h
+    · lia
+    · simp only [moveaxis?, permuteDims?] at h
+      split at h
+      · rename_i hp
+        have hmem : k ∈ moveaxisPerm a.ndim k (a.ndim - 1) := by
+          unfold moveaxisPerm
+          rw [List.mem_insertIdx (by
+            rw [List.erase_of_not_mem (by simp; lia)]; simp)]
+          exact Or.inl rfl
+        exact hk (hp.lt_of_mem hmem)
+      · simp at h
+  · intro hk
+    simp [moveaxisLast?_eq a hk]
+
+theorem lt_of_moveaxisLast? {a b : NDArray α} {k : Nat} (h : a.moveaxisLast? k = some b) :
+    k < a.ndim :=
+  (isSome_moveaxisLast?_iff a k).1 (by simp [h])
+
+/-- The shape of `moveaxisLast?`: the other axes in order, then the axis `k`. -/
+theorem shape_moveaxisLast? {a b : NDArray α} {k : Nat} (h : a.moveaxisLast? k = some b) :
+    b.shape = a.shape.eraseIdx k ++ [a.shape.getD k 0] := by
+  have hk := lt_of_moveaxisLast? h
+  rw [moveaxisLast?_eq a hk] at h
+  cases h
+  simp only [shape_permuteDims, permuteShape, List.map_append, List.map_cons, List.map_nil]
+  rw [show a.ndim = a.shape.length from rfl, map_erase_range hk]
+
+/-- The entries of `moveaxisLast?`: the entry at `i ++ [t]` is the entry of `a` at `i` with `t`
+inserted at the axis `k`. -/
+theorem getElem_moveaxisLast? {a b : NDArray α} {k : Nat} (h : a.moveaxisLast? k = some b)
+    {i : List Nat} {t : Nat} (hit : InBounds (i ++ [t]) b.shape) :
+    b[i ++ [t]] = a[i.insertIdx k t]'(by
+      have hit' := shape_moveaxisLast? h ▸ hit
+      have hl : i.length = (a.shape.eraseIdx k).length := by
+        have := hit'.length_eq; simp at this; lia
+      exact (hit'.append_left hl).insertIdx_getD (lt_of_moveaxisLast? h)
+        (hit'.append_right hl).1) := by
+  have hk := lt_of_moveaxisLast? h
+  have hit' := shape_moveaxisLast? h ▸ hit
+  have hl : i.length = a.ndim - 1 := by
+    have := hit'.length_eq
+    simp [List.length_eraseIdx_of_lt (show k < a.shape.length from hk)] at this
+    simp only [ndim]; lia
+  rw [moveaxisLast?_eq a hk] at h
+  cases h
+  rw [getElem_permuteDims]
+  exact getElem_congr (permuteSource_erase_range_append hk hl t) _
+
+/-! ### Reshaping to a shape given by natural numbers -/
+
+/-- `reshape?` to a shape of natural numbers with the right number of entries is `reshape`. -/
+theorem reshape?_map_ofNat (a : NDArray α) (s : Shape) (h : s.size = a.shape.size) :
+    a.reshape? (s.map Int.ofNat) = some (a.reshape s h) := by
+  have hinf : inferShape a.shape.size (s.map Int.ofNat) = some s := by
+    unfold inferShape
+    have hc : (s.map Int.ofNat).countP (· < 0) = 0 :=
+      List.countP_eq_zero.2 (by simp)
+    have hm : ∀ t : Shape, (t.map Int.ofNat).map Int.toNat = t := by
+      intro t
+      induction t with
+      | nil => rfl
+      | cons x t ih => simp only [List.map_cons, ih]; rfl
+    simp only [hc, hm]
+  unfold reshape?
+  simp only [hinf, h, ↓reduceDIte]
+
+/-! ### `matmulND?` that fails -/
+
+theorem matmulND?_eq_none_of_ne [Add α] [Mul α] [Zero α] {a b : NDArray α} {A B : Shape}
+    {p n n' q : Nat} (ha : a.shape = A ++ [p, n]) (hb : b.shape = B ++ [n', q]) (hn : n' ≠ n) :
+    matmulND? a b = none := by
+  unfold matmulND?
+  split
+  · rename_i A' p' m B' m' q' ha' hb'
+    rw [ha, splitLast2?_append] at ha'
+    rw [hb, splitLast2?_append] at hb'
+    simp only [Option.some.injEq, Prod.mk.injEq] at ha' hb'
+    obtain ⟨rfl, rfl, rfl⟩ := ha'
+    obtain ⟨rfl, rfl, rfl⟩ := hb'
+    simp [hn]
+  · rfl
+
+theorem matmulND?_eq_none_of_broadcast [Add α] [Mul α] [Zero α] {a b : NDArray α} {A B : Shape}
+    {p n q : Nat} (ha : a.shape = A ++ [p, n]) (hb : b.shape = B ++ [n, q])
+    (hbatch : broadcastShapes A B = none) : matmulND? a b = none := by
+  unfold matmulND?
+  split
+  · rename_i A' p' m B' m' q' ha' hb'
+    rw [ha, splitLast2?_append] at ha'
+    rw [hb, splitLast2?_append] at hb'
+    simp only [Option.some.injEq, Prod.mk.injEq] at ha' hb'
+    obtain ⟨rfl, rfl, rfl⟩ := ha'
+    obtain ⟨rfl, rfl, rfl⟩ := hb'
+    simp only [↓reduceDIte]
+    split
+    · rename_i r hr
+      rw [hbatch] at hr; cases hr
+    · rfl
+  · rfl
+
+end NDArray
+
+/-! ### `vecdot` -/
+
+theorem insertIdx_append_singleton (l : List Nat) (x y : Nat) :
+    (l ++ [x]).insertIdx l.length y = l ++ [y, x] := by
+  induction l with
+  | nil => rfl
+  | cons z l ih => simp [ih]
+
+theorem unflattenIndex_append_single {s : Shape} {I : List Nat} (hI : InBounds I s) {n k : Nat}
+    (hk : k < n) : unflattenIndex (s ++ [n]) (flatIndex s I * n + k) = I ++ [k] := by
+  rw [← flatIndex_append_singleton hI.length_eq]
+  exact unflattenIndex_flatIndex (inBounds_append hI ⟨hk, trivial⟩)
+
+theorem unflattenIndex_append_one_one {s : Shape} {I : List Nat} (hI : InBounds I s) :
+    unflattenIndex (s ++ [1, 1]) (flatIndex s I) = I ++ [0, 0] := by
+  have e : flatIndex s I = flatIndex (s ++ [1, 1]) (I ++ [0, 0]) := by
+    rw [NDArray.flatIndex_append_pair hI.length_eq]; simp
+  rw [e]
+  exact unflattenIndex_flatIndex (inBounds_append hI ⟨by decide, by decide, trivial⟩)
+
+namespace NDArray
+
+variable {α : Type u} [Storage α]
+
+theorem reshape?_take_eq {c : NDArray α} {r : Shape} (hc : c.shape = r ++ [1, 1]) :
+    c.reshape? ((c.shape.take (c.ndim - 2)).map Int.ofNat) =
+      some (c.reshape r (by rw [hc, size_append]; simp)) := by
+  have e : c.shape.take (c.ndim - 2) = r := by
+    simp only [ndim, hc, List.length_append, List.length_cons, List.length_nil]
+    rw [show r.length + (0 + 1 + 1) - 2 = r.length by lia, List.take_left]
+  rw [e, reshape?_map_ofNat]
+
+/-- The multi-index of `a` read by `vecdot` at the multi-index `J` of the result, for the coordinate
+`k` of the contracted axis `ka`. -/
+theorem inBounds_vecdot_left {s t r : Shape} {p : Nat} (hp : p < s.length)
+    (hr : broadcastShapes (s.eraseIdx p) t = some r) {J : List Nat} (hJ : InBounds J r) {k : Nat}
+    (hk : k < s.getD p 0) : InBounds ((broadcastIndex (s.eraseIdx p) J).insertIdx p k) s :=
+  (inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes hr).1 hJ).insertIdx_getD hp hk
+
+/-- The multi-index of `b` read by `vecdot` at the multi-index `J` of the result, for the coordinate
+`k` of the contracted axis `kb`. -/
+theorem inBounds_vecdot_right {s t r : Shape} {q : Nat} (hq : q < t.length)
+    (hr : broadcastShapes s (t.eraseIdx q) = some r) {J : List Nat} (hJ : InBounds J r) {k : Nat}
+    (hk : k < t.getD q 0) : InBounds ((broadcastIndex (t.eraseIdx q) J).insertIdx q k) t :=
+  (inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes hr).2 hJ).insertIdx_getD hq hk
+
+/-- `vecdot?` when the axes are in range, the contracted axes have the same length `n` and the
+other axes broadcast to `r`: the array of shape `r` whose entry at `J` is
+`a[J'₀] * b[J''₀] + ⋯ + a[J'ₙ₋₁] * b[J''ₙ₋₁]`, accumulated from `0` from left to right, where
+`J'ₖ` is `J` broadcast to the other axes of `a`, with `k` inserted at the axis `ka`, and `J''ₖ`
+the same for `b`. -/
+theorem vecdot?_eq_ofFn [Add α] [Mul α] [Zero α] (a b : NDArray α) {axis : Int} {ka kb : Nat}
+    (hka : normalizeAxis a.ndim axis = some ka) (hkb : normalizeAxis b.ndim axis = some kb)
+    (hn : a.shape.getD ka 0 = b.shape.getD kb 0) {r : Shape}
+    (hr : broadcastShapes (a.shape.eraseIdx ka) (b.shape.eraseIdx kb) = some r) :
+    a.vecdot? b axis = some (ofFn r fun J hJ => Fin.foldl (a.shape.getD ka 0) (fun acc k =>
+      acc + a[(broadcastIndex (a.shape.eraseIdx ka) J).insertIdx ka k]'(inBounds_vecdot_left
+          (normalizeAxis_lt hka) hr hJ k.isLt) *
+        b[(broadcastIndex (b.shape.eraseIdx kb) J).insertIdx kb k]'(inBounds_vecdot_right
+          (normalizeAxis_lt hkb) hr hJ (hn ▸ k.isLt))) 0) := by
+  have hka' := normalizeAxis_lt hka
+  have hkb' := normalizeAxis_lt hkb
+  obtain ⟨a', ha'⟩ : ∃ a', a.moveaxisLast? ka = some a' := ⟨_, moveaxisLast?_eq a hka'⟩
+  obtain ⟨b', hb'⟩ : ∃ b', b.moveaxisLast? kb = some b' := ⟨_, moveaxisLast?_eq b hkb'⟩
+  have sa := shape_moveaxisLast? ha'
+  have sb := shape_moveaxisLast? hb'
+  unfold vecdot?
+  simp only [hka, hkb, ha', hb']
+  split
+  · -- A single vector `b`.
+    rename_i hb1
+    have hEb : b.shape.eraseIdx kb = [] := by
+      have := congrArg List.length sb
+      simp only [List.length_append, List.length_cons, List.length_nil] at this
+      exact List.eq_nil_of_length_eq_zero (by simp only [ndim] at hb1; lia)
+    rw [hEb, broadcastShapes_nil_right] at hr
+    cases hr
+    have e1 : a'.reshape? [(Shape.size a'.shape.dropLast : Int), (a'.shape.getLastD 0 : Int)] =
+        some (a'.reshape [Shape.size (a.shape.eraseIdx ka), a.shape.getD ka 0] (by
+          rw [sa, size_append]; simp)) := by
+      rw [← reshape?_map_ofNat, sa, List.dropLast_concat, List.getLastD_concat]
+      rfl
+    have e2 : b'.reshape? [(b'.shape.getLastD 0 : Int), 1] =
+        some (b'.reshape [a.shape.getD ka 0, 1] (by rw [sb, hEb, hn]; simp)) := by
+      rw [← reshape?_map_ofNat, sb, List.getLastD_concat, hn]
+      rfl
+    rw [e1, e2]
+    simp only
+    rw [matmulND?_eq (A := []) (B := []) (batch := []) (p := Shape.size (a.shape.eraseIdx ka))
+      (n := a.shape.getD ka 0) (q := 1) (by simp) (by simp) (broadcastShapes_self [])]
+    simp only
+    rw [show a'.shape.dropLast = a.shape.eraseIdx ka by rw [sa, List.dropLast_concat],
+      reshape?_map_ofNat _ _ (by simp)]
+    congr 1
+    apply NDArray.ext (by simp)
+    intro J h1 h2
+    have hJ : InBounds J (a.shape.eraseIdx ka) := by simpa using h2
+    rw [getElem_reshape, getElem_ofFn]
+    have hidx : unflattenIndex (matmulCore (a'.reshape [Shape.size (a.shape.eraseIdx ka),
+        a.shape.getD ka 0] (by rw [sa, size_append]; simp))
+        (b'.reshape [a.shape.getD ka 0, 1] (by rw [sb, hEb, hn]; simp)) [] [] []
+        (Shape.size (a.shape.eraseIdx ka)) (a.shape.getD ka 0) 1 (by simp) (by simp)
+        (broadcastShapes_self [])).shape (flatIndex (a.shape.eraseIdx ka) J) =
+        [] ++ [flatIndex (a.shape.eraseIdx ka) J, 0] := by
+      rw [shape_matmulCore, List.nil_append, List.nil_append]
+      have := unflattenIndex_pair (M := Shape.size (a.shape.eraseIdx ka))
+        (I := flatIndex (a.shape.eraseIdx ka) J)
+        (N := 1) (J := 0) (by decide)
+      simpa using this
+    rw [getElem_congr hidx, getElem_matmulCore]
+    congr 1
+    funext acc k
+    congr 2
+    · rw [getElem_reshape]
+      have hl : (broadcastIndex (a.shape.eraseIdx ka) J) = J := broadcastIndex_self hJ
+      have hk : flatIndex [Shape.size (a.shape.eraseIdx ka), a.shape.getD ka 0]
+          (matmulLeftIndex [] [] ([] ++ [flatIndex (a.shape.eraseIdx ka) J, 0]) k) =
+          flatIndex (a.shape.eraseIdx ka) J * a.shape.getD ka 0 + k := by
+        simp [matmulLeftIndex, broadcastIndex, broadcastIndexAux]
+      rw [getElem_congr (by rw [hk, sa, unflattenIndex_append_single hJ k.isLt]),
+        getElem_moveaxisLast? ha']
+      exact getElem_congr (by rw [hl]) _
+    · rw [getElem_reshape]
+      have hk : flatIndex [a.shape.getD ka 0, 1]
+          (matmulRightIndex [] [] ([] ++ [flatIndex (a.shape.eraseIdx ka) J, 0]) k) = k := by
+        simp [matmulRightIndex, broadcastIndex, broadcastIndexAux]
+      have hk' : unflattenIndex b'.shape k = [] ++ [k.val] := by
+        rw [sb, hEb, List.nil_append, ← hn, unflattenIndex_singleton]; rfl
+      rw [getElem_congr (by rw [hk, hk']), getElem_moveaxisLast? hb']
+      exact getElem_congr (by rw [hEb, broadcastIndex_nil]) _
+  · -- Stacks of vectors.
+    rename_i hb1
+    have e1 : a'.reshape? ((a'.shape.insertIdx (a'.ndim - 1) 1).map Int.ofNat) =
+        some (a'.reshape (a.shape.eraseIdx ka ++ [1, a.shape.getD ka 0]) (by
+          rw [sa, size_append, size_append]; simp)) := by
+      have e : a'.shape.insertIdx (a'.ndim - 1) 1 = a.shape.eraseIdx ka ++ [1, a.shape.getD ka 0] := by
+        rw [show a'.ndim - 1 = (a.shape.eraseIdx ka).length by simp [ndim, sa], sa,
+          insertIdx_append_singleton]
+      rw [e, reshape?_map_ofNat]
+    have e2 : b'.reshape? ((b'.shape ++ [1]).map Int.ofNat) =
+        some (b'.reshape (b.shape.eraseIdx kb ++ [a.shape.getD ka 0, 1]) (by
+          rw [sb, hn, size_append, size_append]; simp)) := by
+      have e : b'.shape ++ [1] = b.shape.eraseIdx kb ++ [a.shape.getD ka 0, 1] := by
+        rw [sb, hn]; simp
+      rw [e, reshape?_map_ofNat]
+    rw [e1, e2]
+    simp only
+    rw [matmulND?_eq (A := a.shape.eraseIdx ka) (B := b.shape.eraseIdx kb) (batch := r) (p := 1)
+      (n := a.shape.getD ka 0) (q := 1) (by simp) (by simp) hr]
+    simp only
+    refine (reshape?_take_eq (r := r) (by rw [shape_matmulCore])).trans ?_
+    congr 1
+    apply NDArray.ext (by simp)
+    intro J h1 h2
+    have hJ : InBounds J r := by simpa using h2
+    have hAB := broadcastsTo_of_broadcastShapes hr
+    have hJa := inBounds_broadcastIndex hAB.1 hJ
+    have hJb := inBounds_broadcastIndex hAB.2 hJ
+    rw [getElem_reshape, getElem_ofFn]
+    rw [getElem_congr (j := J ++ [0, 0])
+      (by rw [shape_matmulCore]; exact unflattenIndex_append_one_one hJ), getElem_matmulCore]
+    congr 1
+    funext acc k
+    have htake : (J ++ [0, 0]).take r.length = J := by
+      rw [← hJ.length_eq, List.take_left]
+    have hdrop : (J ++ [0, 0]).drop r.length = [0, 0] := by
+      rw [← hJ.length_eq, List.drop_left]
+    congr 2
+    · rw [getElem_reshape]
+      have hk : flatIndex (a.shape.eraseIdx ka ++ [1, a.shape.getD ka 0])
+          (matmulLeftIndex (a.shape.eraseIdx ka) r (J ++ [0, 0]) k) =
+          flatIndex (a.shape.eraseIdx ka) (broadcastIndex (a.shape.eraseIdx ka) J) *
+            a.shape.getD ka 0 + k := by
+        simp only [matmulLeftIndex, htake, hdrop]
+        rw [flatIndex_append_pair hJa.length_eq]
+        simp
+      rw [getElem_congr (by rw [hk, sa, unflattenIndex_append_single hJa k.isLt]),
+        getElem_moveaxisLast? ha']
+    · rw [getElem_reshape]
+      have hk : flatIndex (b.shape.eraseIdx kb ++ [a.shape.getD ka 0, 1])
+          (matmulRightIndex (b.shape.eraseIdx kb) r (J ++ [0, 0]) k) =
+          flatIndex (b.shape.eraseIdx kb) (broadcastIndex (b.shape.eraseIdx kb) J) *
+            a.shape.getD ka 0 + k := by
+        simp only [matmulRightIndex, htake, hdrop]
+        rw [flatIndex_append_pair hJb.length_eq]
+        simp
+      rw [getElem_congr (by rw [hk, sb, ← hn, unflattenIndex_append_single hJb k.isLt]),
+        getElem_moveaxisLast? hb']
+
+/-- `vecdot?` fails when an axis is out of range. -/
+theorem vecdot?_eq_none_of_axis [Add α] [Mul α] [Zero α] (a b : NDArray α) {axis : Int}
+    (h : normalizeAxis a.ndim axis = none ∨ normalizeAxis b.ndim axis = none) :
+    a.vecdot? b axis = none := by
+  unfold vecdot?
+  rcases h with h | h <;> simp [h]
+
+/-- `vecdot?` fails when the contracted axes have different lengths, or when the other axes do not
+broadcast together. -/
+theorem vecdot?_eq_none [Add α] [Mul α] [Zero α] (a b : NDArray α) {axis : Int} {ka kb : Nat}
+    (hka : normalizeAxis a.ndim axis = some ka) (hkb : normalizeAxis b.ndim axis = some kb)
+    (h : a.shape.getD ka 0 ≠ b.shape.getD kb 0 ∨
+      broadcastShapes (a.shape.eraseIdx ka) (b.shape.eraseIdx kb) = none) :
+    a.vecdot? b axis = none := by
+  have hka' := normalizeAxis_lt hka
+  have hkb' := normalizeAxis_lt hkb
+  obtain ⟨a', ha'⟩ : ∃ a', a.moveaxisLast? ka = some a' := ⟨_, moveaxisLast?_eq a hka'⟩
+  obtain ⟨b', hb'⟩ : ∃ b', b.moveaxisLast? kb = some b' := ⟨_, moveaxisLast?_eq b hkb'⟩
+  have sa := shape_moveaxisLast? ha'
+  have sb := shape_moveaxisLast? hb'
+  unfold vecdot?
+  simp only [hka, hkb, ha', hb']
+  split
+  · rename_i hb1
+    have hEb : b.shape.eraseIdx kb = [] := by
+      have := congrArg List.length sb
+      simp only [List.length_append, List.length_cons, List.length_nil] at this
+      exact List.eq_nil_of_length_eq_zero (by simp only [ndim] at hb1; lia)
+    have hn : a.shape.getD ka 0 ≠ b.shape.getD kb 0 := by
+      rcases h with h | h
+      · exact h
+      · rw [hEb, broadcastShapes_nil_right] at h; cases h
+    have e1 : a'.reshape? [(Shape.size a'.shape.dropLast : Int), (a'.shape.getLastD 0 : Int)] =
+        some (a'.reshape [Shape.size (a.shape.eraseIdx ka), a.shape.getD ka 0] (by
+          rw [sa, size_append]; simp)) := by
+      rw [← reshape?_map_ofNat, sa, List.dropLast_concat, List.getLastD_concat]
+      rfl
+    have e2 : b'.reshape? [(b'.shape.getLastD 0 : Int), 1] =
+        some (b'.reshape [b.shape.getD kb 0, 1] (by rw [sb, hEb]; simp)) := by
+      rw [← reshape?_map_ofNat, sb, List.getLastD_concat]
+      rfl
+    rw [e1, e2]
+    simp only
+    rw [matmulND?_eq_none_of_ne (A := []) (B := []) (p := Shape.size (a.shape.eraseIdx ka))
+      (n := a.shape.getD ka 0) (n' := b.shape.getD kb 0) (q := 1) (by simp) (by simp)
+      (Ne.symm hn)]
+  · rename_i hb1
+    have e1 : a'.reshape? ((a'.shape.insertIdx (a'.ndim - 1) 1).map Int.ofNat) =
+        some (a'.reshape (a.shape.eraseIdx ka ++ [1, a.shape.getD ka 0]) (by
+          rw [sa, size_append, size_append]; simp)) := by
+      have e : a'.shape.insertIdx (a'.ndim - 1) 1 =
+          a.shape.eraseIdx ka ++ [1, a.shape.getD ka 0] := by
+        rw [show a'.ndim - 1 = (a.shape.eraseIdx ka).length by simp [ndim, sa], sa,
+          insertIdx_append_singleton]
+      rw [e, reshape?_map_ofNat]
+    have e2 : b'.reshape? ((b'.shape ++ [1]).map Int.ofNat) =
+        some (b'.reshape (b.shape.eraseIdx kb ++ [b.shape.getD kb 0, 1]) (by
+          rw [sb, size_append, size_append]; simp)) := by
+      have e : b'.shape ++ [1] = b.shape.eraseIdx kb ++ [b.shape.getD kb 0, 1] := by
+        rw [sb]; simp
+      rw [e, reshape?_map_ofNat]
+    rw [e1, e2]
+    simp only
+    by_cases hn : a.shape.getD ka 0 = b.shape.getD kb 0
+    · have hr : broadcastShapes (a.shape.eraseIdx ka) (b.shape.eraseIdx kb) = none := by
+        rcases h with h | h
+        · exact absurd hn h
+        · exact h
+      rw [matmulND?_eq_none_of_broadcast (A := a.shape.eraseIdx ka) (B := b.shape.eraseIdx kb)
+        (p := 1) (n := a.shape.getD ka 0) (q := 1) (by simp) (by rw [shape_reshape, hn]) hr]
+    · rw [matmulND?_eq_none_of_ne (A := a.shape.eraseIdx ka) (B := b.shape.eraseIdx kb) (p := 1)
+        (n := a.shape.getD ka 0) (n' := b.shape.getD kb 0) (q := 1) (by simp) (by simp)
+        (Ne.symm hn)]
+
+/-- `vecdot?` succeeds exactly when the axis is in range for both arrays, the contracted axes have
+the same length, and the other axes broadcast together. -/
+theorem isSome_vecdot?_iff [Add α] [Mul α] [Zero α] (a b : NDArray α) (axis : Int) :
+    (a.vecdot? b axis).isSome ↔ ∃ ka kb, normalizeAxis a.ndim axis = some ka ∧
+      normalizeAxis b.ndim axis = some kb ∧ a.shape.getD ka 0 = b.shape.getD kb 0 ∧
+      (broadcastShapes (a.shape.eraseIdx ka) (b.shape.eraseIdx kb)).isSome := by
+  constructor
+  · intro h
+    cases hka : normalizeAxis a.ndim axis with
+    | none => rw [vecdot?_eq_none_of_axis a b (Or.inl hka)] at h; cases h
+    | some ka =>
+      cases hkb : normalizeAxis b.ndim axis with
+      | none => rw [vecdot?_eq_none_of_axis a b (Or.inr hkb)] at h; cases h
+      | some kb =>
+        refine ⟨ka, kb, rfl, rfl, ?_, ?_⟩
+        · refine Classical.byContradiction fun hn => ?_
+          rw [vecdot?_eq_none a b hka hkb (Or.inl hn)] at h; cases h
+        · cases hr : broadcastShapes (a.shape.eraseIdx ka) (b.shape.eraseIdx kb) with
+          | none => rw [vecdot?_eq_none a b hka hkb (Or.inr hr)] at h; cases h
+          | some r => rfl
+  · rintro ⟨ka, kb, hka, hkb, hn, hr⟩
+    obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 hr
+    rw [vecdot?_eq_ofFn a b hka hkb hn hr]
+    rfl
+
+/-- When `vecdot?` succeeds, the contracted axes have the same length. -/
+theorem getD_eq_of_vecdot? [Add α] [Mul α] [Zero α] {a b c : NDArray α} {axis : Int}
+    (h : a.vecdot? b axis = some c) {ka kb : Nat} (hka : normalizeAxis a.ndim axis = some ka)
+    (hkb : normalizeAxis b.ndim axis = some kb) : a.shape.getD ka 0 = b.shape.getD kb 0 := by
+  refine Classical.byContradiction fun hn => ?_
+  rw [vecdot?_eq_none a b hka hkb (Or.inl hn)] at h
+  cases h
+
+/-- When `vecdot?` succeeds, the other axes broadcast together. -/
+theorem isSome_broadcastShapes_of_vecdot? [Add α] [Mul α] [Zero α] {a b c : NDArray α}
+    {axis : Int} (h : a.vecdot? b axis = some c) {ka kb : Nat}
+    (hka : normalizeAxis a.ndim axis = some ka) (hkb : normalizeAxis b.ndim axis = some kb) :
+    (broadcastShapes (a.shape.eraseIdx ka) (b.shape.eraseIdx kb)).isSome := by
+  cases hr : broadcastShapes (a.shape.eraseIdx ka) (b.shape.eraseIdx kb) with
+  | none => rw [vecdot?_eq_none a b hka hkb (Or.inr hr)] at h; cases h
+  | some r => rfl
+
+/-- The shape of `vecdot?`: the broadcast shape of the axes of `a` other than `ka` and the axes of
+`b` other than `kb`. -/
+theorem shape_vecdot? [Add α] [Mul α] [Zero α] {a b c : NDArray α} {axis : Int}
+    (h : a.vecdot? b axis = some c) {ka kb : Nat} (hka : normalizeAxis a.ndim axis = some ka)
+    (hkb : normalizeAxis b.ndim axis = some kb) {r : Shape}
+    (hr : broadcastShapes (a.shape.eraseIdx ka) (b.shape.eraseIdx kb) = some r) : c.shape = r := by
+  rw [vecdot?_eq_ofFn a b hka hkb (getD_eq_of_vecdot? h hka hkb) hr] at h
+  rw [← Option.some.inj h]
+  rfl
+
+/-- The entries of `vecdot?`, the contracted axes having `n` entries: the entry at `J` is
+`a[J'₀] * b[J''₀] + ⋯ + a[J'ₙ₋₁] * b[J''ₙ₋₁]`, accumulated from `0` from left to right, where `J'ₖ`
+is `J` broadcast to the axes of `a` other than `ka`, with `k` inserted at the axis `ka`, and `J''ₖ`
+the same for `b`. -/
+theorem getElem_vecdot? [Add α] [Mul α] [Zero α] {a b c : NDArray α} {axis : Int}
+    (h : a.vecdot? b axis = some c) {ka kb : Nat} (hka : normalizeAxis a.ndim axis = some ka)
+    (hkb : normalizeAxis b.ndim axis = some kb) {r : Shape}
+    (hr : broadcastShapes (a.shape.eraseIdx ka) (b.shape.eraseIdx kb) = some r) (J : List Nat)
+    (hJ : InBounds J c.shape) :
+    c[J] = Fin.foldl (a.shape.getD ka 0) (fun acc k =>
+      acc + a[(broadcastIndex (a.shape.eraseIdx ka) J).insertIdx ka k]'(inBounds_vecdot_left
+          (normalizeAxis_lt hka) hr (shape_vecdot? h hka hkb hr ▸ hJ) k.isLt) *
+        b[(broadcastIndex (b.shape.eraseIdx kb) J).insertIdx kb k]'(inBounds_vecdot_right
+          (normalizeAxis_lt hkb) hr (shape_vecdot? h hka hkb hr ▸ hJ)
+          (getD_eq_of_vecdot? h hka hkb ▸ k.isLt))) 0 := by
+  have hn := getD_eq_of_vecdot? h hka hkb
+  rw [vecdot?_eq_ofFn a b hka hkb hn hr] at h
+  have e := Option.some.inj h
+  subst e
+  rw [getElem_ofFn]
 
 end NDArray
 
