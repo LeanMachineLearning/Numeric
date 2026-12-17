@@ -701,8 +701,9 @@ theorem moveaxis?_eq {a : NDArray α} {src dst : Nat} (hs : src < a.ndim) (hd : 
       some (a.permuteDims (moveaxisPerm a.ndim src dst) (isPermutation_moveaxisPerm hs hd)) :=
   permuteDims?_eq _
 
-/-- `moveaxis?` succeeds when `src` and `dst` are axes of `a`. It also succeeds, returning `a`, when
-neither is (`a.ndim ≤ src` and `a.ndim < dst`), and fails otherwise. -/
+/-- `moveaxis?` succeeds when `src` and `dst` are axes of `a`. It also succeeds when neither is
+(`a.ndim ≤ src` and `a.ndim < dst`), as `permuteDims` with the identity permutation
+(`isPermutation_moveaxisPerm_iff`), and fails otherwise. -/
 theorem isSome_moveaxis? (a : NDArray α) (src dst : Nat) :
     (a.moveaxis? src dst).isSome ↔ (src < a.ndim ∧ dst < a.ndim) ∨ (a.ndim ≤ src ∧ a.ndim < dst) := by
   rw [moveaxis?, isSome_permuteDims?, isPermutation_moveaxisPerm_iff]

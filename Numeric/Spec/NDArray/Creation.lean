@@ -724,8 +724,8 @@ of `start`, the entry is `x * s` where `x` is `stop / s` at the last position wh
     else if i = 0 then start / s
     else Float.pow 10 (linspaceAt (Float.log10 (start / s)) (Float.log10 (stop / s)) num endpoint i)) * s
 
-/-- `geomspace?` succeeds exactly when neither `start` nor `stop` is zero (`-0.0` included). NaN
-arguments are accepted, as in NumPy. -/
+/-- `geomspace?` succeeds exactly when neither `start` nor `stop` is zero, as NumPy checks it with
+`==` (so `-0.0` counts as zero, and NaN does not). -/
 theorem isSome_geomspace? (start stop : Float) (num : Nat) (endpoint : Bool) :
     (geomspace? start stop num endpoint).isSome ↔ (start == 0 || stop == 0) = false := by
   unfold geomspace?
