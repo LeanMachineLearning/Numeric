@@ -16,13 +16,12 @@ with nothing.
 
 These results are about Lean core's definitions only: they mention none of Numeric's definitions,
 and this file imports only Lean core and the other files of `Numeric/ForLean`. They are named in
-core's namespaces (`Float.Model.UnpackedFloat`, `Float`, `Float32`), as candidates for Lean core,
-except four that Batteries (`Batteries.Data.Float.Lemmas.Order`) proves under the same names:
-`Float.Model.UnpackedFloat.compare_swap`, `Float.Model.UnpackedFloat.le_trans`, `Float.le_trans`
-and `Float32.le_trans`. Numeric does not depend on Batteries, and a declaration of one of these
-names would clash with Batteries' in a project that imports both, so ours are
-`Numeric.UnpackedFloat.compare_swap`, `Numeric.UnpackedFloat.le_trans`, `Numeric.Float.le_trans`
-and `Numeric.Float32.le_trans` until these lemmas are in Lean core.
+core's namespaces (`Float.Model.UnpackedFloat`, `Float`, `Float32`), as candidates for Lean core.
+Four are copies of lemmas of Batteries (`Batteries.Data.Float.Lemmas.Order`), with the same name and
+signature: `Float.Model.UnpackedFloat.compare_swap`, `Float.Model.UnpackedFloat.le_trans`,
+`Float.le_trans` and `Float32.le_trans`. Lean accepts a theorem that two imported modules declare
+with the same statement, so a project can import both Numeric and Batteries; the copies go once
+these lemmas are in Lean core.
 -/
 
 @[expose] public section
@@ -40,9 +39,10 @@ namespace Float.Model.UnpackedFloat
     | .positive, .positive => .eq := by
   cases s <;> cases t <;> rfl
 
-/-- Comparing the other way swaps the result. Batteries' `Float.Model.UnpackedFloat.compare_swap`,
-in Numeric's namespace so as not to clash with it. -/
-theorem _root_.Numeric.UnpackedFloat.compare_swap (a b : UnpackedFloat) :
+-- Copied from Batteries (Batteries/Data/Float/Lemmas/Order.lean) with the same name and signature;
+-- remove once it is in core.
+/-- Comparing the other way swaps the result. -/
+protected theorem compare_swap (a b : UnpackedFloat) :
     b.compare a = (a.compare b).map Ordering.swap := by
   rcases a with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m₁, e₁, _⟩ <;>
     rcases b with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m₂, e₂, _⟩ <;>
@@ -60,10 +60,11 @@ theorem compare_self (a : UnpackedFloat) (ha : a.isNaN = false) : a.compare a = 
   rcases a with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m₁, e₁, _⟩ <;>
     simp_all [UnpackedFloat.compare, UnpackedFloat.isNaN]
 
-/-- `≤` of unpacked floats is transitive. Batteries' `Float.Model.UnpackedFloat.le_trans`, in
-Numeric's namespace so as not to clash with it. -/
-theorem _root_.Numeric.UnpackedFloat.le_trans {a b c : UnpackedFloat} (hab : a.le b = true)
-    (hbc : b.le c = true) : a.le c = true := by
+-- Copied from Batteries (Batteries/Data/Float/Lemmas/Order.lean) with the same name and signature;
+-- remove once it is in core.
+/-- `≤` of unpacked floats is transitive. -/
+protected theorem le_trans {a b c : UnpackedFloat} : a.le b → b.le c → a.le c := by
+  intro hab hbc
   rcases a with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m₁, e₁, _⟩ <;>
     rcases b with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m₂, e₂, _⟩ <;>
     rcases c with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m₃, e₃, _⟩ <;>
@@ -73,7 +74,7 @@ theorem _root_.Numeric.UnpackedFloat.le_trans {a b c : UnpackedFloat} (hab : a.l
 /-- `≤` of unpacked floats is total on the numbers that are not NaN. -/
 theorem le_total {a b : UnpackedFloat} (ha : a.isNaN = false) (hb : b.isNaN = false) :
     a.le b = true ∨ b.le a = true := by
-  simp only [UnpackedFloat.le, Numeric.UnpackedFloat.compare_swap a b]
+  simp only [UnpackedFloat.le, UnpackedFloat.compare_swap a b]
   cases hc : a.compare b with
   | none => simp [compare_eq_none_iff, ha, hb] at hc
   | some o => cases o <;> simp
@@ -81,7 +82,7 @@ theorem le_total {a b : UnpackedFloat} (ha : a.isNaN = false) (hb : b.isNaN = fa
 /-- On the numbers that are not NaN, `a < b` is `¬ b ≤ a`. -/
 theorem lt_iff_not_le {a b : UnpackedFloat} (ha : a.isNaN = false) (hb : b.isNaN = false) :
     a.lt b = true ↔ ¬ b.le a = true := by
-  simp only [UnpackedFloat.lt, UnpackedFloat.le, Numeric.UnpackedFloat.compare_swap a b]
+  simp only [UnpackedFloat.lt, UnpackedFloat.le, UnpackedFloat.compare_swap a b]
   cases hc : a.compare b with
   | none => simp [compare_eq_none_iff, ha, hb] at hc
   | some o => cases o <;> simp
@@ -120,7 +121,7 @@ theorem beq_self_eq_not_isNaN (a : UnpackedFloat) : a.beq a = !a.isNaN := by
 /-- Two unpacked floats are `==` exactly when each is `≤` the other. -/
 theorem beq_iff_le_and_le (a b : UnpackedFloat) :
     a.beq b = true ↔ a.le b = true ∧ b.le a = true := by
-  simp only [UnpackedFloat.beq, UnpackedFloat.le, Numeric.UnpackedFloat.compare_swap a b]
+  simp only [UnpackedFloat.beq, UnpackedFloat.le, UnpackedFloat.compare_swap a b]
   cases a.compare b with
   | none => simp
   | some o => cases o <;> simp
@@ -144,11 +145,13 @@ theorem lt_iff_unpack_lt (x y : Float) : x < y ↔ x.toModel.unpack.lt y.toModel
 /-- A float is NaN when its unpacked model is. -/
 theorem isNaN_eq_unpack_isNaN (x : Float) : x.isNaN = x.toModel.unpack.isNaN := by rfl
 
-/-- `≤` of floats is transitive. Batteries' `Float.le_trans`, in Numeric's namespace so as not to
-clash with it. -/
-theorem _root_.Numeric.Float.le_trans {x y z : Float} (hxy : x ≤ y) (hyz : y ≤ z) : x ≤ z := by
+-- Copied from Batteries (Batteries/Data/Float/Lemmas/Order.lean) with the same name and signature;
+-- remove once it is in core.
+/-- `≤` of floats is transitive. -/
+protected theorem le_trans {x y z : Float} : x ≤ y → y ≤ z → x ≤ z := by
+  intro hxy hyz
   rw [le_iff_unpack_le] at *
-  exact Numeric.UnpackedFloat.le_trans hxy hyz
+  exact Model.UnpackedFloat.le_trans hxy hyz
 
 /-- `≤` of floats is total on the numbers that are not NaN. -/
 theorem le_total {x y : Float} (hx : x.isNaN = false) (hy : y.isNaN = false) :
@@ -214,11 +217,13 @@ theorem lt_iff_unpack_lt (x y : Float32) :
 /-- A `Float32` is NaN when its unpacked model is. -/
 theorem isNaN_eq_unpack_isNaN (x : Float32) : x.isNaN = x.toModel.unpack.isNaN := by rfl
 
-/-- `≤` of `Float32` is transitive. Batteries' `Float32.le_trans`, in Numeric's namespace so as not
-to clash with it. -/
-theorem _root_.Numeric.Float32.le_trans {x y z : Float32} (hxy : x ≤ y) (hyz : y ≤ z) : x ≤ z := by
+-- Copied from Batteries (Batteries/Data/Float/Lemmas/Order.lean) with the same name and signature;
+-- remove once it is in core.
+/-- `≤` of `Float32` is transitive. -/
+protected theorem le_trans {x y z : Float32} : x ≤ y → y ≤ z → x ≤ z := by
+  intro hxy hyz
   rw [le_iff_unpack_le] at *
-  exact Numeric.UnpackedFloat.le_trans hxy hyz
+  exact Float.Model.UnpackedFloat.le_trans hxy hyz
 
 /-- `≤` of `Float32` is total on the numbers that are not NaN. -/
 theorem le_total {x y : Float32} (hx : x.isNaN = false) (hy : y.isNaN = false) :

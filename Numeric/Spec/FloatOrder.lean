@@ -11,10 +11,10 @@ public import Numeric.ForLean.Float
 # NaN-aware orders
 
 The order laws of `Float` and `Float32`, proved from core's model of floats, are in
-`Numeric.ForLean.Float`: `≤` is transitive (`Numeric.Float.le_trans`), total on the numbers that
-are not NaN (`Float.le_total`), on which `x < y` is `¬ y ≤ x` (`Float.lt_iff_not_le`); a NaN is
-comparable with nothing; `x == x` is false exactly for NaN (`Float.beq_self_eq_not_isNaN`). The
-same holds for `Float32`.
+`Numeric.ForLean.Float`: `≤` is transitive (`Float.le_trans`), total on the numbers that are not
+NaN (`Float.le_total`), on which `x < y` is `¬ y ≤ x` (`Float.lt_iff_not_le`); a NaN is comparable
+with nothing; `x == x` is false exactly for NaN (`Float.beq_self_eq_not_isNaN`). The same holds for
+`Float32`.
 
 `LawfulNaNOrder α` collects these laws, a NaN being an element `x` with `(x == x) = false`. Its
 instances are `Float`, `Float32`, and the integer types and `Bool`, which have no NaN
@@ -24,7 +24,7 @@ instances are `Float`, `Float32`, and the integer types and `Bool`, which have n
 `le_of_lt`, `not_lt_iff_le`, `lt_of_lt_of_le`, `lt_of_le_of_lt`, `lt_trans`, `lt_or_lt`.
 
 `LawfulSortOrder Float` and `LawfulSortOrder Float32` (in `Numeric.NDArray.Sort`) follow from
-`Numeric.Float.le_trans` and `Float.le_total`.
+`Float.le_trans` and `Float.le_total`.
 -/
 
 @[expose] public section

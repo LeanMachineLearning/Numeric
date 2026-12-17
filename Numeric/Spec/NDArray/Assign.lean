@@ -214,7 +214,7 @@ theorem ixOne_bool {x : NDArray Bool} (h1 : x.ndim = 1) (m k : Nat) :
 theorem isSome_ix?_iff (args : List AnyNDArray) :
     (ix? args).isSome ↔ ∀ a ∈ args, a.arr.ndim = 1 := by
   unfold ix?
-  rw [List.isSome_mapM_iff]
+  rw [List.isSome_mapM]
   constructor
   · intro h a ha
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
@@ -366,7 +366,7 @@ theorem isSome_put?_iff {a v : NDArray α} {ind : List Int} {mode : PutMode} :
       by_cases hv : v.shape.size = 0
       · simp [hv]
       · simp only [hv, ↓reduceIte, false_or]
-        have := List.isSome_mapM_iff (f := putPosition mode a.shape.size) (l := ind)
+        have := List.isSome_mapM (f := putPosition mode a.shape.size) (l := ind)
         simp only [isSome_putPosition_iff] at this
         rw [← this]
         split <;> simp_all

@@ -16,7 +16,9 @@ Facts about `List`: insertion and erasure at an index, `take`/`drop`, `getD`, fi
 
 These results are about Lean core's definitions only: they mention none of Numeric's definitions,
 and this file imports only Lean core and the other files of `Numeric/ForLean`. They are named in
-core's namespace `List`, as candidates for Lean core.
+core's namespace `List`, as candidates for Lean core. `List.isSome_mapM` is a copy of Batteries'
+lemma, with the same name and signature: Lean accepts a theorem that two imported modules declare
+with the same statement, so a project can import both Numeric and Batteries.
 -/
 
 @[expose] public section
@@ -95,12 +97,14 @@ theorem mapM_eq_some_iff {β γ : Type u} {f : β → Option γ} : {l : List β}
         refine ⟨y, hall 0 (by simp), ys, ?_, rfl⟩
         exact mapM_eq_some_iff.2 ⟨by simpa using hl, fun i hi => hall (i + 1) (by simpa using hi)⟩
 
+-- Copied from Batteries (Batteries/Data/List/Lemmas.lean) with the same name and signature;
+-- remove once it is in core.
 /-- `l.mapM f` succeeds exactly when `f` succeeds on every entry of `l`. -/
-theorem isSome_mapM_iff {β γ : Type u} {f : β → Option γ} : {l : List β} →
-    ((l.mapM f).isSome ↔ ∀ x ∈ l, (f x).isSome)
-  | [] => by simp
-  | x :: l => by
-    have ih := isSome_mapM_iff (f := f) (l := l)
+@[simp] theorem isSome_mapM.{u_1, u_2} {α : Type u_1} {β : Type u_2} {f : α → Option β}
+    {l : List α} : (l.mapM f).isSome ↔ ∀ a ∈ l, (f a).isSome := by
+  induction l with
+  | nil => simp
+  | cons x l ih =>
     rw [List.mapM_cons]
     simp only [List.forall_mem_cons]
     cases hfx : f x <;> cases hl : l.mapM f <;> simp_all

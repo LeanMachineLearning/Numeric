@@ -179,7 +179,7 @@ theorem ofFloat (α : Type u) [LE α] [DecidableLE α] (isNaN : α → Bool)
 end LawfulSortOrder
 
 /-- The comparisons of `Float` are transitive, and total on the numbers that are not NaN
-(`Numeric.Float.le_trans`, `Float.le_total`), so NumPy's sort orders, NaNs last, are total
+(`Float.le_trans`, `Float.le_total`), so NumPy's sort orders, NaNs last, are total
 preorders. -/
 instance : LawfulSortOrder Float := LawfulSortOrder.ofFloat Float Float.isNaN Float.le_trans
   Float.le_total
