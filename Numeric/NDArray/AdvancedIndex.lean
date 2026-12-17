@@ -1017,7 +1017,7 @@ the code is `setMaskByImpl` (`setMaskBy_eq_setMaskByImpl`). -/
 /-- NumPy's `a[mask] = v`, for a mask with the shape of the leading axes of `a`: the subarrays of `a`
 at the positions where `mask` is true are replaced, in row-major order, by those of `v` broadcast to
 the shape of `a[mask]`. In place when the buffer of `a` is not shared. -/
-def setMask (a : NDArray α) (mask : NDArray Bool)
+@[specialize] def setMask (a : NDArray α) (mask : NDArray Bool)
     (h : a.shape.take mask.ndim = mask.shape) (v : NDArray α)
     (hv : BroadcastsTo v.shape ((nonzeroIndicesBy id mask).length :: a.shape.drop mask.ndim)) :
     NDArray α :=
