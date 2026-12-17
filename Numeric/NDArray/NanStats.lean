@@ -95,18 +95,18 @@ variable {α : Type} [Storage α]
 
 /-- NumPy's `nanmax(a, axis, keepdims)`: `fmax` over each fiber. `none` where NumPy raises: invalid
 axes or empty fibers. -/
-@[specialize] def nanmax? [LE α] [DecidableLE α] [HasNaN α] [Inhabited α] (a : NDArray α)
+@[expose, specialize] def nanmax? [LE α] [DecidableLE α] [HasNaN α] [Inhabited α] (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray α) :=
   a.reduceFoldFirstNonempty? fmaxEntry default axis keepdims
 
 /-- NumPy's `nanmin(a, axis, keepdims)`: `fmin` over each fiber. -/
-@[specialize] def nanmin? [LE α] [DecidableLE α] [HasNaN α] [Inhabited α] (a : NDArray α)
+@[expose, specialize] def nanmin? [LE α] [DecidableLE α] [HasNaN α] [Inhabited α] (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray α) :=
   a.reduceFoldFirstNonempty? fminEntry default axis keepdims
 
 /-- Whether some fiber along `axis` (all the entries if `none`) has only NaNs. A 0-dimensional
 array is its only fiber, whatever the axis, as for NumPy's reductions. -/
-def hasAllNaNFiber [HasNaN α] (a : NDArray α) (axis : Option Int) : Bool :=
+@[expose] def hasAllNaNFiber [HasNaN α] (a : NDArray α) (axis : Option Int) : Bool :=
   if a.ndim = 0 then a.toList.all HasNaN.isNaN
   else
     match a.reduceNonempty? (fun f => f.toList.all HasNaN.isNaN) (axis.map ([·])) false with
@@ -115,26 +115,26 @@ def hasAllNaNFiber [HasNaN α] (a : NDArray α) (axis : Option Int) : Bool :=
 
 /-- NumPy's `nanargmax(a, axis, keepdims)`: `argmax?` with the NaNs replaced by `-∞`. `none` where
 NumPy raises: a fiber of NaNs, an invalid axis, or empty fibers. -/
-@[specialize] def nanargmax? [LT α] [DecidableLT α] [BEq α] [HasNaN α] [NanTo α] (a : NDArray α)
+@[expose, specialize] def nanargmax? [LT α] [DecidableLT α] [BEq α] [HasNaN α] [NanTo α] (a : NDArray α)
     (axis : Option Int := none) (keepdims : Bool := false) : Option (NDArray Nat) :=
   if a.hasAllNaNFiber axis then none
   else (a.map (NanTo.nanTo (-(1 / 0)))).argmax? axis keepdims
 
 /-- NumPy's `nanargmin(a, axis, keepdims)`: `argmin?` with the NaNs replaced by `+∞`. -/
-@[specialize] def nanargmin? [LT α] [DecidableLT α] [BEq α] [HasNaN α] [NanTo α] (a : NDArray α)
+@[expose, specialize] def nanargmin? [LT α] [DecidableLT α] [BEq α] [HasNaN α] [NanTo α] (a : NDArray α)
     (axis : Option Int := none) (keepdims : Bool := false) : Option (NDArray Nat) :=
   if a.hasAllNaNFiber axis then none
   else (a.map (NanTo.nanTo (1 / 0))).argmin? axis keepdims
 
 /-- NumPy's `nanmean(a, axis, keepdims)`. `none` if an axis is out of range or repeated. -/
-def nanmean? {β : Type} [Storage β] [NanMeanOps α β] (a : NDArray α)
+@[expose] def nanmean? {β : Type} [Storage β] [NanMeanOps α β] (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   match h : axisMask a.ndim axis with
   | none => none
   | some m => some (a.reduce (fun f => NanMeanOps.meanOf f.toList) m (length_axisMask h) keepdims)
 
 /-- NumPy's `ptp(a, axis, keepdims)`: the maximum minus the minimum of each fiber. -/
-def ptp? [LT α] [DecidableLT α] [BEq α] [Inhabited α] [Sub α] (a : NDArray α)
+@[expose] def ptp? [LT α] [DecidableLT α] [BEq α] [Inhabited α] [Sub α] (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray α) := do
   let mx ← a.max? axis keepdims
   let mn ← a.min? axis keepdims

@@ -13,7 +13,10 @@ import Numeric
 The reductions and the cumulative folds are specifications with `@[csimp]` twins (`AGENTS.md`,
 "Specifications with a `@[csimp]` twin"): folds of the fibers, as lists, in a fixed order. These
 checks evaluate them by `decide +kernel` on small integer arrays, along consecutive axes, which
-their code reads in place, and along other axes, which it gathers.
+their code reads in place, and along other axes, which it gathers. The operations of the array API
+(`prod`, `max?`, `argmax`, `mean`, `cumulativeSum?`, the typed and the NaN-ignoring versions, …)
+are compositions of these specifications, exposed so that the kernel evaluates them too.
+`NumericTests/SpecReview/Reductions.lean` lists them.
 -/
 
 open Numeric
@@ -139,5 +142,140 @@ example : a23.cumulative (· + ·) 0 1 (by decide) true =
 example : b223.cumulative (· * ·) 1 1 (by decide) true =
     NDArray.ofArray [2, 3, 3] #[1, 1, 1, 0, 1, 2, 0, 4, 10, 1, 1, 1, 6, 7, 8, 54, 70, 88] rfl := by
   decide +kernel
+
+/-! ### Reductions along the axes of the array API -/
+
+/-- `[[true, false, true], [true, true, true]]`. -/
+def t23 : NDArray Bool := NDArray.ofArray [2, 3] #[true, false, true, true, true, true] rfl
+
+-- A negative axis counts from the end.
+example : (a23.reduceAxes (·.toList.length) (some [-1])).toList = [3, 3] := by decide +kernel
+example : (a23.reduceAxesFold (· - ·) 0 (some [0])).toList = [-5, -7, -9] := by decide +kernel
+
+example : (a23.prod (some [1])).toList = [6, 120] := by decide +kernel
+example : a23.prod = NDArray.scalar 720 := by decide +kernel
+-- Axes `0` and `2`, with `keepdims`.
+example : b223.prod (some [0, 2]) true = NDArray.ofArray [1, 2, 1] #[0, 59400] rfl := by
+  decide +kernel
+example : (a23.prodMap (fun x => 2 * x) (some [1])).toList = [48, 960] := by decide +kernel
+-- A repeated axis.
+example : a23.prodMap? (fun x : Int => x) (some [0, -2]) = none := by decide +kernel
+
+example : (t23.all (some [0])).toList = [true, false, true] := by decide +kernel
+example : t23.all = NDArray.scalar false := by decide +kernel
+example : (t23.any (some [1])).toList = [true, true] := by decide +kernel
+
+example : (a23.sum? (some [0])).map (·.toList) = some [5, 7, 9] := by decide +kernel
+example : a23.sum? (some [0, -2]) = none := by decide +kernel
+example : (a23.sumMap? (fun x => x * x) (some [1])).map (·.toList) = some [14, 77] := by
+  decide +kernel
+example : a23.sumMap? (fun x : Int => x) (some [2]) = none := by decide +kernel
+
+/-! ### Maximum and minimum -/
+
+example : (c33.max? (some [0])).map (·.toList) = some [3, 6, 9] := by decide +kernel
+example : c33.min? = some (NDArray.scalar 1) := by decide +kernel
+example : (c33.max (some [1])).toList = [4, 9, 6] := by decide +kernel
+example : c33.min (some [-1]) true = NDArray.ofArray [3, 1] #[1, 1, 2] rfl := by decide +kernel
+
+-- Empty fibers fail; a reduction along a nonempty axis of an empty array is empty.
+example : e20.max? (some [1]) = none := by decide +kernel
+example : (e20.min? (some [0])).map (·.shape) = some [0] := by decide +kernel
+
+/-! ### Positions of the maximum and of the minimum -/
+
+example : (c33.argmax (some 1)).toList = [2, 2, 1] := by decide +kernel
+example : (c33.argmin (some 0)).toList = [1, 0, 0] := by decide +kernel
+example : c33.argmin = NDArray.scalar 1 := by decide +kernel
+example : (c33.argmax (some (-1)) true).shape = [3, 1] := by decide +kernel
+example : c33.argmin? (some (-3)) = none := by decide +kernel
+
+-- A 0-dimensional array counts as a 1-dimensional one for the axis.
+example : (NDArray.scalar (5 : Int)).argmax? (some 0) = some (NDArray.scalar 0) := by
+  decide +kernel
+
+/-! ### Mean and variance along the axes of the array API -/
+
+example : (v23.mean (some [-1])).toList = [3, 4] := by decide +kernel
+example : v23.mean = NDArray.scalar (21 / 6) := by decide +kernel
+example : (v23.var (some [1]) 1).toList = [4, 4] := by decide +kernel
+-- The columns `[1, 3]`, `[3, 5]` and `[5, 9]`, without and with the correction `1`.
+example : (w23.var (some [0])).toList = [1, 1, 4] := by decide +kernel
+example : (w23.var (some [0]) 1).toList = [2, 2, 8] := by decide +kernel
+
+/-! ### Cumulative sums and products along an axis -/
+
+example : a23.cumulativeSum 1 (by decide) = NDArray.ofArray [2, 3] #[1, 3, 6, 4, 9, 15] rfl := by
+  decide +kernel
+example : a23.cumulativeProd 0 (by decide) true =
+    NDArray.ofArray [3, 3] #[1, 1, 1, 1, 2, 3, 4, 10, 18] rfl := by decide +kernel
+example : (a23.cumulativeSum? (some (-1))).map (·.toList) = some [1, 3, 6, 4, 9, 15] := by
+  decide +kernel
+example : (a23.cumulativeSumMap (fun x => x * x) 1 (by decide)).toList = [1, 5, 14, 16, 41, 77] := by
+  decide +kernel
+example : (a23.cumulativeProdMap? (fun x => x + 1) (some 0)).map (·.toList) =
+    some [2, 3, 4, 10, 18, 28] := by decide +kernel
+
+-- Without an axis, the array must have at most one axis; the axis must be in range.
+example : a23.cumulativeSum? = none := by decide +kernel
+example : a23.cumulativeProd? (some 2) = none := by decide +kernel
+
+-- A 0-dimensional array is made 1-dimensional (`atLeast1d`).
+example : (NDArray.scalar (5 : Int)).cumulativeSum? = some (NDArray.ofArray [1] #[5] rfl) := by
+  decide +kernel
+example : (NDArray.scalar (5 : Int)).cumulativeProd? none true =
+    some (NDArray.ofArray [2] #[1, 5] rfl) := by decide +kernel
+
+/-! ### Sums and products in another type -/
+
+/-- A cast of booleans to the integers, for the checks of `sumAs` and the other functions with a
+type argument: `true` is `1`, as in NumPy. -/
+instance : AsType Bool Int := ⟨fun b => if b then 1 else 0⟩
+
+example : (t23.sumAs Int (some [0])).toList = [2, 1, 2] := by decide +kernel
+example : t23.sumAs Int = NDArray.scalar 5 := by decide +kernel
+example : t23.sumAs? Int (some [2]) = none := by decide +kernel
+example : (t23.prodAs Int (some [1])).toList = [0, 1] := by decide +kernel
+example : t23.prodAs? Int (some [0, 1]) = some (NDArray.scalar 0) := by decide +kernel
+example : (t23.cumulativeSumAs Int 1 (by decide)).toList = [1, 1, 2, 1, 2, 3] := by decide +kernel
+example : (t23.cumulativeProdAs Int 0 (by decide) true).toList = [1, 1, 1, 1, 0, 1, 1, 0, 1] := by
+  decide +kernel
+example : (t23.cumulativeSumAs? Int (some 0)).map (·.toList) = some [1, 0, 1, 2, 1, 2] := by
+  decide +kernel
+example : (t23.cumulativeProdAs? Int (some 1)).map (·.toList) = some [1, 0, 0, 1, 1, 1] := by
+  decide +kernel
+
+/-! ### Statistics that ignore NaNs -/
+
+/-- A model of NaNs on the integers, for the checks of the statistics that ignore NaNs: the
+negative integers are NaNs. It is faithful to the floats on the comparisons of a number (a
+nonnegative integer) with a NaN that `fmaxEntry` makes, and on those of `fminEntry` when a fiber
+does not start with a NaN. -/
+instance : HasNaN Int := ⟨fun x => decide (x < 0)⟩
+
+/-- `nanTo v` replaces the NaNs of the model by `-100` for `v = -∞` and by `100` for `v = +∞`. -/
+instance : NanTo Int := ⟨fun v x => if x < 0 then (if v < 0 then -100 else 100) else x⟩
+
+/-- NumPy's `nanmean` in the model: the sum of the nonnegative entries divided by their number. -/
+instance : NanMeanOps Int Int :=
+  ⟨fun xs => (xs.filter (0 ≤ ·)).foldl (· + ·) 0 / (xs.countP (0 ≤ ·) : Nat)⟩
+
+/-- `[[1, NaN, 3], [NaN, NaN, 6]]` in the model of NaNs. -/
+def n23 : NDArray Int := NDArray.ofArray [2, 3] #[1, -1, 3, -2, -5, 6] rfl
+
+-- A fiber of NaNs gives NaN.
+example : (n23.nanmax? (some [0])).map (·.toList) = some [1, -1, 6] := by decide +kernel
+example : (n23.nanmax? (some [1])).map (·.toList) = some [3, 6] := by decide +kernel
+example : (n23.nanmin? (some [0])).map (·.toList) = some [1, -1, 3] := by decide +kernel
+example : n23.nanmax? (some [1, 1]) = none := by decide +kernel
+
+example : (n23.nanargmax? (some 1)).map (·.toList) = some [2, 2] := by decide +kernel
+example : (n23.nanargmin? (some 1)).map (·.toList) = some [0, 2] := by decide +kernel
+-- A fiber of NaNs fails, as in NumPy; so does a 0-dimensional NaN.
+example : n23.nanargmax? (some 0) = none := by decide +kernel
+example : (NDArray.scalar (-1 : Int)).nanargmin? = none := by decide +kernel
+
+example : (n23.nanmean? (some [1])).map (·.toList) = some [2, 6] := by decide +kernel
+example : n23.nanmean? (some [2]) = none := by decide +kernel
 
 end NumericTests.DecideReductions

@@ -118,14 +118,14 @@ This is the specification: the code is `sumMapImpl` (`sumMap_eq_sumMapImpl`). -/
 /-! ### Callers -/
 
 /-- `sum`, or `none` if an axis is out of range or repeated. -/
-@[specialize] def sum? [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α)
+@[expose, specialize] def sum? [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray α) :=
   match axisMask a.ndim axis with
   | some _ => some (a.sum axis keepdims)
   | none => none
 
 /-- `sumMap`, or `none` if an axis is out of range or repeated. -/
-@[specialize] def sumMap? [Add β] [Zero β] [PairwiseSumOps β] (f : α → β) (a : NDArray α)
+@[expose, specialize] def sumMap? [Add β] [Zero β] [PairwiseSumOps β] (f : α → β) (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   match axisMask a.ndim axis with
   | some _ => some (a.sumMap f axis keepdims)

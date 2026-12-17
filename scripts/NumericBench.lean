@@ -40,6 +40,16 @@ def main (args : List String) : IO Unit := do
   let v := iota r
   let mm := ((iota 10000).reshape? [100, 100]).get!
   let idx : NDArray Int := NDArray.ofFn [r] fun i _ => (((i.headD 0) * 7919) % r : Nat)
+  -- The keys of the searches: `0, …, r * r - 1` in another order, divided by `r`, so in `[0, r)`.
+  let keys := NDArray.ofFn [r * r] fun i _ => (((i.headD 0) * 7919) % (r * r)).toFloat / r.toFloat
+  -- `v` in another order, and the permutation that sorts it.
+  let w := v.take! idx (some 0)
+  let sorter := w.argsort! (some 0)
+  -- `0, …, r - 1` in another order, each `r` times, for `unique` and `isin`.
+  let dup := NDArray.ofFn [r * r] fun i _ => (((i.headD 0) * 7919) % r).toFloat
+  let small := iota 100
+  let a3 := ((iota 10000).reshape? [100, 10, 10]).get!
+  let b3 := ((iota 10000).reshape? [10, 10, 100]).get!
   let reps := 5
   time "elementwise add" reps fun _ => (x + x).foldl (· + ·) 0
   time "multiply by a scalar" reps fun _ => (x * 2).foldl (· + ·) 0
@@ -50,9 +60,17 @@ def main (args : List String) : IO Unit := do
   time "sum of all entries" reps fun _ => m.sum.foldl (· + ·) 0
   time "slice [::2] (copy)" reps fun _ => (m.index! [.slice { step := some 2 }]).foldl (· + ·) 0
   time "matmul 100x100" reps fun _ => (mm.matmul mm).foldl (· + ·) 0
+  time "tensordot (axes 2)" reps fun _ => (a3.tensordot b3 2).foldl (· + ·) 0
+  time "tensordot (axes [0], [0])" reps fun _ =>
+    (NDArray.tensordotAxes! mm mm [0] [0]).foldl (· + ·) 0
   time "exp" reps fun _ => x.exp.foldl (· + ·) 0
   time "mean along axis 1" reps fun _ => (m.mean (some [1])).foldl (· + ·) 0
   time "max along axis 0" reps fun _ => (m.max (some [0])).foldl (· + ·) 0
+  time "var along axis 0" reps fun _ => (m.var (some [0])).foldl (· + ·) 0
+  time "var along axis 1" reps fun _ => (m.var (some [1])).foldl (· + ·) 0
+  time "std along axis 1" reps fun _ => (m.std (some [1])).foldl (· + ·) 0
+  time "argmax along axis 0" reps fun _ => (m.argmax (some 0)).foldl (· + ·.toFloat) 0
+  time "argmax along axis 1" reps fun _ => (m.argmax (some 1)).foldl (· + ·.toFloat) 0
   time "cumulative sum along axis 1" reps fun _ => ((m.cumulativeSum? (some 1)).getD m).foldl (· + ·) 0
   time "where (matrix > row)" reps fun _ =>
     (NDArray.«where» (m.greater v) m v).foldl (· + ·) 0
@@ -61,6 +79,18 @@ def main (args : List String) : IO Unit := do
   time "concat along axis 0" reps fun _ => (NDArray.concat! [m, m] (some 0)).foldl (· + ·) 0
   time "take 1000 rows" reps fun _ => (m.take! idx (some 0)).foldl (· + ·) 0
   time "sort along axis 1" reps fun _ => (m.sort! (some 1)).foldl (· + ·) 0
+  time "searchsorted (keys in a row)" reps fun _ => (v.searchsorted keys).foldl (· + ·.toFloat) 0
+  time "searchsorted with sorter" reps fun _ =>
+    (w.searchsortedSorter! keys sorter).foldl (· + ·.toFloat) 0
+  time "unique_values" reps fun _ => dup.uniqueValues.foldl (· + ·) 0
+  time "unique_counts" reps fun _ =>
+    let u := dup.uniqueCounts
+    u.1.foldl (· + ·) 0 + u.2.foldl (· + ·.toFloat) 0
+  time "unique_inverse" reps fun _ =>
+    let u := dup.uniqueInverse
+    u.1.foldl (· + ·) 0 + u.2.foldl (· + ·.toFloat) 0
+  time "isin (100 values)" reps fun _ =>
+    (NDArray.isin dup small).foldl (fun acc b => if b then acc + 1 else acc) 0
   time "set every other row" reps fun _ =>
     (m.setIndex! [.slice { step := some 2 }] v).foldl (· + ·) 0
   time "arange (float)" reps fun _ =>
