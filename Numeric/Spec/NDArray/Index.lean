@@ -51,27 +51,6 @@ namespace Storage
 
 variable {α : Type u} [Storage α]
 
-/-- `scatterRows` writes `val` at the positions `pos` in the order of the rows, then of the entries
-of each row. -/
-theorem toArray_scatterRows {β : Type v} (Q L : Nat) (row : (q : Nat) → q < Q → β)
-    (pos : β → (l : Nat) → l < L → Nat) (val : β → (l : Nat) → l < L → α) (b : Buf α)
-    (hpos : ∀ q hq l hl, pos (row q hq) l hl < size b) :
-    toArray (scatterRows Q L row pos val b hpos) =
-      Nat.fold (Q * L) (fun k hk acc =>
-        acc.setIfInBounds (pos (row (k / L) (Nat.div_lt_of_lt_mul' hk)) (k % L) (Nat.mod_lt_of_lt_mul hk))
-          (val (row (k / L) (Nat.div_lt_of_lt_mul' hk)) (k % L) (Nat.mod_lt_of_lt_mul hk))) (toArray b) := by
-  unfold scatterRows scatterRowsAux
-  simp only [ufold_eq_fold]
-  rw [Nat.fold_fold_eq_fold_mul Q L (fun q hq l hl (c : {c : Buf α // size c = size b}) =>
-    ⟨set c.1 (pos (row q hq) l hl) (val (row q hq) l hl) (by rw [c.2]; exact hpos q hq l hl),
-      by rw [size_set, c.2]⟩)]
-  refine Nat.apply_fold_eq_fold (fun c : {c : Buf α // size c = size b} => toArray c.1) _ _ _ ?_ _
-  intro k hk c
-  simp only [toArray_set, Array.setIfInBounds_def]
-  split
-  · rfl
-  · rename_i hn
-    exact absurd (by rw [← size_eq, c.2]; exact hpos _ _ _ _) hn
 
 end Storage
 
@@ -106,16 +85,6 @@ theorem index?_eq {a : NDArray α} {items : List IndexItem} {ops : List AxisSel}
 
 end NDArray
 
-/-- The multi-index of `t ≠ []` at the row-major position `k` splits into the multi-index of its row
-in `t.dropLast` and its position along the last axis. -/
-theorem unflattenIndex_eq_dropLast_append {t : Shape} (ht : t ≠ []) {k : Nat} (hk : k < Shape.size t) :
-    unflattenIndex t k = unflattenIndex t.dropLast (k / t.getLast ht) ++ [k % t.getLast ht] := by
-  have hj := inBounds_unflattenIndex hk
-  obtain ⟨hq, hl⟩ := NDArray.flatIndex_div_mod_getLast ht hj
-  obtain ⟨hj1, -, hj3⟩ := inBounds_dropLast_append ht hj
-  rw [flatIndex_unflattenIndex hk] at hq hl
-  rw [hq, hl, unflattenIndex_flatIndex hj1]
-  exact hj3
 
 /-- The selected positions are distinct: every range with more than one position has a nonzero
 step. `resolveIndex` only produces such indices (`resolveIndex_injective`). -/
@@ -352,82 +321,18 @@ theorem flatIndex_replicate_append : (m : Nat) → (s : Shape) → (i : List Nat
     (val : γ → (l : Nat) → l < (AxisSel.outShape ops).getLast ht → α) :
     (a.scatterIndex ops h ht vrow val).shape = a.shape := by rfl
 
+
 @[simp] theorem shape_setIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
     (v : NDArray α) (hv : BroadcastsTo v.shape (AxisSel.outShape ops)) :
     (a.setIndex ops h v hv).shape = a.shape := by
-  unfold setIndex
-  split <;> rfl
+  rfl
 
 @[simp] theorem shape_fillIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
     (x : α) : (a.fillIndex ops h x).shape = a.shape := by
   unfold fillIndex
   split <;> rfl
 
-/-- The position, in `a`, of entry `l` of row `q` of the selection of a resolved index. -/
-theorem affineRowOf_at_index {a : NDArray α} {ops : List AxisSel} (h : AxisSel.Valid ops a.shape)
-    (ht : AxisSel.outShape ops ≠ []) {k : Nat} (hk : k < Shape.size (AxisSel.outShape ops)) (ht' hst hlen hq) :
-    (affineRowOf a (AxisSel.outShape ops) (AxisSel.affine ops (cstrides a.shape)).1
-      (AxisSel.affine ops (cstrides a.shape)).2 (index_affineValid h) (AxisSel.outShape ops).dropLast
-      ((AxisSel.outShape ops).getLast ht) (AxisSel.affine ops (cstrides a.shape)).2.dropLast
-      ((AxisSel.affine ops (cstrides a.shape)).2.getLast?.getD 0) ht' hst hlen
-      (k / (AxisSel.outShape ops).getLast ht) hq).1.at (k % (AxisSel.outShape ops).getLast ht) =
-      flatIndex a.shape (AxisSel.source ops (unflattenIndex (AxisSel.outShape ops) k)) := by
-  have hL : 0 < (AxisSel.outShape ops).getLast ht := by
-    rw [size_eq_size_dropLast_mul ht] at hk
-    exact Nat.pos_of_ne_zero (by intro h0; rw [h0, Nat.mul_zero] at hk; exact Nat.not_lt_zero _ hk)
-  have hl := Nat.mod_lt k hL
-  have hb := (index_affineValid h).row ht' hst hlen hq hl
-  have h0 := (index_affineValid h).row ht' hst hlen hq hL
-  simp only [affineRowOf]
-  rw [RowPos.at_ofInt, rowPosNat_eq (by simp at h0; lia) hb.1]
-  have e := affineRowPos_eq (t' := (AxisSel.outShape ops).dropLast)
-    (o := (AxisSel.affine ops (cstrides a.shape)).1)
-    (st' := (AxisSel.affine ops (cstrides a.shape)).2.dropLast)
-    (sL := (AxisSel.affine ops (cstrides a.shape)).2.getLast?.getD 0)
-    (q := k / (AxisSel.outShape ops).getLast ht) (l := k % (AxisSel.outShape ops).getLast ht) hlen
-  unfold affineRowPos at e
-  rw [e, ← hst, ← unflattenIndex_eq_dropLast_append ht hk,
-    ← index_cert h _ (inBounds_unflattenIndex hk), Int.toNat_natCast]
 
-/-- `setIndex` writes the entries of `v`, broadcast to the selection, at the selected positions of
-`a`, in the row-major order of the selection. -/
-theorem toArray_setIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
-    (v : NDArray α) (hv : BroadcastsTo v.shape (AxisSel.outShape ops)) :
-    (a.setIndex ops h v hv).toArray =
-      Nat.fold (Shape.size (AxisSel.outShape ops)) (fun k hk acc =>
-        acc.setIfInBounds (flatIndex a.shape (AxisSel.source ops (unflattenIndex (AxisSel.outShape ops) k)))
-          (v.toArray[flatIndex v.shape (broadcastIndex v.shape (unflattenIndex (AxisSel.outShape ops) k))]'(by
-            rw [size_toArray]
-            exact flatIndex_lt (inBounds_broadcastIndex hv (inBounds_unflattenIndex hk)))))
-        a.toArray := by
-  unfold setIndex
-  split
-  · rename_i ht
-    have h1 : Shape.size (AxisSel.outShape ops) = 1 := by rw [ht]; rfl
-    rw [Nat.fold_congr h1]
-    simp only [Nat.fold_succ, Nat.fold_zero]
-    have hu : unflattenIndex (AxisSel.outShape ops) 0 = [] := by rw [ht]; rfl
-    have hpos := index_cert h [] (by rw [ht]; trivial)
-    simp only [dot_nil_left, Int.add_zero] at hpos
-    have hp : flatIndex a.shape (AxisSel.source ops []) = (AxisSel.affine ops (cstrides a.shape)).1.toNat := by
-      lia
-    have hlt := index_pos_lt h ht
-    simp only [toArray, setFlat, Storage.toArray_set, Storage.get_eq', hu, hp,
-      Array.setIfInBounds_def, ← Storage.size_eq, a.size_buf, hlt, ↓reduceDIte]
-    congr 1
-    simp [broadcastIndex, broadcastIndexAux]
-  · rename_i ht
-    simp only [toArray, scatterIndex, Storage.toArray_scatterRows]
-    rw [Nat.fold_congr (size_eq_size_dropLast_mul ht)]
-    congr 1
-    funext k hk acc
-    have hk' : k < Shape.size (AxisSel.outShape ops) := by
-      rw [size_eq_size_dropLast_mul ht]; exact hk
-    rw [affineRowOf_at_index h ht hk']
-    congr 1
-    simp only [Storage.get_eq']
-    congr 1
-    rw [bcastPos_bcastRowBase hv.1 ht, ← unflattenIndex_eq_dropLast_append ht hk']
 
 /-- `fillIndex` writes `x` at the selected positions of `a`. -/
 theorem toArray_fillIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
@@ -458,6 +363,37 @@ theorem toArray_fillIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Val
     have hk' : k < Shape.size (AxisSel.outShape ops) := by
       rw [size_eq_size_dropLast_mul ht]; exact hk
     rw [affineRowOf_at_index h ht hk']
+
+/-- The entry of `scatter` at `g j`, for an injective `g`: the entry `f j` written there. -/
+theorem getElem_scatter_of_injective (a : NDArray α) (t : Shape) (g : List Nat → List Nat)
+    (hg : ∀ j, InBounds j t → InBounds (g j) a.shape) (f : (j : List Nat) → InBounds j t → α)
+    (hinj : ∀ j j', InBounds j t → InBounds j' t → g j = g j' → j = j') (j : List Nat)
+    (hj : InBounds j t) :
+    (a.scatter t g hg f)[g j]'(by simpa using hg j hj) = f j hj := by
+  rw [getElem_eq_toArray, _root_.getElem_congr_coll (toArray_scatter ..)]
+  simp only [shape_scatter]
+  rw [Nat.getElem_fold_setIfInBounds_of_last _ _ _ _ _ _ (flatIndex t j) (flatIndex_lt hj)
+    (by rw [unflattenIndex_flatIndex hj])]
+  · exact apply_congr f (unflattenIndex_flatIndex hj) _
+  · intro k' hk' _ e
+    have hu := inBounds_unflattenIndex hk'
+    have e1 := hinj _ _ hu hj (flatIndex_injective (hg _ hu) (hg _ hj) e)
+    have : k' = flatIndex t j := by rw [← e1, flatIndex_unflattenIndex hk']
+    lia
+
+/-- An entry of `scatter` that no write reaches is the entry of `a`. -/
+theorem getElem_scatter_of_not_mem (a : NDArray α) (t : Shape) (g : List Nat → List Nat)
+    (hg : ∀ j, InBounds j t → InBounds (g j) a.shape) (f : (j : List Nat) → InBounds j t → α)
+    (i : List Nat) (hi : InBounds i (a.scatter t g hg f).shape)
+    (hns : ∀ j, InBounds j t → g j ≠ i) :
+    (a.scatter t g hg f)[i] = a[i]'(by simpa using hi) := by
+  have hi' : InBounds i a.shape := by simpa using hi
+  rw [getElem_eq_toArray, getElem_eq_toArray, _root_.getElem_congr_coll (toArray_scatter ..)]
+  simp only [shape_scatter]
+  apply Nat.getElem_fold_setIfInBounds_of_forall_ne
+  intro k hk e
+  have hu := inBounds_unflattenIndex hk
+  exact hns _ hu (flatIndex_injective (hg _ hu) hi' e)
 
 /-- After writing `V k` at the selected position of the `k`-th entry of the selection, in order, the
 entry at the selected position of `j` is `V` of the position of `j`: the selected positions are
