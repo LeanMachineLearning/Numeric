@@ -540,6 +540,29 @@ theorem getElem_triu?_of_ndim_eq_one [Zero α] {a b : NDArray α} {k : Int} (h1 
     exact broadcastIndex_square hj'
   · rfl
 
+
+/-! ### `logspace`, `geomspace` and `identity` -/
+
+@[simp] theorem shape_logspace (start stop : Float) (num : Nat) (endpoint : Bool) (base : Float) :
+    (logspace start stop num endpoint base).shape = [num] := by
+  simp [logspace]
+
+/-- The entries of `logspace` are the powers of `base` at the entries of `linspace`. -/
+theorem getElem_logspace (start stop : Float) (num : Nat) (endpoint : Bool) (base : Float)
+    (j : List Nat) (hj : InBounds j (logspace start stop num endpoint base).shape) :
+    (logspace start stop num endpoint base)[j] =
+      Float.pow base ((linspace start stop num endpoint)[j]'(by simpa [logspace] using hj)) := by
+  unfold logspace
+  exact getElem_map ..
+
+theorem geomspace?_eq_none (start stop : Float) (num : Nat) (endpoint : Bool)
+    (h : (start == 0 || stop == 0) = true) : geomspace? start stop num endpoint = none := by
+  simp [geomspace?, h]
+
+theorem identity_eq {α : Type u} [Storage α] [Zero α] [One α] (n : Nat) :
+    (identity n : NDArray α) = eye n n 0 := by
+  rfl
+
 end NDArray
 
 end Numeric

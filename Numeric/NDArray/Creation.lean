@@ -9,6 +9,7 @@ public import Numeric.NDArray.Join
 public import Numeric.Spec.NDArray.Join
 public import Numeric.Cast
 public import Numeric.Scalar.Float
+public import Numeric.Scalar.Ops
 
 /-!
 # Creation functions
@@ -296,6 +297,32 @@ numbers), and the `dtype` argument only converts the result. -/
     if step == 0 then linspaceBuild start stop num last fun i => castIdx i / divα * delta
     else linspaceBuild start stop num last fun i => castIdx i * step
   else linspaceBuild start stop num last fun i => castIdx i * delta
+
+/-! ### `logspace`, `geomspace` and `identity` -/
+
+/-- NumPy's `logspace(start, stop, num, endpoint, base)`: `base` to the powers `linspace start stop`,
+with C's `pow` (as NumPy's `power` on `float64`). -/
+def logspace (start stop : Float) (num : Nat) (endpoint : Bool := true) (base : Float := 10) :
+    NDArray Float :=
+  (linspace start stop num endpoint).map (Float.pow base)
+
+/-- NumPy's `geomspace(start, stop, num, endpoint)` on `float64`: with `s` the sign of `start`, the
+entries `10 ^ y` for `y` in `linspace (log10 (start / s)) (log10 (stop / s))`, whose first (and last,
+with `endpoint`) entries are set to `start / s` (and `stop / s`), all multiplied by `s`. `none` if
+`start` or `stop` is zero, where NumPy raises. -/
+def geomspace? (start stop : Float) (num : Nat) (endpoint : Bool := true) : Option (NDArray Float) :=
+  if start == 0 || stop == 0 then none
+  else
+    let s := Scalar.sign start
+    let a := start / s
+    let b := stop / s
+    let r := (logspace (Float.log10 a) (Float.log10 b) num endpoint).toArray
+    let r := if 0 < num then r.set! 0 a else r
+    let r := if 1 < num && endpoint then r.set! (num - 1) b else r
+    some (ofArray [r.size] (r.map (· * s)) (by simp))
+
+/-- NumPy's `identity(n)`: the `n × n` identity matrix. -/
+def identity [Zero α] [One α] (n : Nat) : NDArray α := eye n n 0
 
 /-! ### `meshgrid` -/
 

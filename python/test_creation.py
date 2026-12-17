@@ -14,6 +14,7 @@ from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 
 from harness import Rejected, assert_same, check, run_lean
+from test_keywords import numpy_call
 from harness_multi import check_multi
 from strategies import ALL_DTYPES, arrays
 
@@ -315,3 +316,28 @@ def test_diff(inputs):
             run_diff(a, n, axis, prepend, append)
         return
     assert_same(run_diff(a, n, axis, prepend, append), expected)
+
+
+# --- logspace, geomspace, identity ----------------------------------------------------------------
+
+SPACE_FLOATS = st.one_of(st.floats(-50, 50), st.sampled_from([0.0, -0.0, 1.0, -1.0, 1e-300, 1e300]),
+                         st.floats(allow_nan=True, allow_infinity=True))
+
+
+@given(SPACE_FLOATS, SPACE_FLOATS, st.integers(0, 12), st.booleans(),
+       st.sampled_from([10.0, 2.0, 0.5, 3.7, -2.0]))
+def test_logspace(start, stop, num, endpoint, base):
+    check("logspace", [], [scalar_arg(start), scalar_arg(stop), num, str(endpoint).lower(),
+                           scalar_arg(base)],
+          lambda: numpy_call(lambda: np.logspace(start, stop, num, endpoint=endpoint, base=base)))
+
+
+@given(SPACE_FLOATS, SPACE_FLOATS, st.integers(0, 12), st.booleans())
+def test_geomspace(start, stop, num, endpoint):
+    check("geomspace", [], [scalar_arg(start), scalar_arg(stop), num, str(endpoint).lower()],
+          lambda: numpy_call(lambda: np.geomspace(start, stop, num, endpoint=endpoint)))
+
+
+@given(st.integers(0, 6))
+def test_identity(n):
+    check("identity", [], [n], lambda: np.identity(n))
