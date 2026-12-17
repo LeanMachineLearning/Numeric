@@ -230,12 +230,9 @@ def ofArray1 (xs : Array α) : NDArray α := ofArray [xs.size] xs (by simp)
 /-- The 1-dimensional array with the entries of `xs`. -/
 def ofList1 (xs : List α) : NDArray α := ofArray1 xs.toArray
 
-/-- The array of shape `s` all of whose entries are `x`: `ofFn s fun _ _ => x`, by definition
-(`full_eq_ofFn`). This is the specification; the code is `fullImpl` (`full_eq_fullImpl`). -/
-noncomputable def full (s : Shape) (x : α) : NDArray α where
-  shape := s
-  buf := (List.finRange s.size).foldl (fun b _ => Storage.push b x) (Storage.empty s.size)
-  size_buf := by simp [Storage.size_eq]
+/-- The array of shape `s` all of whose entries are `x`. This is the specification; the code is
+`fullImpl` (`full_eq_fullImpl`). -/
+noncomputable def full (s : Shape) (x : α) : NDArray α := ofFn s fun _ _ => x
 
 theorem full_eq_ofFn (s : Shape) (x : α) : full s x = ofFn s fun _ _ => x := by
   rfl
