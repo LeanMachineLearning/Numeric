@@ -7,10 +7,12 @@ module
 
 public import Numeric.Cast
 public import Numeric.NDArray.Search
+public import Numeric.NDArray.Creation
+public import Numeric.NDArray.Statistics
 import all Numeric.NDArray.Search
 
 /-!
-# `bincount` and `digitize`
+# `bincount`, `digitize` and `histogram`
 
 * `bincount?` is NumPy's `bincount(x, minlength)`: entry `v` of the result is the number of entries
   of `x` equal to `v` (`counts`), for `v` below `max(max x + 1, minlength)`. With weights
@@ -21,6 +23,12 @@ import all Numeric.NDArray.Search
   if `right` is false (and `left` otherwise), after NumPy's check that `bins`, converted to
   `float64`, is monotonic (`monotonicity`); for decreasing bins, the search is in the reversed bins,
   and the result is subtracted from the number of bins.
+* `histogram?` is NumPy's `histogram(a, bins, range, weights)` with a number of bins, for `float64`
+  and integer entries: the edges are `linspace` of the range (by default the minimum and maximum
+  entries, widened by `0.5` on each side when they are equal), and each entry in the range goes to
+  the bin NumPy computes (`histBin`: the index `(x - first) / width * n` rounded down, then corrected
+  by comparing `x` with the edges). With weights, the counts are sums in `float64`, by blocks of
+  `65536` entries as in NumPy. `histogramEdges?` is the version with given edges (without weights).
 -/
 
 public section
@@ -115,6 +123,104 @@ def digitize? [SortOrder α] [AsType α Float] (x bins : NDArray α) (right : Bo
       let rev := ofArray [bins.toArray.size] bins.toArray.reverse (by simp)
       some ((searchsorted rev x !right).map (bins.toArray.size - ·))
     | _ => none
+
+/-- The bin of the entry `x` (in the range) among `n` bins of edges `edges`, as NumPy's
+`histogram` computes it. -/
+@[expose] def histBin (edges : Array Float) (first denom : Float) (n : Nat) (x : Float) : Nat :=
+  let i := (((x - first) / denom) * Float.ofNat n).toUInt64.toNat
+  let i := if i = n then n - 1 else i
+  let i := if x < edges.getD i 0 then i - 1 else i
+  if x ≥ edges.getD (i + 1) 0 && i ≠ n - 1 then i + 1 else i
+
+/-- The `n + 1` edges of `histogram` from the first and last edges (as NumPy's `_get_outer_edges`
+computes them). `none` where NumPy raises: too many bins for the range. -/
+def histEdges (first last : Float) (n : Nat) : Option (Array Float) :=
+  let edges := (linspace first last (n + 1)).toArray
+  if (List.range n).any fun i => edges.getD i 0 ≥ edges.getD (i + 1) 0 then none else some edges
+
+/-- The counts (or weighted counts, by blocks of `65536`) of the bins of the entries `xs` (as
+`float64`), keeping only those in `[first, last]`. -/
+def histCounts (edges : Array Float) (first last denom : Float) (n : Nat) (xs : List Float) :
+    Array Nat :=
+  let kept := xs.filter fun x => first ≤ x && x ≤ last
+  counts (kept.map (histBin edges first denom n)) n
+
+/-- The weighted counts of `histCounts`, summed by blocks of `65536` entries. -/
+def histWeighted (edges : Array Float) (first last denom : Float) (n : Nat) (xs : List Float)
+    (ws : List Float) : Array Float :=
+  let ps := xs.zip ws
+  let blocks := (List.range ((ps.length + 65535) / 65536)).map fun i =>
+    (ps.drop (i * 65536)).take 65536
+  blocks.foldl (fun acc blk =>
+    let kept := blk.filter fun p => first ≤ p.1 && p.1 ≤ last
+    let w := weightedCounts (kept.map fun p => (histBin edges first denom n p.1, p.2)) n
+    (Array.range n).map fun i => acc.getD i 0 + w.getD i 0) (Array.replicate n 0)
+
+/-- The first and last edges, and the width, of `histogram` on integer entries: the range if given,
+otherwise the smallest and largest entries; equal edges are widened by `0.5`. The width of a range
+of integers is their difference, converted to `float64`. -/
+def histOuterInt (vs : List Int) (range : Option (Float × Float)) : Option (Float × Float × Float) :=
+  match range with
+  | some (f, l) =>
+    if f > l || !(f.isFinite && l.isFinite) then none
+    else if f == l then some (f - 0.5, l + 0.5, (l + 0.5) - (f - 0.5)) else some (f, l, l - f)
+  | none =>
+    match vs with
+    | [] => some (0, 1, 1)
+    | v :: rest =>
+      let mn := rest.foldl (fun a b => if b < a then b else a) v
+      let mx := rest.foldl (fun a b => if a < b then b else a) v
+      if mn = mx then some (Float.ofInt mn - 0.5, Float.ofInt mx + 0.5,
+        (Float.ofInt mx + 0.5) - (Float.ofInt mn - 0.5))
+      else some (Float.ofInt mn, Float.ofInt mx, Float.ofNat (mx - mn).toNat)
+
+/-- The first and last edges, and the width, of `histogram` on `float64` entries. -/
+def histOuterFloat (a : NDArray Float) (range : Option (Float × Float)) :
+    Option (Float × Float × Float) :=
+  let fin (f l : Float) : Option (Float × Float × Float) :=
+    if !(f.isFinite && l.isFinite) then none
+    else if f == l then some (f - 0.5, l + 0.5, (l + 0.5) - (f - 0.5)) else some (f, l, l - f)
+  match range with
+  | some (f, l) => if f > l then none else fin f l
+  | none =>
+    if a.toArray.size = 0 then some (0, 1, 1)
+    else do
+      let mn ← a.min? none
+      let mx ← a.max? none
+      fin (mn.toArray.getD 0 0) (mx.toArray.getD 0 0)
+
+/-- NumPy's `histogram(a, n, range)` from the entries as `float64` and the outer edges: the counts
+and the edges. -/
+def histogramOf (xs : List Float) (outer : Float × Float × Float) (n : Nat) :
+    Option (NDArray Nat × NDArray Float) := do
+  let (first, last, denom) := outer
+  let edges ← histEdges first last n
+  let c := histCounts edges first last denom n xs
+  return (ofArray [c.size] c (by simp), ofArray [edges.size] edges (by simp))
+
+/-- NumPy's `histogram(a, n, range, weights)` with `float64` weights. -/
+def histogramWeightedOf (xs ws : List Float) (outer : Float × Float × Float) (n : Nat) :
+    Option (NDArray Float × NDArray Float) := do
+  let (first, last, denom) := outer
+  let edges ← histEdges first last n
+  let c := histWeighted edges first last denom n xs ws
+  return (ofArray [c.size] c (by simp), ofArray [edges.size] edges (by simp))
+
+/-- NumPy's `histogram(a, n, range)` on `float64` entries. `none` where NumPy raises: no bins, an
+invalid range, a range that is not finite (also when an entry is NaN or infinite without a range),
+or too many bins. -/
+def histogram? (a : NDArray Float) (n : Nat) (range : Option (Float × Float) := none) :
+    Option (NDArray Nat × NDArray Float) := do
+  if n = 0 then none
+  let outer ← histOuterFloat a range
+  histogramOf a.toList outer n
+
+/-- NumPy's `histogram(a, n, range)` on integer entries. -/
+def histogramInt? [AsType α Float] (a : NDArray α) (toInt : α → Int) (n : Nat)
+    (range : Option (Float × Float) := none) : Option (NDArray Nat × NDArray Float) := do
+  if n = 0 then none
+  let outer ← histOuterInt (a.toList.map toInt) range
+  histogramOf (a.toList.map AsType.cast) outer n
 
 end NDArray
 

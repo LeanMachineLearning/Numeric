@@ -7,6 +7,7 @@ module
 
 public import Numeric.NDArray.Histogram
 public import Numeric.Spec.NDArray.Search
+public import Numeric.Spec.NDArray.Creation
 import all Numeric.NDArray.Histogram
 import all Numeric.NDArray.Basic
 
@@ -110,6 +111,32 @@ theorem digitize?_decreasing [SortOrder α] [AsType α Float] (x bins : NDArray 
 theorem digitize?_eq_none [SortOrder α] [AsType α Float] (x bins : NDArray α) (right : Bool)
     (hm : monotonicity (bins.toList.map AsType.cast) = 0) : x.digitize? bins right = none := by
   simp [digitize?, hm]
+
+
+theorem size_counts (xs : List Nat) (len : Nat) : (counts xs len).size = len := by
+  rw [counts, size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..), Array.size_replicate]
+
+theorem size_histEdges {first last : Float} {n : Nat} {edges : Array Float}
+    (h : histEdges first last n = some edges) : edges.size = n + 1 := by
+  unfold histEdges at h
+  dsimp only at h
+  split at h
+  · cases h
+  · cases h; simp [NDArray.shape_linspace]
+
+/-- `histogram` with `n` bins: `n` counts and `n + 1` edges. -/
+theorem shape_histogramOf {xs : List Float} {outer : Float × Float × Float} {n : Nat}
+    {r : NDArray Nat × NDArray Float} (h : histogramOf xs outer n = some r) :
+    r.1.shape = [n] ∧ r.2.shape = [n + 1] := by
+  obtain ⟨first, last, denom⟩ := outer
+  unfold histogramOf at h
+  simp only [Option.bind_eq_bind] at h
+  cases he : histEdges first last n with
+  | none => simp [he] at h
+  | some edges =>
+    simp only [he, Option.bind_some, Option.pure_def, Option.some.injEq] at h
+    subst h
+    simp [histCounts, size_counts, size_histEdges he]
 
 end NDArray
 

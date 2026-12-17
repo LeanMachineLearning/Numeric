@@ -6,10 +6,12 @@ Authors: Remy Degenne
 import NumericCli.Sort
 
 /-!
-# `numeric-cli`: `bincount` and `digitize`
+# `numeric-cli`: `bincount`, `digitize` and `histogram`
 
 The operations of `Numeric.NDArray.Histogram`. `bincount` accepts booleans and integers, its weights
-any real data type; the two inputs of `digitize` have the same real data type.
+any real data type; the two inputs of `digitize` have the same real data type. `histogram` takes
+`float64` or integer entries, optionally `float64` weights, the number of bins and the range
+(`none`, or `f:B1,f:B2` with the bits of two `float64`).
 -/
 
 open Numeric
@@ -37,8 +39,70 @@ def withWeights (a : AnyNDArray) (k : {β : Type} → [Storage β] → [AsType �
     | _ => none
   r.getD (reject s!"weights of data type {a.dtype.name}")
 
+/-- Parses the range of `histogram`. -/
+def parseRange (s : String) : Option (Option (Float × Float)) :=
+  if s == "none" then some none
+  else match s.splitOn "," with
+    | [a, b] => do
+      let fa ← if a.startsWith "f:" then (a.drop 2).toString.toNat? else none
+      let fb ← if b.startsWith "f:" then (b.drop 2).toString.toNat? else none
+      return some (Float.ofBits fa.toUInt64, Float.ofBits fb.toUInt64)
+    | _ => none
+
+/-- Writes the two results of `histogram`. -/
+def writeHist {β : Type} [Storage β] [HasDType β] (out : String) (r : NDArray β × NDArray Float) :
+    IO UInt32 := do
+  r.1.save s!"{out}_0.npy"
+  r.2.save s!"{out}_1.npy"
+  return 0
+
+/-- The outer edges of `histogram` on an array of `float64` or integers. -/
+def histOuter (a : AnyNDArray) (range : Option (Float × Float)) :
+    Option (List Float × (Float × Float × Float)) :=
+  match a with
+  | ⟨.float64, x⟩ => (NDArray.histOuterFloat x range).map (x.toList, ·)
+  | ⟨.int8, x⟩ => go x
+  | ⟨.int16, x⟩ => go x
+  | ⟨.int32, x⟩ => go x
+  | ⟨.int64, x⟩ => go x
+  | ⟨.uint8, x⟩ => go x
+  | ⟨.uint16, x⟩ => go x
+  | ⟨.uint32, x⟩ => go x
+  | ⟨.uint64, x⟩ => go x
+  | _ => none
+where
+  go {α : Type} [Storage α] [AsType α Int64] [AsType α Float] (x : NDArray α) :
+      Option (List Float × (Float × Float × Float)) :=
+    -- Exact for every integer type but `uint64`, which `histogram` rejects.
+    let ints := x.toList.map fun v => (AsType.cast v : Int64).toInt
+    (NDArray.histOuterInt ints range).map (x.toList.map AsType.cast, ·)
+
 /-- The operations of `Numeric.NDArray.Histogram`. -/
 def ops : List Op := [
+  ⟨"histogram", 0, fun out _ args => do
+    let (paths, rest) := (args.take (args.length - 2), args.drop (args.length - 2))
+    let ins ← paths.mapM fun (p : String) => AnyNDArray.load p
+    match ins, rest with
+    | a :: ws, [bins, range] => do
+      let some n := bins.toNat? | reject s!"bad number of bins {bins}"
+      let some range := parseRange range | reject s!"bad range {range}"
+      if a.dtype == .uint64 then reject "uint64 entries are not supported" else
+      let some (xs, outer) := histOuter a range | reject "invalid entries or range"
+      if n = 0 then reject "bins must be positive" else
+      match ws with
+      | [] => match NDArray.histogramOf xs outer n with
+        | some r => writeHist out (toInt64 r.1, r.2)
+        | none => reject "too many bins for the range"
+      | [w] => match HasDType.ofAny? (α := Float) w with
+        | some wv =>
+          if wv.shape != a.shape then reject "weights of another shape" else
+          match NDArray.histogramWeightedOf xs wv.toList outer n with
+          | some r => writeHist out r
+          | none => reject "too many bins for the range"
+        | none => reject "weights must be float64"
+      | _ => reject "too many inputs"
+    | _, _ => reject "expected the inputs, bins and range"⟩,
+
   ⟨"bincount", 1, fun out ins args => match ins, args with
     | [a], [ml] => withIntegral a fun x => do
       let some ml := ml.toNat? | reject s!"bad minlength {ml}"

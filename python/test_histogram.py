@@ -7,6 +7,7 @@ from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 
 from harness import check
+from harness_multi import check_multi
 from strategies import ALL_DTYPES, arrays
 from test_keywords import numpy_call
 
@@ -61,3 +62,51 @@ def test_digitize(case):
     x, b, right = case
     check("digitize", [x, b], [str(right).lower()],
           lambda: numpy_call(lambda: np.digitize(x, b, right=right)))
+
+
+# --- histogram ----------------------------------------------------------------------------------
+
+from test_quantile import float_arg  # noqa: E402
+
+HIST_DTYPES = [np.float64, np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint16, np.uint32]
+
+
+@st.composite
+def histogram_cases(draw):
+    dt = draw(st.sampled_from(HIST_DTYPES))
+    shape = draw(hnp.array_shapes(min_dims=0, max_dims=2, min_side=0, max_side=6))
+    if np.dtype(dt).kind == "f":
+        elems = st.one_of(st.floats(-1e6, 1e6), st.sampled_from([0.0, -0.0, 1.0, 0.1, 1 / 3]),
+                          st.floats(allow_nan=True, allow_infinity=True))
+        a = draw(hnp.arrays(dt, shape, elements=elems))
+    else:
+        a = draw(arrays(dt, shape))
+    n = draw(st.integers(0, 7))
+    if draw(st.booleans()):
+        lo = draw(st.floats(-1e3, 1e3))
+        hi = lo + draw(st.sampled_from([0.0, 0.5, 1.0, 10.0, -1.0, 1e3]))
+        rng = (lo, hi)
+    else:
+        rng = None
+    w = None
+    if draw(st.booleans()):
+        w = draw(hnp.arrays(np.float64, a.shape, elements=st.floats(-10, 10)))
+    return a, n, rng, w
+
+
+@given(histogram_cases())
+def test_histogram(case):
+    a, n, rng, w = case
+    rarg = "none" if rng is None else f"{float_arg(rng[0])},{float_arg(rng[1])}"
+    inputs = [a] if w is None else [a, w]
+    check_multi("histogram", inputs, [n, rarg],
+                lambda: numpy_call(lambda: np.histogram(a, n, range=rng, weights=w)))
+
+
+def test_histogram_blocks():
+    """More than one block of 65536 entries: NumPy adds the weighted counts block by block."""
+    rng = np.random.default_rng(0)
+    a = rng.normal(size=70000)
+    w = rng.normal(size=70000)
+    check_multi("histogram", [a, w], [7, "none"], lambda: np.histogram(a, 7, weights=w))
+    check_multi("histogram", [a], [13, "none"], lambda: np.histogram(a, 13))
