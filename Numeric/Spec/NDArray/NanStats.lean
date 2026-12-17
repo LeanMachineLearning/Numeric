@@ -71,6 +71,19 @@ theorem nanargmin?_eq [LT α] [DecidableLT α] [BEq α] [HasNaN α] [NanTo α] (
     a.nanargmin? axis keepdims = (a.map (NanTo.nanTo (1 / 0))).argmin? axis keepdims := by
   simp [nanargmin?, h]
 
+
+theorem nanmean?_eq {β : Type} [Storage β] [NanMeanOps α β] (a : NDArray α)
+    {axis : Option (List Int)} {keepdims : Bool} {m : List Bool} (h : axisMask a.ndim axis = some m) :
+    a.nanmean? axis keepdims = some (a.reduce (fun f => NanMeanOps.meanOf f.toList) m
+      (length_axisMask h) keepdims) := by
+  unfold nanmean?
+  split
+  · rename_i h'; rw [h] at h'; cases h'
+  · rename_i m' h'
+    have : m' = m := by rw [h] at h'; exact (Option.some.inj h').symm
+    subst this
+    rfl
+
 /-- `ptp` is the maximum minus the minimum. -/
 theorem ptp?_eq [LT α] [DecidableLT α] [BEq α] [Inhabited α] [Sub α] (a : NDArray α)
     (axis : Option (List Int)) (keepdims : Bool) :

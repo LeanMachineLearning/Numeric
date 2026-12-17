@@ -22,6 +22,10 @@ import all Numeric.NDArray.Statistics
   for complex numbers, the entries with a NaN part — and then are `sum?`, `prod?`,
   `cumulativeSum?` and `cumulativeProd?` (without an axis, the cumulative ones flatten the array, as
   NumPy's `nancumsum`).
+* `nanmean?` is NumPy's `nanmean`: the sum of the non-NaN entries of each fiber divided by their
+  number (`NanMeanOps`: for `float32` entries, the quotient is computed in `float64` and rounded to
+  `float32`, as NumPy does; integers are converted to `float64`). NaN for a fiber without such
+  entries.
 * `ptp?` is NumPy's `ptp`: `max - min` along the axes, in the type of the entries (wrapping around
   for integers).
 -/
@@ -57,6 +61,34 @@ instance : NanTo UInt16 := ⟨fun _ x => x⟩
 instance : NanTo UInt32 := ⟨fun _ x => x⟩
 instance : NanTo UInt64 := ⟨fun _ x => x⟩
 
+/-- NumPy's `nanmean` of a list of entries of type `α`, with a result of type `β`: the sum of the
+non-NaN entries, from `0` and in order, divided by their number. -/
+class NanMeanOps (α : Type) (β : outParam Type) where
+  meanOf : List α → β
+
+instance : NanMeanOps Float Float where
+  meanOf xs := xs.foldl (fun acc (x : Float) => if x.isNaN then acc else acc + x) 0 /
+    Float.ofNat (xs.countP fun (x : Float) => !x.isNaN)
+
+/-- On `float32`, the sum is in `float32` and the quotient in `float64`, rounded to `float32`. -/
+instance : NanMeanOps Float32 Float32 where
+  meanOf xs := ((xs.foldl (fun acc (x : Float32) => if x.isNaN then acc else acc + x) 0).toFloat /
+    Float.ofNat (xs.countP fun (x : Float32) => !x.isNaN)).toFloat32
+
+/-- On integers and booleans, `nanmean` is NumPy's `mean`, in `float64`. -/
+@[expose, reducible] def NanMeanOps.ofCast (α : Type) [AsType α Float] : NanMeanOps α Float where
+  meanOf xs := xs.foldl (fun acc x => acc + (AsType.cast x : Float)) 0 / Float.ofNat xs.length
+
+instance : NanMeanOps Bool Float := .ofCast Bool
+instance : NanMeanOps Int8 Float := .ofCast Int8
+instance : NanMeanOps Int16 Float := .ofCast Int16
+instance : NanMeanOps Int32 Float := .ofCast Int32
+instance : NanMeanOps Int64 Float := .ofCast Int64
+instance : NanMeanOps UInt8 Float := .ofCast UInt8
+instance : NanMeanOps UInt16 Float := .ofCast UInt16
+instance : NanMeanOps UInt32 Float := .ofCast UInt32
+instance : NanMeanOps UInt64 Float := .ofCast UInt64
+
 namespace NDArray
 
 variable {α : Type} [Storage α]
@@ -72,11 +104,14 @@ axes or empty fibers. -/
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray α) :=
   a.reduceFoldFirstNonempty? fminEntry default axis keepdims
 
-/-- Whether some fiber along `axis` (all the entries if `none`) has only NaNs. -/
+/-- Whether some fiber along `axis` (all the entries if `none`) has only NaNs. A 0-dimensional
+array is its only fiber, whatever the axis, as for NumPy's reductions. -/
 def hasAllNaNFiber [HasNaN α] (a : NDArray α) (axis : Option Int) : Bool :=
-  match a.reduceNonempty? (fun f => f.toList.all HasNaN.isNaN) (axis.map ([·])) false with
-  | some r => r.toList.any id
-  | none => false
+  if a.ndim = 0 then a.toList.all HasNaN.isNaN
+  else
+    match a.reduceNonempty? (fun f => f.toList.all HasNaN.isNaN) (axis.map ([·])) false with
+    | some r => r.toList.any id
+    | none => false
 
 /-- NumPy's `nanargmax(a, axis, keepdims)`: `argmax?` with the NaNs replaced by `-∞`. `none` where
 NumPy raises: a fiber of NaNs, an invalid axis, or empty fibers. -/
@@ -90,6 +125,13 @@ NumPy raises: a fiber of NaNs, an invalid axis, or empty fibers. -/
     (axis : Option Int := none) (keepdims : Bool := false) : Option (NDArray Nat) :=
   if a.hasAllNaNFiber axis then none
   else (a.map (NanTo.nanTo (1 / 0))).argmin? axis keepdims
+
+/-- NumPy's `nanmean(a, axis, keepdims)`. `none` if an axis is out of range or repeated. -/
+def nanmean? {β : Type} [Storage β] [NanMeanOps α β] (a : NDArray α)
+    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
+  match h : axisMask a.ndim axis with
+  | none => none
+  | some m => some (a.reduce (fun f => NanMeanOps.meanOf f.toList) m (length_axisMask h) keepdims)
 
 /-- NumPy's `ptp(a, axis, keepdims)`: the maximum minus the minimum of each fiber. -/
 def ptp? [LT α] [DecidableLT α] [BEq α] [Inhabited α] [Sub α] (a : NDArray α)

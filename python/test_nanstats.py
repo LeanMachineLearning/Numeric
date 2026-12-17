@@ -35,6 +35,13 @@ def sum_cases(draw):
     return a, draw(axes_for(a.ndim)), draw(st.booleans()), draw(target_dtypes(src))
 
 
+def exact_ints(a, dt):
+    """Integer entries summed in a float type are kept small, so that every partial sum is exact."""
+    if dt is not None and np.dtype(dt).kind in "fc" and a.dtype.kind in "iu":
+        return (a % 7).astype(a.dtype)
+    return a
+
+
 def axis_kw(axes):
     return None if axes is None else tuple(axes)
 
@@ -43,6 +50,7 @@ def axis_kw(axes):
 def test_nansum(case, op):
     a, axes, keepdims, dt = case
     assume(cast_in_range(a, dt))
+    a = exact_ints(a, dt)
     fn = getattr(np, op)
     check(op, [a], [axes_arg(axes), str(keepdims).lower(), dtype_arg(dt)],
           lambda: numpy_call(lambda: fn(a, axis=axis_kw(axes), keepdims=keepdims, dtype=dt)))
@@ -52,6 +60,7 @@ def test_nansum(case, op):
 def test_nancumsum(case, op, axis, no_axis):
     a, _, _, dt = case
     assume(cast_in_range(a, dt))
+    a = exact_ints(a, dt)
     ax = None if no_axis else axis
     fn = getattr(np, op)
     check(op, [a], ["none" if ax is None else ax, dtype_arg(dt)],
@@ -84,3 +93,16 @@ def test_nanargmax(a, axis, op, keepdims):
     fn = getattr(np, op)
     check(op, [a], ["none" if axis is None else axis, str(keepdims).lower()],
           lambda: numpy_call(lambda: fn(a, axis=axis, keepdims=keepdims)))
+
+
+@given(sum_cases())
+def test_nanmean(case):
+    a, axes, keepdims, _ = case
+    if a.dtype.kind == "c":
+        return
+    if a.dtype.kind in "iu":
+        # Small values: their float64 sums are exact, so that NumPy's pairwise summation gives the
+        # same result as Numeric's left fold.
+        a = (a % 7).astype(a.dtype)
+    check("nanmean", [a], [axes_arg(axes), str(keepdims).lower()],
+          lambda: numpy_call(lambda: np.nanmean(a, axis=axis_kw(axes), keepdims=keepdims)))

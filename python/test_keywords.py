@@ -65,6 +65,14 @@ def cast_in_range(a, dt):
                 and (a < 0).any())
 
 
+def exact_ints(a, dt):
+    """Integer entries accumulated in a float type are kept small, so that every partial result is
+    exact and NumPy's pairwise summation gives the same result as the specified left fold."""
+    if dt is not None and np.dtype(dt).kind in "fc" and a.dtype.kind in "iu":
+        return (a % 7).astype(a.dtype)
+    return a
+
+
 def numpy_call(fn):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -76,6 +84,7 @@ def numpy_call(fn):
 def test_reduce_dtype(case, op):
     a, axes, keepdims, dt = case
     assume(cast_in_range(a, dt))
+    a = exact_ints(a, dt)
     ax = None if axes is None else tuple(axes)
     fn = getattr(np, op)
     check(f"{op}_dtype", [a], [axes_arg(axes), str(keepdims).lower(), dtype_arg(dt)],
@@ -96,6 +105,7 @@ def cumulative_cases(draw):
 def test_cumulative_dtype(case, op):
     a, axis, incl, dt = case
     assume(cast_in_range(a, dt))
+    a = exact_ints(a, dt)
     fn = getattr(np, op)
     check(f"{op}_dtype", [a], ["none" if axis is None else str(axis), str(incl).lower(),
                                dtype_arg(dt)],

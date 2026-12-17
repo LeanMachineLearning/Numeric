@@ -73,8 +73,27 @@ def cumOp (name : String) (f : AnyNDArray → Option Int → Option DType → Ex
       f a axis dtype
     | _ => .error "expected the arguments axis and dtype"
 
+/-- `nanmean` on an array of any real data type. -/
+def nanmeanOp : Op :=
+  ⟨"nanmean", 1, fun out ins args => match ins, args with
+    | [a], [axes, keepdims] =>
+      let go (α : Type) [Storage α] [HasDType α] {β : Type} [Storage β] [HasDType β]
+          [NanMeanOps α β] : Option (IO UInt32) := (HasDType.ofAny? (α := α) a).map fun x => do
+        let some axes := parseAxes axes | reject s!"bad axes {axes}"
+        let some keepdims := parseBool keepdims | reject s!"bad flag {keepdims}"
+        match (x.nanmean? axes keepdims : Option (NDArray β)) with
+        | some r => write out r
+        | none => reject s!"invalid axes {axes}"
+      let r := match a.dtype with
+        | .bool => go Bool | .int8 => go Int8 | .int16 => go Int16 | .int32 => go Int32
+        | .int64 => go Int64 | .uint8 => go UInt8 | .uint16 => go UInt16 | .uint32 => go UInt32
+        | .uint64 => go UInt64 | .float32 => go Float32 | .float64 => go Float | _ => none
+      r.getD (reject s!"nanmean of an array of data type {a.dtype.name}")
+    | _, _ => reject "expected one input and the arguments axes and keepdims"⟩
+
 /-- The operations of `Numeric.NDArray.NanStats`. -/
 def ops : List Op := [
+  nanmeanOp,
   Keywords.reduceOp "nansum" fun a axes keepdims dtype => a.nansum? axes keepdims dtype,
   Keywords.reduceOp "nanprod" fun a axes keepdims dtype => a.nanprod? axes keepdims dtype,
   cumOp "nancumsum" fun a axis dtype => a.nancumsum? axis dtype,
