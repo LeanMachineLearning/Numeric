@@ -190,8 +190,8 @@ theorem idxOf_argsortList (xs : List Int) {j : Nat} (hj : j < xs.length) :
       (by simp; lia) hii'
     simp only [decide_eq_true_eq] at hs
     subst ho
-    rw [getD_eq_getElem_of_lt (argsortList_lt _ _ (by simpa using hi)),
-      getD_eq_getElem_of_lt (argsortList_lt _ _ (by simpa using hi')), h1, h2]
+    rw [← List.getElem_eq_getD (h := argsortList_lt _ _ (by simpa using hi)) _,
+      ← List.getElem_eq_getD (h := argsortList_lt _ _ (by simpa using hi')) _, h1, h2]
     exact hs
   -- The order of two positions in `o`.
   have key : ∀ j1 j2 : Nat, j1 < xs.length → j2 < xs.length → j1 ≠ j2 →
@@ -205,9 +205,9 @@ theorem idxOf_argsortList (xs : List Int) {j : Nat} (hj : j < xs.length) :
     rcases Nat.lt_or_ge j1 j2 with hlt | hge
     · by_cases hle : xs.getD j1 0 ≤ xs.getD j2 0
       · have := sublist_argsortList (fun x y => decide (x ≤ y)) xs trans total hlt hj2
-          (by rw [← getD_eq_getElem_of_lt hj2, ← getD_eq_getElem_of_lt (by lia)]; simpa using hle)
+          (by rw [List.getElem_eq_getD (h := hj2) 0, List.getElem_eq_getD (h := by lia) 0]; simpa using hle)
         rw [ho] at this
-        exact idxOf_lt_of_pair_sublist hnd this
+        exact List.idxOf_lt_idxOf_of_pair_sublist hnd this
       · rcases hR with hR | hR <;> lia
     · have hR' : xs.getD j1 0 < xs.getD j2 0 := by rcases hR with hR | hR <;> lia
       rcases Nat.lt_or_ge (o.idxOf j1) (o.idxOf j2) with h | h
@@ -217,10 +217,10 @@ theorem idxOf_argsortList (xs : List Int) {j : Nat} (hj : j < xs.length) :
           rw [e1, e2] at this
           lia
         · have : o.getD (o.idxOf j2) 0 = o.getD (o.idxOf j1) 0 := by rw [h]
-          rw [getD_eq_getElem_of_lt hi, getD_eq_getElem_of_lt hi', e1, e2] at this
+          rw [← List.getElem_eq_getD (h := hi) _, ← List.getElem_eq_getD (h := hi') _, e1, e2] at this
           exact absurd this.symm hne
   have hjo : o.idxOf j ≤ o.length := List.idxOf_le_length
-  have htake := take_idxOf_eq_filter hnd (o.idxOf j)
+  have htake := List.take_eq_filter_idxOf_lt hnd (o.idxOf j)
   have hcount : (o.take (o.idxOf j)).length = o.idxOf j := by simp; lia
   rw [← hcount, htake, (hperm.filter _).length_eq]
   unfold stableRank
@@ -324,15 +324,15 @@ theorem insertSource_map_range_add (N idx m p : Nat) :
       if p < idx then p else if p < idx + m then N + (p - idx) else p - m := by
   split
   · rename_i h1
-    rw [insertSource_of_not_mem (by rw [mem_map_range_add]; lia)]
-    simp only [nodup_map_range_add, ↓reduceIte]
+    rw [insertSource_of_not_mem (by rw [List.mem_map_add_range]; lia)]
+    simp only [List.nodup_map_add_range, ↓reduceIte]
     rw [List.filter_eq_self.2 (fun q hq => by
       simp only [List.mem_range] at hq
-      simp only [mem_map_range_add, decide_eq_true_eq]
+      simp only [List.mem_map_add_range, decide_eq_true_eq]
       lia), List.length_range]
   · split
     · rename_i h1 h2
-      have hmem : p ∈ (List.range m).map (idx + ·) := by rw [mem_map_range_add]; lia
+      have hmem : p ∈ (List.range m).map (idx + ·) := by rw [List.mem_map_add_range]; lia
       rw [(insertSource_of_mem hmem).1]
       congr 1
       have : NDArray.lastIdxOf? p ((List.range m).map (idx + ·)) = some (p - idx) := by
@@ -342,10 +342,10 @@ theorem insertSource_map_range_add (N idx m p : Nat) :
         lia
       rw [this]; rfl
     · rename_i h1 h2
-      rw [insertSource_of_not_mem (by rw [mem_map_range_add]; lia)]
-      simp only [nodup_map_range_add, ↓reduceIte]
-      rw [length_filter_range_not_mem_eq (nodup_map_range_add idx m) (fun q hq => by
-        rw [mem_map_range_add] at hq; lia)]
+      rw [insertSource_of_not_mem (by rw [List.mem_map_add_range]; lia)]
+      simp only [List.nodup_map_add_range, ↓reduceIte]
+      rw [List.length_filter_range_not_mem_of_forall_lt (List.nodup_map_add_range idx m) (fun q hq => by
+        rw [List.mem_map_add_range] at hq; lia)]
       simp
 
 theorem insertSource_lt_of_not_mem {N p : Nat} {pos : List Nat} (hnd : pos.Nodup ∨ N = 1)
@@ -354,7 +354,7 @@ theorem insertSource_lt_of_not_mem {N p : Nat} {pos : List Nat} (hnd : pos.Nodup
   rw [insertSource_of_not_mem hpn]
   split
   · rename_i hnd'
-    exact length_filter_range_not_mem_lt hnd' hpos hp hpn
+    exact List.length_filter_range_not_mem_lt hnd' hpos hp hpn
   · rename_i hnd'
     have : N = 1 := by simpa [hnd'] using hnd
     lia
@@ -438,22 +438,22 @@ of `s` is a valid multi-index of `s`. -/
 theorem _root_.Numeric.InBounds.set_of_set {s : Shape} {k M x : Nat} {j : List Nat}
     (hj : InBounds j (s.set k M)) (hx : x < s.getD k 0) : InBounds (j.set k x) s := by
   have := hj.set_set hx
-  rwa [set_getD_self] at this
+  rwa [List.set_getD_self] at this
 
 theorem _root_.Numeric.InBounds.of_set {s : Shape} {k M : Nat} {j : List Nat}
     (hj : InBounds j (s.set k M)) (hx : j.getD k 0 < s.getD k 0) : InBounds j s := by
   have := hj.set_of_set hx
-  rwa [set_getD_self] at this
+  rwa [List.set_getD_self] at this
 
 theorem getD_lt_of_inBounds_set {s : Shape} {k M : Nat} (hk : k < s.length) {j : List Nat}
     (hj : InBounds j (s.set k M)) : j.getD k 0 < M := by
   have := getD_lt_of_inBounds (by rw [List.length_set]; exact hk) hj
-  rwa [getD_set_self hk] at this
+  rwa [List.getD_set_self hk] at this
 
 theorem ConcatCompat.pair_shape {s t : Shape} {k : Nat} (h : ConcatCompat [s, t] k) :
     t = s.set k (t.getD k 0) := by
   have h2 : t.set k 0 = s.set k 0 := h.2 t (by simp)
-  calc t = (t.set k 0).set k (t.getD k 0) := by rw [List.set_set, set_getD_self]
+  calc t = (t.set k 0).set k (t.getD k 0) := by rw [List.set_set, List.set_getD_self]
     _ = s.set k (t.getD k 0) := by rw [h2, List.set_set]
 
 /-- The shape of the concatenation of two arrays along `k`: the shape of the first one, with the
@@ -467,7 +467,7 @@ theorem inBounds_concat_pair_left {a b : NDArray α} {k : Nat} {h : ConcatCompat
     InBounds j a.shape := by
   rw [shape_concat_pair] at hj
   have := hj.set_set (k := k) hlt
-  rwa [set_getD_self, set_getD_self] at this
+  rwa [List.set_getD_self, List.set_getD_self] at this
 
 theorem inBounds_concat_pair_right {a b : NDArray α} {k : Nat} {h : ConcatCompat (shapes [a, b]) k}
     {j : List Nat} (hj : InBounds j (concat [a, b] k h).shape) (hlt : ¬ j.getD k 0 < a.shape.getD k 0) :
@@ -475,7 +475,7 @@ theorem inBounds_concat_pair_right {a b : NDArray α} {k : Nat} {h : ConcatCompa
   have hk : k < a.shape.length := h.1
   rw [shape_concat_pair] at hj
   have hlt' := getD_lt_of_inBounds (by simpa using hk) hj
-  rw [getD_set_self (by simpa using hk)] at hlt'
+  rw [List.getD_set_self (by simpa using hk)] at hlt'
   have := hj.set_set (k := k) (x := j.getD k 0 - a.shape.getD k 0) (n := b.shape.getD k 0) (by lia)
   rwa [← ConcatCompat.pair_shape h] at this
 
@@ -496,7 +496,7 @@ theorem getElem_concat_pair (a b : NDArray α) (k : Nat) (h : ConcatCompat (shap
   have hj' := hj
   rw [shape_concat_pair] at hj'
   have hlt' := getD_lt_of_inBounds (by simpa using hk) hj'
-  rw [getD_set_self (by simpa using hk)] at hlt'
+  rw [List.getD_set_self (by simpa using hk)] at hlt'
   rw [getElem_concat]
   split
   · rename_i hlt
@@ -504,7 +504,7 @@ theorem getElem_concat_pair (a b : NDArray α) (k : Nat) (h : ConcatCompat (shap
       simp only [concatLengths, shapes, List.map_cons, List.map_nil, locate, hlt, ↓reduceIte]
     refine (getElem_getElem_congr _ (congrArg Prod.fst hloc)
       (congrArg (fun x : Nat × Nat => j.set k x.2) hloc) _).trans ?_
-    exact getElem_congr (set_getD_self j k) _
+    exact getElem_congr (List.set_getD_self j k) _
   · rename_i hlt
     have hloc : locate (concatLengths (shapes [a, b]) k) (j.getD k 0) =
         (1, j.getD k 0 - a.shape.getD k 0) := by
@@ -531,7 +531,7 @@ theorem concatCompat_insert {arr V : NDArray α} {k L : Nat} (hk : k < arr.ndim)
 
 theorem getD_set_insert {s : Shape} {k : Nat} (hk : k < s.length) (L : Nat) :
     (s.set k L).getD k 0 = L :=
-  getD_set_self hk L
+  List.getD_set_self hk L
 
 theorem insertAssemble_valid {arr V : NDArray α} {k : Nat} {pos : List Nat} (hk : k < arr.ndim)
     (hV : V.shape = arr.shape.set k pos.length) :
@@ -539,7 +539,7 @@ theorem insertAssemble_valid {arr V : NDArray α} {k : Nat} {pos : List Nat} (hk
       ((concat [arr, V] k (concatCompat_insert hk hV)).shape.getD k 0) := by
   apply keepIndices_valid
   intro p hp
-  rw [shape_concat_pair, getD_set_self (show k < arr.shape.length from hk), hV, getD_set_self (show k < arr.shape.length from hk)]
+  rw [shape_concat_pair, List.getD_set_self (show k < arr.shape.length from hk), hV, List.getD_set_self (show k < arr.shape.length from hk)]
   rw [insertTable_eq, List.mem_map] at hp
   obtain ⟨q, hq, rfl⟩ := hp
   exact insertSource_lt (List.mem_range.1 hq)
@@ -563,7 +563,7 @@ theorem shape_of_insertAssemble {arr V r : NDArray α} {k : Nat} {pos : List Nat
   rw [insertAssemble_eq_take hk hV, Option.some.injEq] at h
   subst h
   rw [shape_take, shape_keepIndices, length_insertTable, shape_concat_pair, hV,
-    getD_set_self (show k < arr.shape.length from hk),
+    List.getD_set_self (show k < arr.shape.length from hk),
     takeShape_singleton (by rw [List.length_set]; exact hk), List.set_set]
 
 theorem inBounds_of_insertAssemble {arr V r : NDArray α} {k : Nat} {pos : List Nat} (hk : k < arr.ndim)
@@ -572,7 +572,7 @@ theorem inBounds_of_insertAssemble {arr V r : NDArray α} {k : Nat} {pos : List 
     InBounds (j.set k x) arr.shape := by
   rw [shape_of_insertAssemble hk hV h] at hj
   have := hj.set_set (k := k) hx
-  rwa [set_getD_self] at this
+  rwa [List.set_getD_self] at this
 
 theorem inBounds_values_of_insertAssemble {arr V r : NDArray α} {k : Nat} {pos : List Nat}
     (hk : k < arr.ndim) (hV : V.shape = arr.shape.set k pos.length)
@@ -587,7 +587,7 @@ theorem getD_lt_of_insertAssemble {arr V r : NDArray α} {k : Nat} {pos : List N
     {j : List Nat} (hj : InBounds j r.shape) : j.getD k 0 < arr.shape.getD k 0 + pos.length := by
   rw [shape_of_insertAssemble hk hV h] at hj
   have := getD_lt_of_inBounds (by rw [List.length_set]; exact hk) hj
-  rwa [getD_set_self (show k < arr.shape.length from hk)] at this
+  rwa [List.getD_set_self (show k < arr.shape.length from hk)] at this
 
 /-- The entry of `insertAssemble` at `j`: with `x` the source `insertSource` of the coordinate `k`
 of `j`, the entry of `arr` at `x` if `x` is below the length `N` of `arr` along `k`, otherwise the
@@ -610,7 +610,7 @@ theorem getElem_of_insertAssemble {arr V r : NDArray α} {k : Nat} {pos : List N
   rw [getElem_take]
   have hn : (keepIndices (insertTable (arr.shape.getD k 0) pos)).ndim = 1 := rfl
   have hd : (j.drop k).take 1 = [j.getD k 0] := by
-    rw [List.drop_eq_getElem_cons hjl, getD_eq_getElem' hjl]; rfl
+    rw [List.drop_eq_getElem_cons hjl, ← List.getElem_eq_getD (h := hjl) 0]; rfl
   have hind : (keepIndices (insertTable (arr.shape.getD k 0) pos))[[j.getD k 0]]'(by
       simpa [InBounds] using hjr) =
       ((insertSource (arr.shape.getD k 0) pos (j.getD k 0) : Nat) : Int) := by
@@ -632,7 +632,7 @@ theorem getElem_of_insertAssemble {arr V r : NDArray α} {k : Nat} {pos : List N
     simp only [wrapIndex, hjl, ↓reduceIte, Int.natCast_nonneg, Int.not_lt.2, Int.toNat_natCast]
   refine (getElem_congr hidx _).trans ?_
   rw [getElem_concat_pair]
-  simp only [getD_set_self hjl, List.set_set]
+  simp only [List.getD_set_self hjl, List.set_set]
 
 /-! ### The values of `insert` -/
 
@@ -752,11 +752,11 @@ theorem permuteSource_moveaxisPerm_zero {D k : Nat} (hk : k < D) {c : List Nat} 
         List.getElem_eraseIdx]
       split
       · split
-        · rw [getD_eq_getElem' (by lia)]; congr 1
+        · rw [← List.getElem_eq_getD (h := by lia) 0]; congr 1
         · lia
       · split
         · lia
-        · rw [getD_eq_getElem' (by lia)]
+        · rw [← List.getElem_eq_getD (h := by lia) 0]
 
 theorem moveFront_permuteShape_moveaxisPerm_zero {D k : Nat} (hk : k < D) {s : Shape}
     (hs : s.length = D) : moveFront k (permuteShape s (moveaxisPerm D 0 k)) = s := by
@@ -767,9 +767,9 @@ theorem moveFront_permuteShape_moveaxisPerm_zero {D k : Nat} (hk : k < D) {s : S
     cases i with
     | zero =>
       simp only [moveFront, List.getElem_cons_zero, permuteShape]
-      rw [getD_eq_getElem' (by simp; lia), List.getElem_map, getElem_moveaxisPerm_zero]
+      rw [← List.getElem_eq_getD (h := by simp; lia) 0, List.getElem_map, getElem_moveaxisPerm_zero]
       simp only [Nat.lt_irrefl, ↓reduceIte]
-      rw [getD_eq_getElem' (by lia)]
+      rw [← List.getElem_eq_getD (h := by lia) 0]
     | succ i =>
       simp only [moveFront, List.getElem_cons_succ, List.getElem_eraseIdx, permuteShape,
         List.getElem_map]
@@ -777,10 +777,10 @@ theorem moveFront_permuteShape_moveaxisPerm_zero {D k : Nat} (hk : k < D) {s : S
       · rename_i hik
         rw [getElem_moveaxisPerm_zero]
         simp only [hik, ↓reduceIte]
-        rw [getD_eq_getElem' (by lia)]
+        rw [← List.getElem_eq_getD (h := by lia) 0]
       · rw [getElem_moveaxisPerm_zero]
         simp only [show ¬ i + 1 < k by lia, show i + 1 ≠ k by lia, ↓reduceIte]
-        rw [getD_eq_getElem' (by lia)]
+        rw [← List.getElem_eq_getD (h := by lia) 0]
 
 theorem length_broadcastIndexAux : (s : Shape) → (x : List Nat) →
     (broadcastIndexAux s x).length = Nat.min s.length x.length
@@ -811,7 +811,7 @@ theorem broadcastIndexAux_moveFront {t x : List Nat} {k : Nat} (hk : k < t.lengt
     cases i with
     | zero =>
       simp only [moveFront, broadcastIndexAux, List.getElem_cons_zero]
-      rw [getD_eq_getElem' (by lia), getD_eq_getElem' (by lia), getD_eq_getElem' (by lia),
+      rw [← List.getElem_eq_getD (h := by lia) 0, ← List.getElem_eq_getD (h := by lia) 0, ← List.getElem_eq_getD (h := by lia) 0,
         getElem_broadcastIndexAux]
     | succ i =>
       simp only [moveFront, broadcastIndexAux, List.getElem_cons_succ]
@@ -985,7 +985,7 @@ theorem getElem_of_insertAssemble_range {arr V r : NDArray α} {k idx m : Nat} (
     (j : List Nat) (hj : InBounds j r.shape) :
     r[j] = if h1 : j.getD k 0 < idx then arr[j]'(by
         have := inBounds_of_insertAssemble hk (by simpa using hV) h hj (x := j.getD k 0) (by lia)
-        rwa [set_getD_self] at this)
+        rwa [List.set_getD_self] at this)
       else if h2 : j.getD k 0 < idx + m then V[j.set k (j.getD k 0 - idx)]'(
         inBounds_values_of_insertAssemble hk (by simpa using hV) h hj (by
           simp only [List.length_map, List.length_range]; lia))
@@ -999,7 +999,7 @@ theorem getElem_of_insertAssemble_range {arr V r : NDArray α} {k idx m : Nat} (
     split
     · rename_i h1
       simp only [h1, ↓reduceIte] at hs
-      exact getElem_congr (by rw [hs, set_getD_self]) _
+      exact getElem_congr (by rw [hs, List.set_getD_self]) _
     · rename_i h1
       split
       · rename_i h2
@@ -1573,7 +1573,7 @@ theorem getElem_take_keepIndices (a : NDArray α) (keep : List Nat) (k : Nat) (h
   apply getElem_congr
   have hn : (keepIndices keep).ndim = 1 := rfl
   have hd : (j.drop k).take 1 = [j.getD k 0] := by
-    rw [List.drop_eq_getElem_cons hjl, getD_eq_getElem' hjl]; rfl
+    rw [List.drop_eq_getElem_cons hjl, ← List.getElem_eq_getD (h := hjl) 0]; rfl
   have e : (keepIndices keep)[(j.drop k).take 1]'(by
         rw [hd]; simpa [InBounds] using hjr) = ((keep[j.getD k 0]'hjr : Nat) : Int) := by
     rw [← getElem_keepIndices keep (j.getD k 0) (by simpa [InBounds] using hjr)]

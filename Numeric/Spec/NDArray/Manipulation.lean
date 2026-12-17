@@ -94,7 +94,7 @@ theorem flatIndex_take_cons_drop {s : Shape} {k : Nat} (hk : k < s.length) {j₁
     flatIndex s (j₁ ++ x :: j₃) = flatIndex (s.take k) j₁ * (s[k] * size (s.drop (k + 1))) +
       x * size (s.drop (k + 1)) + flatIndex (s.drop (k + 1)) j₃ := by
   have hl : (s.take k).length = k := by simp; lia
-  conv => lhs; rw [← take_append_getElem_cons_drop s hk]
+  conv => lhs; rw [← List.take_append_getElem_cons_drop s hk]
   rw [flatIndex_append (by rw [h₁, hl]), flatIndex_cons_cons, size_cons, Nat.add_assoc]
 
 theorem gatherAxis_mid_lt {s mid t : Shape} {k : Nat} (ht : t = s.take k ++ (mid ++ s.drop (k + 1)))
@@ -113,7 +113,7 @@ theorem gatherAxis_inBounds {s mid t : Shape} {k : Nat} (ht : t = s.take k ++ (m
   have hk' : (s.take k).length = k := by simp; lia
   obtain ⟨h1, -, h3, -⟩ := hj.parts
   rw [hk'] at h1 h3
-  conv => rhs; rw [← take_append_getElem_cons_drop s hk]
+  conv => rhs; rw [← List.take_append_getElem_cons_drop s hk]
   exact inBounds_append h1 ⟨hx, h3⟩
 
 namespace NDArray
@@ -140,7 +140,7 @@ theorem getElem_toArray_gatherMid (a : NDArray α) (t : Shape) (P M B S : Nat)
     (hb : b < B) (h : (p * M + i) * B + b < (a.gatherMid t P M B S ht hS off).toArray.size) :
     (a.gatherMid t P M B S ht hS off).toArray[(p * M + i) * B + b] =
       a.toArray[p * S + (off i hi).1 + b]'(by
-        rw [size_toArray]; have := slab_bound hS hp (off i hi).2; lia) :=
+        rw [size_toArray]; have := Nat.mul_add_add_le_of_mul_le hS hp (off i hi).2; lia) :=
   Storage.getElem_toArray_gather3 a.buf P M B S (by rw [a.size_buf]; exact hS) off hp hi hb h
 
 @[simp] theorem shape_gatherAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (mid t : Shape)
@@ -468,7 +468,7 @@ theorem permuteSource_reverse_range {n : Nat} {j : List Nat} (hj : j.length = n)
   have hk : k < a.shape.length := by simpa using h₂
   rw [getElem_permuteShape, List.getElem_reverse]
   simp only [List.getElem_reverse, List.getElem_range, List.length_range, ndim]
-  rw [getD_eq_getElem_of_lt (by lia)]
+  rw [← List.getElem_eq_getD (h := by lia) _]
 
 /-- The entry of `transpose` at `j` is the entry of `a` at the reversed multi-index. -/
 @[simp] theorem getElem_transpose (a : NDArray α) (j : List Nat) (hj : InBounds j a.transpose.shape) :
@@ -508,13 +508,13 @@ theorem getElem_swapLastTwo {n k : Nat} (hn : 2 ≤ n) (hk : k < (swapLastTwo n)
   rw [matrixTranspose_eq, shape_permuteDims]
   apply List.ext_getElem
   · rw [length_permuteShape, length_swapLastTwo h]
-    exact (length_take_append_swap h').symm
+    exact (List.length_take_append_swap h').symm
   · intro k h₁ h₂
     rw [getElem_permuteShape]
     simp only [ndim] at h₂ ⊢
-    rw [getElem_take_append_swap h']
+    rw [List.getElem_take_append_swap h']
     simp only [getElem_swapLastTwo h']
-    have hk : k < a.shape.length := by rw [length_take_append_swap h'] at h₂; exact h₂
+    have hk : k < a.shape.length := by rw [List.length_take_append_swap h'] at h₂; exact h₂
     by_cases h1 : k < a.shape.length - 2
     · simp [h1, List.getElem?_eq_getElem hk]
     · by_cases h2 : k = a.shape.length - 2
@@ -527,9 +527,9 @@ theorem permuteSource_swapLastTwo {n : Nat} (hn : 2 ≤ n) {j : List Nat} (hj : 
       j.take (j.length - 2) ++ [j[j.length - 1]'(by lia), j[j.length - 2]'(by lia)] := by
   have hj2 : 2 ≤ j.length := by lia
   refine permuteSource_eq_of (isPermutation_swapLastTwo hn) hj
-    ((length_take_append_swap hj2).trans hj) fun k hk => ?_
+    ((List.length_take_append_swap hj2).trans hj) fun k hk => ?_
   have hk' : k < n := by rwa [length_swapLastTwo hn] at hk
-  rw [getElem_take_append_swap hj2]
+  rw [List.getElem_take_append_swap hj2]
   simp only [getElem_swapLastTwo hn, hj]
   by_cases h1 : k < n - 2
   · simp [h1]
@@ -547,12 +547,12 @@ exchanged. -/
         have := hj.length_eq; simp [ndim] at this h; lia), j[j.length - 2]'(by
         have := hj.length_eq; simp [ndim] at this h; lia)]]'(by
         have hl : j.length = a.ndim := by
-          rw [hj.length_eq, shape_matrixTranspose, length_take_append_swap h]; rfl
+          rw [hj.length_eq, shape_matrixTranspose, List.length_take_append_swap h]; rfl
         have := inBounds_permuteSource (s := a.shape) (isPermutation_swapLastTwo (n := a.shape.length) h)
           (by simpa [matrixTranspose_eq, ndim] using hj)
         rwa [permuteSource_swapLastTwo (n := a.shape.length) h hl] at this) := by
   have hl : j.length = a.ndim := by
-    rw [hj.length_eq, shape_matrixTranspose, length_take_append_swap h]; rfl
+    rw [hj.length_eq, shape_matrixTranspose, List.length_take_append_swap h]; rfl
   rw [getElem_of_eq (matrixTranspose_eq a h), getElem_permuteDims]
   exact getElem_congr (permuteSource_swapLastTwo h hl) _
 
@@ -574,7 +574,7 @@ theorem getElem_moveaxisPerm {n src dst : Nat} (hs : src < n) (hd : dst < n) (k 
       else if k = dst then src else (if k - 1 < src then k - 1 else k) := by
   have hk' : k < n := by rwa [length_moveaxisPerm hs hd] at hk
   unfold moveaxisPerm
-  simp only [erase_range_eq_eraseIdx hs, List.getElem_insertIdx, List.getElem_eraseIdx,
+  simp only [List.erase_range_eq_eraseIdx hs, List.getElem_insertIdx, List.getElem_eraseIdx,
     List.getElem_range]
   split
   · split <;> rfl
@@ -628,7 +628,7 @@ theorem permuteShape_moveaxisPerm {s : Shape} {src dst : Nat} (hs : src < s.leng
       · subst h3; simp [List.getElem?_eq_getElem hs]
       · by_cases h4 : k - 1 < src
         · simp [h1, h3, h4, List.getElem?_eq_getElem (show k - 1 < s.length by lia)]
-        · simp only [h1, h3, h4, ↓reduceIte, ↓reduceDIte, getD_eq_getElem_of_lt hk]
+        · simp only [h1, h3, h4, ↓reduceIte, ↓reduceDIte, ← List.getElem_eq_getD (h := hk) _]
           congr 1; lia
 
 /-- The source multi-index of `moveaxis`: the coordinate `dst` of `j` moved back to position
@@ -715,7 +715,7 @@ theorem getElem_of_moveaxis?_eq_some {a b : NDArray α} {src dst : Nat}
 /-- Removing a coordinate `0` along an axis of length `1` keeps the row-major position. -/
 theorem flatIndex_eraseIdx {s : Shape} {k : Nat} (hk : k ≤ s.length) {j : List Nat}
     (hj : InBounds j (s.insertIdx k 1)) : flatIndex s (j.eraseIdx k) = flatIndex (s.insertIdx k 1) j := by
-  rw [insertIdx_eq_take_cons_drop hk] at hj ⊢
+  rw [List.insertIdx_eq_take_append_cons_drop hk] at hj ⊢
   have hl : (j.take k).length = (s.take k).length := by
     have := hj.length_eq
     simp at this ⊢
@@ -724,7 +724,7 @@ theorem flatIndex_eraseIdx {s : Shape} {k : Nat} (hk : k ≤ s.length) {j : List
     have := hj.length_eq
     simp at this
     lia
-  have hsplit : j = j.take k ++ j[k] :: j.drop (k + 1) := (take_append_getElem_cons_drop j hjk).symm
+  have hsplit : j = j.take k ++ j[k] :: j.drop (k + 1) := (List.take_append_getElem_cons_drop j hjk).symm
   have hj' := hj
   rw [hsplit] at hj'
   have h0 : j[k] = 0 := by have := (hj'.append_right hl).1; lia

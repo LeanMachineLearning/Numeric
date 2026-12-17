@@ -225,14 +225,14 @@ with a `USize` that runs over the positions themselves (`foldRange_eq`). -/
   if h : q < qEnd then
     have hq : q.toNat < qEnd.toNat := USize.lt_iff_toNat_lt.1 h
     accumLoop op b qEnd hqEnd hb (q + 1) (p + 1) (by
-        rw [toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia),
-          toNat_add_one_of_lt (by lia)]
+        rw [USize.toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia),
+          USize.toNat_add_one_of_lt (by lia)]
         lia)
       (accumStep op b q.toNat p.toNat (by lia) (by lia) out)
   else out
 termination_by qEnd.toNat - q.toNat
 decreasing_by
-  rw [toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)]
+  rw [USize.toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)]
   lia
 
 /-- One step of `accumRow4`: replaces `out[q]` by the fold of `op q` from it over the entries of
@@ -253,21 +253,21 @@ below `qEnd` of `out`, reading `b` at `p + i`, `p + i + d`, `p + i + 2 * d` and 
     (out : {c : Buf β // size c = N}) : {c : Buf β // size c = N} :=
   if h : q < qEnd then
     have hq : q.toNat < qEnd.toNat := USize.lt_iff_toNat_lt.1 h
-    have h₁ : (p + d).toNat = p.toNat + d.toNat := toNat_add_of_lt (by lia)
+    have h₁ : (p + d).toNat = p.toNat + d.toNat := USize.toNat_add_of_lt (by lia)
     have h₂ : (p + d + d).toNat = p.toNat + d.toNat + d.toNat := by
-      rw [toNat_add_of_lt (by lia), h₁]
+      rw [USize.toNat_add_of_lt (by lia), h₁]
     have h₃ : (p + d + d + d).toNat = p.toNat + d.toNat + d.toNat + d.toNat := by
-      rw [toNat_add_of_lt (by lia), h₂]
+      rw [USize.toNat_add_of_lt (by lia), h₂]
     accumLoop4 op b qEnd hqEnd hb d (q + 1) (p + 1) (by
-        rw [toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia),
-          toNat_add_one_of_lt (by lia)]
+        rw [USize.toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia),
+          USize.toNat_add_one_of_lt (by lia)]
         lia)
       (accumStep4 op b q.toNat p.toNat (p + d).toNat (p + d + d).toNat (p + d + d + d).toNat
         (by lia) (by lia) (by lia) (by lia) (by lia) out)
   else out
 termination_by qEnd.toNat - q.toNat
 decreasing_by
-  rw [toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)]
+  rw [USize.toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)]
   lia
 
 /-- Replaces the entries of `out` at the positions `qb + i`, for `i < len`, by the fold of
@@ -307,7 +307,7 @@ fold of `op o` from it over the entries `r0, …, r0 + cnt - 1` of slice `o` of 
   have ho' : o < outer * inner := by rw [h1, Nat.mul_one]; exact ho
   ⟨set out.1 o
     (foldRange (op o ho') (get out.1 o (by rw [out.2]; exact ho')) b (o * n + r0) cnt (by
-      have := mul_add_le_mul_of_lt_of_le ho hr
+      have := Nat.mul_add_add_le_mul_of_lt_of_add_le ho hr
       rw [h1, Nat.mul_one] at hb
       lia))
     (by rw [out.2]; exact ho'), by rw [size_set, out.2]⟩
@@ -318,8 +318,8 @@ fold of `op o` from it over the entries `r0, …, r0 + cnt - 1` of slice `o` of 
     (op : (q : Nat) → q < outer * inner → β → α → β) (b : Buf α) (hr : r0 + cnt ≤ n)
     (hb : outer * n * inner ≤ size b) (o : Nat) (ho : o < outer) (r : Nat) (hr' : r < cnt)
     (out : {c : Buf β // size c = outer * inner}) : {c : Buf β // size c = outer * inner} :=
-  accumRow op b (o * inner) ((o * n + (r0 + r)) * inner) inner (mul_add_le_mul_of_lt ho)
-    (Nat.le_trans (block_row_le ho (by lia)) hb) out
+  accumRow op b (o * inner) ((o * n + (r0 + r)) * inner) inner (Nat.mul_add_le_mul_of_lt ho)
+    (Nat.le_trans (Nat.mul_add_mul_add_le_mul_mul ho (by lia)) hb) out
 
 /-- The step of `reduceBlock` for the slices `r0 + 4 * g, …, r0 + 4 * g + 3` of block `o`: adds
 the four slices to block `o` of `out` with `op`, in one pass. -/
@@ -327,13 +327,13 @@ the four slices to block `o` of `out` with `op`, in one pass. -/
     (op : (q : Nat) → q < outer * inner → β → α → β) (b : Buf α) (hr : r0 + cnt ≤ n)
     (hb : outer * n * inner ≤ size b) (o : Nat) (ho : o < outer) (g : Nat) (hg : g < cnt / 4)
     (out : {c : Buf β // size c = outer * inner}) : {c : Buf β // size c = outer * inner} :=
-  accumRow4 op b (o * inner) ((o * n + (r0 + 4 * g)) * inner) inner inner (mul_add_le_mul_of_lt ho)
+  accumRow4 op b (o * inner) ((o * n + (r0 + 4 * g)) * inner) inner inner (Nat.mul_add_le_mul_of_lt ho)
     (by
       have h4 : 4 * g + 4 ≤ cnt := by
         have := Nat.div_add_mod cnt 4
         have := Nat.mod_lt cnt (show 0 < 4 by lia)
         lia
-      have := block_row_le (inner := inner) ho (show r0 + 4 * g + 3 < n by lia)
+      have := Nat.mul_add_mul_add_le_mul_mul (inner := inner) ho (show r0 + 4 * g + 3 < n by lia)
       rw [show o * n + (r0 + 4 * g + 3) = o * n + (r0 + 4 * g) + 3 by lia, Nat.add_mul] at this
       lia) out
 
@@ -557,7 +557,7 @@ the reductions without initial value. -/
     Storage.Buf α :=
   Storage.ofFn2 (blockOuter a.shape p) (blockInner a.shape p c)
     (fun o ho => (⟨o * blockMid a.shape p c * blockInner a.shape p c, by
-      have := block_row_le (inner := blockInner a.shape p c) ho hn
+      have := Nat.mul_add_mul_add_le_mul_mul (inner := blockInner a.shape p c) ho hn
       rw [a.size_buf, size_eq_block]
       simpa [Nat.add_zero] using this⟩ :
         {x : Nat // x + blockInner a.shape p c ≤ Storage.size a.buf}))

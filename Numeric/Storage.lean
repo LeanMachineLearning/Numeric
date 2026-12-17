@@ -237,7 +237,7 @@ theorem toArray_fold_rows {β : Type v} : ∀ (outer inner : Nat) (row : (q : Na
     (f : β → (l : Nat) → l < inner → α) (b : Buf α),
     toArray (Nat.fold outer (fun q hq b => Nat.fold inner (fun l hl b => push b (f (row q hq) l hl)) b) b) =
       toArray b ++ Array.ofFn (fun k : Fin (outer * inner) =>
-        f (row (k / inner) (div_lt_of_lt_mul' k.isLt)) (k % inner) (mod_lt_of_lt_mul' k.isLt))
+        f (row (k / inner) (Nat.div_lt_of_lt_mul' k.isLt)) (k % inner) (Nat.mod_lt_of_lt_mul k.isLt))
   | 0, inner, row, f, b => by simp
   | outer + 1, inner, row, f, b => by
     have ih := toArray_fold_rows outer inner (fun q hq => row q (by lia)) f b
@@ -268,7 +268,7 @@ theorem toArray_fold_rows {β : Type v} : ∀ (outer inner : Nat) (row : (q : Na
 @[simp] theorem toArray_ofFn2 {β : Type v} (outer inner : Nat) (row : (q : Nat) → q < outer → β)
     (f : β → (l : Nat) → l < inner → α) :
     toArray (ofFn2 outer inner row f) = Array.ofFn (fun k : Fin (outer * inner) =>
-      f (row (k / inner) (div_lt_of_lt_mul' k.isLt)) (k % inner) (mod_lt_of_lt_mul' k.isLt)) := by
+      f (row (k / inner) (Nat.div_lt_of_lt_mul' k.isLt)) (k % inner) (Nat.mod_lt_of_lt_mul k.isLt)) := by
   simp [ofFn2, toArray_fold_rows]
 
 /-- Applies `f` to every entry. -/
@@ -413,7 +413,7 @@ theorem toArray_fold_zipWithSameStep (f : α → β → α) (b : Buf α) (c : Bu
 column `l`. -/
 def mapRowsEntry {β : Type v} (outer inner : Nat) (row : (q : Nat) → q < outer → β)
     (f : β → (l : Nat) → l < inner → α → α) (k : Nat) (hk : k < outer * inner) (x : α) : α :=
-  f (row (k / inner) (div_lt_of_lt_mul' hk)) (k % inner) (mod_lt_of_lt_mul' hk) x
+  f (row (k / inner) (Nat.div_lt_of_lt_mul' hk)) (k % inner) (Nat.mod_lt_of_lt_mul hk) x
 
 /-- Replaces the entry at position `q * inner + l` of `b` by `f (row q) l` of it, for `q < outer`
 and `l < inner`, row by row and in place when `b` is not shared. `row q` is computed once per
@@ -424,8 +424,8 @@ row. -/
     let r := row q hq
     let base := q * inner
     ufold inner (fun l hl (c : {c : Buf α // size c = outer * inner}) =>
-      ⟨set c.1 (base + l) (f r l hl (get c.1 (base + l) (by rw [c.2]; exact lt_mul_of_row hq hl)))
-        (by rw [c.2]; exact lt_mul_of_row hq hl), by rw [size_set, c.2]⟩) c)
+      ⟨set c.1 (base + l) (f r l hl (get c.1 (base + l) (by rw [c.2]; exact Nat.mul_add_lt_mul_of_lt_of_lt' hq hl)))
+        (by rw [c.2]; exact Nat.mul_add_lt_mul_of_lt_of_lt' hq hl), by rw [size_set, c.2]⟩) c)
     ⟨b, h⟩).1
 
 /-- The invariant of `mapRowsSame`: the entries before position `m` are rewritten. -/
@@ -441,10 +441,10 @@ theorem MapRowsInv.step {β : Type v} {outer inner : Nat} {row : (q : Nat) → q
     (inv : MapRowsInv outer inner row f b h c (q * inner + l)) :
     MapRowsInv outer inner row f b h
       (set c (q * inner + l) (f (row q hq) l hl (get c (q * inner + l)
-        (by rw [hc]; exact lt_mul_of_row hq hl))) (by rw [hc]; exact lt_mul_of_row hq hl))
+        (by rw [hc]; exact Nat.mul_add_lt_mul_of_lt_of_lt' hq hl))) (by rw [hc]; exact Nat.mul_add_lt_mul_of_lt_of_lt' hq hl))
       (q * inner + l + 1) := by
   unfold MapRowsInv at inv ⊢
-  have hm := lt_mul_of_row hq hl
+  have hm := Nat.mul_add_lt_mul_of_lt_of_lt' hq hl
   apply Array.ext (by simp [inv])
   intro k h₁ h₂
   simp only [toArray_set, get_eq', Array.getElem_set, inv, Array.getElem_mapFinIdx]
@@ -452,8 +452,8 @@ theorem MapRowsInv.step {β : Type v} {outer inner : Nat} {row : (q : Nat) → q
   · subst hk
     simp only [↓reduceIte, Nat.lt_irrefl, Nat.lt_add_one]
     unfold mapRowsEntry
-    have e1 := div_row (q := q) hl
-    have e2 := mod_row (q := q) hl
+    have e1 := Nat.mul_add_div_of_lt (a := q) hl
+    have e2 := Nat.mul_add_mod_of_lt (a := q) hl
     congr 1 <;> first | exact (e1 ▸ rfl) | skip
     · congr 1 <;> simp [e1]
     · simp [e2]
@@ -469,8 +469,8 @@ theorem mapRowsSame_inner {β : Type v} {outer inner : Nat} {row : (q : Nat) →
       MapRowsInv outer inner row f b h c.1 (q * inner) →
       MapRowsInv outer inner row f b h (Nat.fold L (fun l hl (c : {c : Buf α // size c = outer * inner}) =>
         (⟨set c.1 (q * inner + l) (f (row q hq) l (by lia) (get c.1 (q * inner + l)
-          (by rw [c.2]; exact lt_mul_of_row hq (by lia))))
-          (by rw [c.2]; exact lt_mul_of_row hq (by lia)), by rw [size_set, c.2]⟩ :
+          (by rw [c.2]; exact Nat.mul_add_lt_mul_of_lt_of_lt' hq (by lia))))
+          (by rw [c.2]; exact Nat.mul_add_lt_mul_of_lt_of_lt' hq (by lia)), by rw [size_set, c.2]⟩ :
             {c : Buf α // size c = outer * inner})) c).1 (q * inner + L)
   | 0, _, c, inv => by simpa using inv
   | L + 1, hL, c, inv => by
@@ -485,8 +485,8 @@ theorem mapRowsSame_outer {β : Type v} {outer inner : Nat} {row : (q : Nat) →
       MapRowsInv outer inner row f b h (Nat.fold Q (fun q hq (c : {c : Buf α // size c = outer * inner}) =>
         Nat.fold inner (fun l hl (c : {c : Buf α // size c = outer * inner}) =>
           (⟨set c.1 (q * inner + l) (f (row q (by lia)) l hl (get c.1 (q * inner + l)
-            (by rw [c.2]; exact lt_mul_of_row (by lia) hl)))
-            (by rw [c.2]; exact lt_mul_of_row (by lia) hl), by rw [size_set, c.2]⟩ :
+            (by rw [c.2]; exact Nat.mul_add_lt_mul_of_lt_of_lt' (by lia) hl)))
+            (by rw [c.2]; exact Nat.mul_add_lt_mul_of_lt_of_lt' (by lia) hl), by rw [size_set, c.2]⟩ :
               {c : Buf α // size c = outer * inner})) c) ⟨b, h⟩).1 (Q * inner)
   | 0, _ => by
     unfold MapRowsInv

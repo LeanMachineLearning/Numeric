@@ -163,10 +163,10 @@ theorem padFrom_spec (mode : PadMode) :
       have httake : (a.take (padIndices mode (a.shape.getD d 0) w.1 w.2) d hd
           (padIndices_valid mode hn _ _)).shape.take (d + 1) =
           a.shape.take d ++ [w.1 + a.shape.getD d 0 + w.2] := by
-        rw [ht, take_succ_append_cons (by simp; lia)]
+        rw [ht, List.take_succ_append_cons (by simp; lia)]
       have htdrop : (a.take (padIndices mode (a.shape.getD d 0) w.1 w.2) d hd
           (padIndices_valid mode hn _ _)).shape.drop (d + 1) = a.shape.drop (d + 1) := by
-        rw [ht, drop_succ_append_cons (by simp; lia)]
+        rw [ht, List.drop_succ_append_cons (by simp; lia)]
       refine ⟨?_, fun j hj => ?_⟩
       · rw [hP, ihs, httake, htdrop, hdrop]
         simp only [padFromShape, Nat.pos_iff_ne_zero.1 hn, ↓reduceIte, List.append_assoc,
@@ -186,10 +186,10 @@ theorem padFrom_spec (mode : PadMode) :
             (j.take (d + 1) ++ padSourceIdx mode ((a.take (padIndices mode (a.shape.getD d 0) w.1 w.2) d hd
               (padIndices_valid mode hn _ _)).shape.drop (d + 1)) ws (j.drop (d + 1))).drop (d + 1) =
             j.take d ++ padSourceIdx mode (a.shape.drop d) (w :: ws) (j.drop d) := by
-          obtain ⟨p1, p2, p3⟩ := take_succ_append_parts (R := padSourceIdx mode
+          obtain ⟨p1, p2, p3⟩ := List.take_getD_drop_take_succ_append (R := padSourceIdx mode
             ((a.take (padIndices mode (a.shape.getD d 0) w.1 w.2) d hd
               (padIndices_valid mode hn _ _)).shape.drop (d + 1)) ws (j.drop (d + 1))) hjl
-          rw [p1, p2, p3, htdrop, hdrop, take_pad_drop hjl]
+          rw [p1, p2, p3, htdrop, hdrop, List.drop_eq_getD_cons hjl]
           simp only [padSourceIdx, Nat.pos_iff_ne_zero.1 hn, ↓reduceIte]
         exact ⟨hidx ▸ h2, by rw [getElem_of_eq hP, e1, e2]; exact getElem_congr hidx _⟩
     · have hn0 : a.shape.getD d 0 = 0 := by lia
@@ -206,7 +206,7 @@ theorem padFrom_spec (mode : PadMode) :
         obtain ⟨h1, e1⟩ := ihg j (hP ▸ hj)
         have hidx : j.take (d + 1) ++ padSourceIdx mode (a.shape.drop (d + 1)) ws (j.drop (d + 1)) =
             j.take d ++ padSourceIdx mode (a.shape.drop d) (w :: ws) (j.drop d) := by
-          rw [hdrop, take_pad_drop hjl, take_pad_take hjl]
+          rw [hdrop, List.drop_eq_getD_cons hjl, List.take_succ_eq_append_getD hjl]
           simp only [padSourceIdx, hn0, ↓reduceIte, List.append_assoc, List.singleton_append]
         exact ⟨hidx ▸ h1, by rw [getElem_of_eq hP, e1]; exact getElem_congr hidx _⟩
 

@@ -80,11 +80,13 @@ theorem of_reflBEq (α : Type) [HasNaN α] [BEq α] [ReflBEq α] (h : ∀ x : α
 
 end LawfulHasNaN
 
-/-! The NaNs of `Float` and `Float32` are the floats not `==` to themselves (`Float.beq_self`); the
-integer types and `Bool` have no NaN. -/
+/-! The NaNs of `Float` and `Float32` are the floats not `==` to themselves
+(`Float.beq_self_eq_not_isNaN`); the integer types and `Bool` have no NaN. -/
 
-instance : LawfulHasNaN Float := ⟨fun x => by rw [Float.beq_self]; simp [HasNaN.isNaN]⟩
-instance : LawfulHasNaN Float32 := ⟨fun x => by rw [Float32.beq_self]; simp [HasNaN.isNaN]⟩
+instance : LawfulHasNaN Float :=
+  ⟨fun x => by rw [Float.beq_self_eq_not_isNaN]; simp [HasNaN.isNaN]⟩
+instance : LawfulHasNaN Float32 :=
+  ⟨fun x => by rw [Float32.beq_self_eq_not_isNaN]; simp [HasNaN.isNaN]⟩
 instance : LawfulHasNaN Bool := .of_reflBEq Bool fun _ => rfl
 instance : LawfulHasNaN Int8 := .of_reflBEq Int8 fun _ => rfl
 instance : LawfulHasNaN Int16 := .of_reflBEq Int16 fun _ => rfl
@@ -631,7 +633,7 @@ theorem isFirstNanMax_argBestList_float {l : List Float} (h : ∃ x ∈ l, -(1 /
   have hnan : ∀ y ∈ l.map (NanTo.nanTo (-(1 / 0))), (y == y) = true := by
     intro y hy
     obtain ⟨x, _, rfl⟩ := List.mem_map.1 hy
-    rw [hg, Float.beq_self]
+    rw [hg, Float.beq_self_eq_not_isNaN]
     split <;> simp_all
   obtain ⟨hp', hmax, hfirst⟩ := isFirstMax_argBestList_argmaxBetter hl' hnan
   generalize argBestList Scalar.argmaxBetter (l.map (NanTo.nanTo (-(1 / 0)))) = p at hp' hmax hfirst
@@ -674,7 +676,7 @@ theorem isFirstNanMin_argBestList_float {l : List Float} (h : ∃ x ∈ l, x < 1
   have hnan : ∀ y ∈ l.map (NanTo.nanTo (1 / 0)), (y == y) = true := by
     intro y hy
     obtain ⟨x, _, rfl⟩ := List.mem_map.1 hy
-    rw [hg, Float.beq_self]
+    rw [hg, Float.beq_self_eq_not_isNaN]
     split <;> simp_all
   obtain ⟨hp', hmin, hfirst⟩ := isFirstMin_argBestList_argminBetter hl' hnan
   generalize argBestList Scalar.argminBetter (l.map (NanTo.nanTo (1 / 0))) = p at hp' hmin hfirst

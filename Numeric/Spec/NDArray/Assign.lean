@@ -214,7 +214,7 @@ theorem ixOne_bool {x : NDArray Bool} (h1 : x.ndim = 1) (m k : Nat) :
 theorem isSome_ix?_iff (args : List AnyNDArray) :
     (ix? args).isSome ↔ ∀ a ∈ args, a.arr.ndim = 1 := by
   unfold ix?
-  rw [isSome_mapM_iff]
+  rw [List.isSome_mapM]
   constructor
   · intro h a ha
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
@@ -231,7 +231,7 @@ theorem ix?_eq_some_iff {args outs : List AnyNDArray} :
     ix? args = some outs ↔ ∃ h : outs.length = args.length, ∀ (k : Nat) (hk : k < args.length),
       ixOne args.length k args[k] = some (outs[k]'(h ▸ hk)) := by
   unfold ix?
-  rw [mapM_eq_some_iff]
+  rw [List.mapM_eq_some_iff]
   simp
 
 end AnyNDArray
@@ -251,7 +251,7 @@ theorem getElem_writeCyclic_of_not_mem {α : Type u} (xs : Array α) (ps : List 
     (p : Nat) (hp : p ∉ ps) (h : p < (writeCyclic xs ps vs).size) :
     (writeCyclic xs ps vs)[p] = xs[p]'(by rwa [size_writeCyclic] at h) := by
   unfold writeCyclic
-  apply getElem_foldl_writes_of_not_mem
+  apply List.getElem_foldl_set!_of_forall_ne
   intro x hx he
   apply hp
   obtain ⟨hi, hx1⟩ := List.mem_zipIdx' hx
@@ -278,7 +278,7 @@ theorem getElem_writeCyclic_of_last {α : Type u} (xs : Array α) (ps : List Nat
     unfold writeCyclic
     rw [List.zipIdx_append, List.foldl_append, htr, Nat.zero_add]
   rw [_root_.getElem_congr_coll e]
-  refine (getElem_foldl_writes_of_not_mem vs ps[r] _ _ ?_ (by
+  refine (List.getElem_foldl_set!_of_forall_ne vs ps[r] _ _ ?_ (by
     rw [size_writeCyclic]; exact hxs)).trans ?_
   · rintro ⟨x, i⟩ hx he
     obtain ⟨h1, h2, h3⟩ := List.mem_zipIdx hx
@@ -326,7 +326,7 @@ theorem putPosition_of_mapM {mode : PutMode} {n : Nat} {ind : List Int} {ps : Li
     (hps : ind.mapM (putPosition mode n) = some ps) :
     ∃ h : ps.length = ind.length, ∀ (r : Nat) (hr : r < ind.length),
       putPosition mode n ind[r] = some (ps[r]'(h ▸ hr)) :=
-  mapM_eq_some_iff.1 hps
+  List.mapM_eq_some_iff.1 hps
 
 /-- `putPosition` fails only in the mode `raise`, on a position outside `[-n, n)`. -/
 theorem isSome_putPosition_iff {mode : PutMode} {n : Nat} {i : Int} :
@@ -366,7 +366,7 @@ theorem isSome_put?_iff {a v : NDArray α} {ind : List Int} {mode : PutMode} :
       by_cases hv : v.shape.size = 0
       · simp [hv]
       · simp only [hv, ↓reduceIte, false_or]
-        have := isSome_mapM_iff (f := putPosition mode a.shape.size) (l := ind)
+        have := List.isSome_mapM (f := putPosition mode a.shape.size) (l := ind)
         simp only [isSome_putPosition_iff] at this
         rw [← this]
         split <;> simp_all
@@ -479,7 +479,7 @@ theorem isSome_place?_iff {a : NDArray α} {mask : NDArray Bool} {vals : NDArray
 theorem vals_pos_of_place? {a b : NDArray α} {mask : NDArray Bool} {vals : NDArray α}
     (h : a.place? mask vals = some b) {p : Nat} (hm : mask.toArray.getD p false = true) :
     0 < vals.toArray.size := by
-  have hp := lt_of_getD_eq_true hm
+  have hp := Array.lt_size_of_getD_eq_true hm
   unfold place? at h
   split at h
   · cases h
@@ -521,8 +521,8 @@ theorem getElem_of_place? {a b : NDArray α} {mask : NDArray Bool} {vals : NDArr
       simp only [shape_ofArray]
       split
       · rename_i hm
-        have hp := lt_of_getD_eq_true hm
-        obtain ⟨hl, he⟩ := getElem_filter_range_count (P := fun q => mask.toArray.getD q false) hp hm
+        have hp := Array.lt_size_of_getD_eq_true hm
+        obtain ⟨hl, he⟩ := List.getElem_filter_range_length_filter_range (P := fun q => mask.toArray.getD q false) hp hm
         have hnd : ((List.range mask.toArray.size).filter fun q => mask.toArray.getD q false).Nodup :=
           List.nodup_range.filter _
         refine (_root_.getElem_congr_idx he.symm).trans ?_

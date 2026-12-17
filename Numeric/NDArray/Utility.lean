@@ -75,7 +75,7 @@ from `ax` on is a contiguous block of the input. -/
     rw [a.size_buf]; exact (size_take_mul_drop hax).symm
   { shape := a.shape.set ax (L - 1)
     buf := Storage.ofFn2 P ((L - 1) * B)
-      (fun o ho => (⟨o * (L * B), fun _ hm => hsize ▸ diff_bound ho hm⟩ :
+      (fun o ho => (⟨o * (L * B), fun _ hm => hsize ▸ Nat.mul_mul_add_add_lt_mul_mul ho hm⟩ :
         {p : Nat // ∀ m < (L - 1) * B, p + B + m < Storage.size a.buf}))
       (fun p m hm => f (Storage.get a.buf (p.1 + B + m) (p.2 m hm))
         (Storage.get a.buf (p.1 + m) (by have := p.2 m hm; lia)))

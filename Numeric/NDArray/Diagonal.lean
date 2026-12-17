@@ -123,7 +123,7 @@ def diagLast (b : NDArray α) (P : Shape) (n1 n2 : Nat) (hs : b.shape = P ++ [n1
             have h := lt_of_lt_diagLength hl
             rw [b.size_buf, hs, size_append, size_cons, size_cons, size_nil, Nat.mul_one,
               ← Nat.mul_assoc]
-            exact mul_add_lt (mul_add_lt q.2 h.1) h.2)),
+            exact Nat.mul_add_lt_mul_of_lt_of_lt' (Nat.mul_add_lt_mul_of_lt_of_lt' q.2 h.1) h.2)),
     by rw [Storage.size_ofFn2', size_append, size_cons, size_nil, Nat.mul_one]⟩
 
 /-- NumPy's `diagonal(a, offset, axis1, axis2)`: the diagonal at `offset` of the axes `axis1` and

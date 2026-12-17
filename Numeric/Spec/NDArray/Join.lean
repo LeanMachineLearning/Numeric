@@ -149,7 +149,7 @@ theorem rowEntry_rowSrcs_concat {P B axis p : Nat} (hp : p < P) {b : Nat} (hb : 
       Storage.rowEntry p hp (rowSrcs P (fun a => a.shape.getD axis 0 * B) as hle) (i * B + b) hr =
         (as[c]'hc).toArray[p * ((as[c]'hc).shape.getD axis 0 * B) + (x * B + b)]'(by
           rw [size_toArray]
-          exact concat_entry_lt hp (hle _ (List.getElem_mem hc)) hx hb)
+          exact Nat.mul_mul_add_mul_add_lt_of_mul_mul_le hp (hle _ (List.getElem_mem hc)) hx hb)
   | [], _, _, _, _, _, hc, _, _ => by simp at hc
   | a :: as, hle, i, c, x, hloc, hc, hx, hr => by
     have hloc' : locate (a.shape.getD axis 0 :: concatLengths (shapes as) axis) i = (c, x) := hloc
@@ -157,7 +157,7 @@ theorem rowEntry_rowSrcs_concat {P B axis p : Nat} (hp : p < P) {b : Nat} (hb : 
     · simp only [locate, hi, ↓reduceIte, Prod.mk.injEq] at hloc'
       obtain ⟨rfl, rfl⟩ := hloc'
       have hlt : i * B + b < a.shape.getD axis 0 * B := by
-        have := gatherAxis_off_bound (B := B) hi
+        have := Nat.mul_add_le_mul_of_lt (n := B) hi
         lia
       simp only [rowSrcs, Storage.rowEntry, hlt, ↓reduceDIte]
       rfl
@@ -187,7 +187,7 @@ theorem rowEntry_rowSrcs_stack {P B p : Nat} (hp : p < P) {b : Nat} (hb : b < B)
       Storage.rowEntry p hp (rowSrcs P (fun _ => B) as hle) (c * B + b) hr =
         (as[c]'hc).toArray[p * B + b]'(by
           rw [size_toArray]
-          have := slab_bound (o := b) (len := 1) (hle _ (List.getElem_mem hc)) hp (by lia)
+          have := Nat.mul_add_add_le_of_mul_le (o := b) (len := 1) (hle _ (List.getElem_mem hc)) hp (by lia)
           lia)
   | [], _, _, hc, _ => by simp at hc
   | a :: as, hle, 0, hc, hr => by
@@ -234,7 +234,7 @@ theorem rowEntry_rowSrcs_stack {P B p : Nat} (hp : p < P) {b : Nat} (hb : b < B)
           flatIndex (((shapes as).headD []).drop (axis + 1)) (j.drop (axis + 1))) := by
     rw [hL, shape_concat, concatShape]
     conv => lhs; rw [← List.set_getElem_self (as := j) (by lia : axis < j.length)]
-    rw [flatIndex_set_set hax hjl, getD_eq_getElem' (by lia), Nat.add_assoc]
+    rw [flatIndex_set_set hax hjl, ← List.getElem_eq_getD (h := by lia) 0, Nat.add_assoc]
   have hmem : (as[(locate (concatLengths (shapes as) axis) (j.getD axis 0)).1]'hc).shape ∈ shapes as :=
     List.mem_map_of_mem (List.getElem_mem hc)
   have hsrc : flatIndex (as[(locate (concatLengths (shapes as) axis) (j.getD axis 0)).1]'hc).shape
@@ -254,7 +254,7 @@ theorem rowEntry_rowSrcs_stack {P B p : Nat} (hp : p < P) {b : Nat} (hb : b < B)
       ((rowSrcs _ (fun a => a.shape.getD axis 0 *
         Shape.size (((shapes as).headD []).drop (axis + 1))) as (concat_le h)).map (·.len)).sum := by
     rw [hL]
-    have := gatherAxis_off_bound (B := Shape.size (((shapes as).headD []).drop (axis + 1))) hjax
+    have := Nat.mul_add_le_mul_of_lt (n := Shape.size (((shapes as).headD []).drop (axis + 1))) hjax
     have := flatIndex_lt hb
     lia
   exact (Storage.getElem_toArray_concatRows _ _ (flatIndex_lt hp) hr _).trans
@@ -425,9 +425,9 @@ theorem getElem_concatFlat (as : List (NDArray α)) (h : as ≠ []) (j : List Na
   have hjl : j.length = s.length + 1 := by
     rw [hj'.length_eq, List.length_insertIdx_of_le_length hax]
   have hc : j.getD axis 0 < as.length := stack_getD_lt hax hj'
-  rw [insertIdx_eq_take_cons_drop hax] at hj'
+  rw [List.insertIdx_eq_take_append_cons_drop hax] at hj'
   have hsplit : j = j.take axis ++ j.getD axis 0 :: j.drop (axis + 1) := by
-    rw [getD_eq_getElem' (by lia), take_append_getElem_cons_drop]
+    rw [← List.getElem_eq_getD (h := by lia) 0, List.take_append_getElem_cons_drop]
   have hj'' := hj'
   rw [hsplit] at hj''
   have hlen : (j.take axis).length = (s.take axis).length := by simp; lia
@@ -437,7 +437,7 @@ theorem getElem_concatFlat (as : List (NDArray α)) (h : as ≠ []) (j : List Na
       flatIndex (s.take axis) (j.take axis) *
         ((rowSrcs _ (fun _ => Shape.size (s.drop axis)) as (stack_le hs axis)).map (·.len)).sum +
         (j.getD axis 0 * Shape.size (s.drop axis) + flatIndex (s.drop axis) (j.drop (axis + 1))) := by
-    rw [map_len_rowSrcs, sum_map_const, shape_stack, insertIdx_eq_take_cons_drop hax]
+    rw [map_len_rowSrcs, sum_map_const, shape_stack, List.insertIdx_eq_take_append_cons_drop hax]
     conv => lhs; rw [hsplit]
     rw [flatIndex_append hlen, flatIndex_cons_cons, size_cons]
   have hsrc : flatIndex (as[j.getD axis 0]'hc).shape (j.eraseIdx axis) =
@@ -451,7 +451,7 @@ theorem getElem_concatFlat (as : List (NDArray α)) (h : as ≠ []) (j : List Na
   have hr : j.getD axis 0 * Shape.size (s.drop axis) + flatIndex (s.drop axis) (j.drop (axis + 1)) <
       ((rowSrcs _ (fun _ => Shape.size (s.drop axis)) as (stack_le hs axis)).map (·.len)).sum := by
     rw [map_len_rowSrcs, sum_map_const]
-    have := gatherAxis_off_bound (B := Shape.size (s.drop axis)) hc
+    have := Nat.mul_add_le_mul_of_lt (n := Shape.size (s.drop axis)) hc
     have := flatIndex_lt hb
     lia
   exact (Storage.getElem_toArray_concatRows _ _ (flatIndex_lt hp) hr _).trans
@@ -601,13 +601,13 @@ theorem stack_unstack (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) :
       (by have : axis < a.shape.length := hax; rw [List.length_eraseIdx_of_lt this]; lia) = a := by
   have hax' : axis < a.shape.length := hax
   have hs : (a.shape.eraseIdx axis).insertIdx axis (a.unstack axis).length = a.shape := by
-    rw [length_unstack, eraseIdx_insertIdx_eq_set hax', List.getD_eq_getElem?_getD,
+    rw [length_unstack, List.insertIdx_eraseIdx_eq_set hax', List.getD_eq_getElem?_getD,
       List.getElem?_eq_getElem hax', Option.getD_some, List.set_getElem_self]
   refine NDArray.ext hs fun j h1 h2 => ?_
   have hlen : axis < j.length := by rw [h2.length_eq]; exact hax'
   rw [getElem_stack]
   simp only [getElem_unstack, getElem_select]
-  exact getElem_congr (by rw [eraseIdx_insertIdx_eq_set hlen, List.getD_eq_getElem?_getD,
+  exact getElem_congr (by rw [List.insertIdx_eraseIdx_eq_set hlen, List.getD_eq_getElem?_getD,
     List.getElem?_eq_getElem hlen, Option.getD_some, List.set_getElem_self]) _
 
 end NDArray
@@ -662,7 +662,7 @@ theorem flatIndex_tileSource {s : Shape} {reps : List Nat} {j : List Nat}
     conv => lhs; rw [← List.take_append_drop k j]
     rw [List.zipWith_append (by simp; lia)]
     have e1 : List.replicate k 1 = List.replicate (j.take k).length 1 := by rw [hjk]
-    rw [e1, zipWith_mod_replicate_one, hjk]
+    rw [e1, List.zipWith_mod_replicate_one, hjk]
   rw [e, List.drop_left' (by simp), flatIndex_append (by simp), flatIndex_replicate_zero]
   simp
 
@@ -786,7 +786,7 @@ variable {α : Type u} [Storage α]
     conv => rhs; rw [List.set_eq_take_append_cons_drop]
     simp only [hl, ↓reduceIte, List.length_cons, List.length_nil, Nat.zero_add,
       flatIndex_take_one_drop hl, getElem_repeatTable, Array.size_empty, Nat.not_lt_zero,
-      ↓reduceDIte, Nat.sub_zero, getD_eq_getElem' hl]
+      ↓reduceDIte, Nat.sub_zero, ← List.getElem_eq_getD (h := hl) 0]
   · have e : a.repeat axis repeats h = a := by
       unfold «repeat»; simp only [hk, ↓reduceDIte]
     rw [getElem_of_eq e]
@@ -1117,9 +1117,9 @@ theorem getElem_toArray_rollSlabs (a : NDArray α) (P L s : Nat) (h : P * L = a.
     (a.rollSlabs P L s h hs).toArray[k] = a.toArray[k / L * L + rollNat s L (k % L)]'(by
       have hk' : k < P * L := by simpa [rollSlabs, h] using hk
       rw [size_toArray, ← h]
-      have := slab_bound (o := rollNat s L (k % L)) (len := 1) (Nat.le_refl (P * L))
-        (Storage.div_lt_of_lt_mul' hk') (by
-          have := Storage.mod_lt_of_lt_mul' hk'
+      have := Nat.mul_add_add_le_of_mul_le (o := rollNat s L (k % L)) (len := 1) (Nat.le_refl (P * L))
+        (Nat.div_lt_of_lt_mul' hk') (by
+          have := Nat.mod_lt_of_lt_mul hk'
           unfold rollNat; split <;> lia)
       lia) := by
   unfold rollSlabs
@@ -1184,14 +1184,14 @@ theorem getElem_rollAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (t
     congr 1
     have hr : j[k] * Shape.size (a.shape.drop (k + 1)) + flatIndex (a.shape.drop (k + 1)) (j.drop (k + 1)) <
         a.shape[k] * Shape.size (a.shape.drop (k + 1)) := by
-      have := gatherAxis_off_bound (B := Shape.size (a.shape.drop (k + 1))) hjk
+      have := Nat.mul_add_le_mul_of_lt (n := Shape.size (a.shape.drop (k + 1))) hjk
       lia
     have e1 : flatIndex a.shape j =
         flatIndex (a.shape.take k) (j.take k) * (a.shape[k] * Shape.size (a.shape.drop (k + 1))) +
           (j[k] * Shape.size (a.shape.drop (k + 1)) + flatIndex (a.shape.drop (k + 1)) (j.drop (k + 1))) := by
       rw [hsplit, Nat.add_assoc]
     simp only [shape_rollSlabs]
-    rw [e1, div_of_mul_add hr, mod_of_mul_add hr, rollNat_mul (Nat.le_of_lt hs) hB]
+    rw [e1, Nat.mul_add_div_of_lt hr, Nat.mul_add_mod_of_lt hr, rollNat_mul (Nat.le_of_lt hs) hB]
     generalize rollNat (rollShift a.shape[k] t) a.shape[k] j[k] = x
     conv => rhs; rw [← List.set_getElem_self (as := a.shape) hk]
     rw [flatIndex_set_set hk hj'.length_eq, Nat.add_assoc]
@@ -1289,7 +1289,7 @@ theorem getElem_rollFrom : (ts : List Int) → (k : Nat) → (a : NDArray α) �
   rw [getElem_toArray_rollSlabs]
   congr 1
   simp only [shape_rollSlabs]
-  rw [Nat.div_eq_of_lt hk, Nat.mod_eq_of_lt hk, rollFlatIndex, flatIndex_unflattenIndex (roll_lt t hk),
+  rw [Nat.div_eq_of_lt hk, Nat.mod_eq_of_lt hk, rollFlatIndex, flatIndex_unflattenIndex (Int.toNat_sub_emod_lt t hk),
     rollNat_rollShift t hk]
   simp
 
@@ -1545,7 +1545,7 @@ theorem insertFeasible_moveaxesPairs {n : Nat} {src dst : List Nat} (hs : src.No
     rw [List.pairwise_map]; exact pairwise_moveaxesPairs hl hd
   have hbound : ∀ x ∈ (moveaxesPairs src dst).map (·.1), x < n := fun x hx =>
     hdn x ((map_fst_moveaxesPairs_perm hl).mem_iff.1 hx)
-  have := getElem_add_le_of_pairwise_lt hinc hbound k (by simpa using hk)
+  have := List.getElem_add_le_of_pairwise_lt hinc hbound k (by simpa using hk)
   simp only [List.getElem_map, List.length_map] at this
   have hm : src.length ≤ n := by
     have := (moveaxesBase_append_perm hs hsn).length_eq
@@ -1583,7 +1583,7 @@ theorem getElem?_moveaxesPerm {n : Nat} {src dst : List Nat} (hs : src.Nodup) (h
 /-- `moveaxesPerm n src dst` keeps the axes not in `src` in increasing order. -/
 theorem filter_moveaxesPerm (n : Nat) (src dst : List Nat) :
     (moveaxesPerm n src dst).filter (fun x => x ∉ src) = (List.range n).filter fun x => x ∉ src := by
-  rw [moveaxesPerm_eq, filter_foldl_insertIdx]
+  rw [moveaxesPerm_eq, List.filter_foldl_insertIdx_of_neg]
   · simp [List.filter_filter]
   · intro p hp
     have := (List.of_mem_zip ((moveaxesPairs_perm src dst).mem_iff.1 hp)).2

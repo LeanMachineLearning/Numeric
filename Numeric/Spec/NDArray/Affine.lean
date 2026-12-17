@@ -60,8 +60,8 @@ theorem toArray_appendRows {P : Nat} (p : Nat) (hp : p < P) : ∀ (acc : Buf α)
 
 theorem toArray_concatRowsPush (P : Nat) (srcs : List (RowSrc α P)) :
     toArray (concatRowsPush P srcs) = Array.ofFn (fun k : Fin (P * (srcs.map (·.len)).sum) =>
-      rowEntry (k / (srcs.map (·.len)).sum) (div_lt_of_lt_mul' k.isLt) srcs
-        (k % (srcs.map (·.len)).sum) (mod_lt_of_lt_mul' k.isLt)) := by
+      rowEntry (k / (srcs.map (·.len)).sum) (Nat.div_lt_of_lt_mul' k.isLt) srcs
+        (k % (srcs.map (·.len)).sum) (Nat.mod_lt_of_lt_mul k.isLt)) := by
   simp only [concatRowsPush, ufold_eq_fold]
   rw [toArray_fold_chunks P _ (fun p hp r hr => rowEntry p hp srcs r hr)]
   · simp
@@ -70,8 +70,8 @@ theorem toArray_concatRowsPush (P : Nat) (srcs : List (RowSrc α P)) :
 
 theorem toArray_concatRows (P : Nat) (srcs : List (RowSrc α P)) :
     toArray (concatRows P srcs) = Array.ofFn (fun k : Fin (P * (srcs.map (·.len)).sum) =>
-      rowEntry (k / (srcs.map (·.len)).sum) (div_lt_of_lt_mul' k.isLt) srcs
-        (k % (srcs.map (·.len)).sum) (mod_lt_of_lt_mul' k.isLt)) := by
+      rowEntry (k / (srcs.map (·.len)).sum) (Nat.div_lt_of_lt_mul' k.isLt) srcs
+        (k % (srcs.map (·.len)).sum) (Nat.mod_lt_of_lt_mul k.isLt)) := by
   unfold concatRows
   split
   · split
@@ -84,7 +84,7 @@ theorem toArray_concatRows (P : Nat) (srcs : List (RowSrc α P)) :
       have e1 : k / ((x :: xs).map (·.len)).sum = 0 := Nat.div_eq_of_lt hk
       have e2 : k % ((x :: xs).map (·.len)).sum = k := Nat.mod_eq_of_lt hk
       simp only [Array.getElem_ofFn]
-      rw [dep_congr (fun p hp r hr => rowEntry p hp (x :: xs) r hr) _ (Nat.zero_lt_one) _ hk e1 e2]
+      rw [Nat.congr_arg₂_of_lt (fun p hp r hr => rowEntry p hp (x :: xs) r hr) _ (Nat.zero_lt_one) _ hk e1 e2]
       simp only [rowEntry]
       split
       · rename_i hkx
@@ -104,8 +104,8 @@ theorem getElem_toArray_concatRows (P : Nat) (srcs : List (RowSrc α P)) {p r : 
     (h : p * (srcs.map (·.len)).sum + r < (toArray (concatRows P srcs)).size) :
     (toArray (concatRows P srcs))[p * (srcs.map (·.len)).sum + r] = rowEntry p hp srcs r hr := by
   simp only [toArray_concatRows, Array.getElem_ofFn]
-  exact dep_congr (fun p hp r hr => rowEntry p hp srcs r hr) _ _ _ _ (div_of_mul_add hr)
-    (mod_of_mul_add hr)
+  exact Nat.congr_arg₂_of_lt (fun p hp r hr => rowEntry p hp srcs r hr) _ _ _ _ (Nat.mul_add_div_of_lt hr)
+    (Nat.mul_add_mod_of_lt hr)
 
 end Storage
 
@@ -139,9 +139,9 @@ theorem foldAffine_eq {β : Type v} (a : NDArray α) (t : Shape) (o : Int) (st :
       simp only [affineRowOf]
       have hk : k < Shape.size t.dropLast * t.getLast ht := by simpa using h₁
       have hrow := (st_split hst ht ▸ h).row (eq_dropLast_append_getLast ht) rfl (by simp [hst])
-        (Storage.div_lt_of_lt_mul' hk) (Storage.mod_lt_of_lt_mul' hk)
+        (Nat.div_lt_of_lt_mul' hk) (Nat.mod_lt_of_lt_mul hk)
       have h0 := (st_split hst ht ▸ h).row (eq_dropLast_append_getLast ht) rfl (by simp [hst])
-        (Storage.div_lt_of_lt_mul' hk) (Nat.lt_of_le_of_lt (Nat.zero_le _) (Storage.mod_lt_of_lt_mul' hk))
+        (Nat.div_lt_of_lt_mul' hk) (Nat.lt_of_le_of_lt (Nat.zero_le _) (Nat.mod_lt_of_lt_mul hk))
       have h0' : 0 ≤ o + dot (unflattenIndex t.dropLast (k / t.getLast ht)) st.dropLast := by
         have := h0.1; lia
       rw [RowPos.at_ofInt, rowPosNat_eq h0' hrow.1]

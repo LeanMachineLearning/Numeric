@@ -13,7 +13,8 @@ public import Numeric.ForLean.Float
 The order laws of `Float` and `Float32`, proved from core's model of floats, are in
 `Numeric.ForLean.Float`: `≤` is transitive (`Float.le_trans`), total on the numbers that are not
 NaN (`Float.le_total`), on which `x < y` is `¬ y ≤ x` (`Float.lt_iff_not_le`); a NaN is comparable
-with nothing; `x == x` is false exactly for NaN (`Float.beq_self`). The same holds for `Float32`.
+with nothing; `x == x` is false exactly for NaN (`Float.beq_self_eq_not_isNaN`). The same holds for
+`Float32`.
 
 `LawfulNaNOrder α` collects these laws, a NaN being an element `x` with `(x == x) = false`. Its
 instances are `Float`, `Float32`, and the integer types and `Bool`, which have no NaN
@@ -150,26 +151,34 @@ end LawfulNaNOrder
 /-- The order laws of `Float`, NaN being the floats `x` with `(x == x) = false`. -/
 instance : LawfulNaNOrder _root_.Float where
   le_trans := Float.le_trans
-  le_total hx hy := Float.le_total (by simpa [Float.beq_self] using hx)
-    (by simpa [Float.beq_self] using hy)
-  lt_iff_not_le hx hy := Float.lt_iff_not_le (by simpa [Float.beq_self] using hx)
-    (by simpa [Float.beq_self] using hy)
-  not_le_of_nan_left hx := Float.not_le_of_isNaN_left _ (by simpa [Float.beq_self] using hx)
-  not_le_of_nan_right hy := Float.not_le_of_isNaN_right _ (by simpa [Float.beq_self] using hy)
-  not_lt_of_nan_left hx := Float.not_lt_of_isNaN_left _ (by simpa [Float.beq_self] using hx)
-  not_lt_of_nan_right hy := Float.not_lt_of_isNaN_right _ (by simpa [Float.beq_self] using hy)
+  le_total hx hy := Float.le_total (by simpa [Float.beq_self_eq_not_isNaN] using hx)
+    (by simpa [Float.beq_self_eq_not_isNaN] using hy)
+  lt_iff_not_le hx hy := Float.lt_iff_not_le (by simpa [Float.beq_self_eq_not_isNaN] using hx)
+    (by simpa [Float.beq_self_eq_not_isNaN] using hy)
+  not_le_of_nan_left hx := Float.not_le_of_isNaN_left _ (by
+    simpa [Float.beq_self_eq_not_isNaN] using hx)
+  not_le_of_nan_right hy := Float.not_le_of_isNaN_right _ (by
+    simpa [Float.beq_self_eq_not_isNaN] using hy)
+  not_lt_of_nan_left hx := Float.not_lt_of_isNaN_left _ (by
+    simpa [Float.beq_self_eq_not_isNaN] using hx)
+  not_lt_of_nan_right hy := Float.not_lt_of_isNaN_right _ (by
+    simpa [Float.beq_self_eq_not_isNaN] using hy)
 
 /-- The order laws of `Float32`, NaN being the floats `x` with `(x == x) = false`. -/
 instance : LawfulNaNOrder _root_.Float32 where
   le_trans := Float32.le_trans
-  le_total hx hy := Float32.le_total (by simpa [Float32.beq_self] using hx)
-    (by simpa [Float32.beq_self] using hy)
-  lt_iff_not_le hx hy := Float32.lt_iff_not_le (by simpa [Float32.beq_self] using hx)
-    (by simpa [Float32.beq_self] using hy)
-  not_le_of_nan_left hx := Float32.not_le_of_isNaN_left _ (by simpa [Float32.beq_self] using hx)
-  not_le_of_nan_right hy := Float32.not_le_of_isNaN_right _ (by simpa [Float32.beq_self] using hy)
-  not_lt_of_nan_left hx := Float32.not_lt_of_isNaN_left _ (by simpa [Float32.beq_self] using hx)
-  not_lt_of_nan_right hy := Float32.not_lt_of_isNaN_right _ (by simpa [Float32.beq_self] using hy)
+  le_total hx hy := Float32.le_total (by simpa [Float32.beq_self_eq_not_isNaN] using hx)
+    (by simpa [Float32.beq_self_eq_not_isNaN] using hy)
+  lt_iff_not_le hx hy := Float32.lt_iff_not_le (by simpa [Float32.beq_self_eq_not_isNaN] using hx)
+    (by simpa [Float32.beq_self_eq_not_isNaN] using hy)
+  not_le_of_nan_left hx := Float32.not_le_of_isNaN_left _ (by
+    simpa [Float32.beq_self_eq_not_isNaN] using hx)
+  not_le_of_nan_right hy := Float32.not_le_of_isNaN_right _ (by
+    simpa [Float32.beq_self_eq_not_isNaN] using hy)
+  not_lt_of_nan_left hx := Float32.not_lt_of_isNaN_left _ (by
+    simpa [Float32.beq_self_eq_not_isNaN] using hx)
+  not_lt_of_nan_right hy := Float32.not_lt_of_isNaN_right _ (by
+    simpa [Float32.beq_self_eq_not_isNaN] using hy)
 
 /-! The integer types are linearly ordered and have no NaN. -/
 

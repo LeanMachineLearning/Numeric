@@ -308,7 +308,7 @@ theorem stack_size {as : List (NDArray α)} {s : Shape} (hs : ∀ a ∈ as, a.sh
     Shape.size (s.take axis) *
       ((rowSrcs _ (fun _ => Shape.size (s.drop axis)) as (stack_le hs axis)).map (·.len)).sum =
         Shape.size (s.insertIdx axis as.length) := by
-  rw [map_len_rowSrcs, sum_map_const, insertIdx_eq_take_cons_drop hax, size_append, size_cons]
+  rw [map_len_rowSrcs, sum_map_const, List.insertIdx_eq_take_append_cons_drop hax, size_append, size_cons]
 
 /-- Stacks the arrays `as`, all of shape `s`, along a new axis at position `axis`: the result at `j`
 is the entry of the array `j[axis]` at `j` without its coordinate `axis`. Each array is read as rows
@@ -370,8 +370,8 @@ theorem dot_insertIdx {j : List Nat} {cs : List Int} {axis k : Nat} (hax : axis 
     (hj : j.length + 1 = cs.length) :
     dot (j.insertIdx axis k) cs = (k : Int) * cs[axis] + dot j (cs.eraseIdx axis) := by
   have hl : (j.take axis).length = (cs.take axis).length := by simp; lia
-  rw [insertIdx_eq_take_cons_drop (by lia), List.eraseIdx_eq_take_drop_succ]
-  conv => lhs; rw [← take_append_getElem_cons_drop cs hax]
+  rw [List.insertIdx_eq_take_append_cons_drop (by lia), List.eraseIdx_eq_take_drop_succ]
+  conv => lhs; rw [← List.take_append_getElem_cons_drop cs hax]
   conv => rhs; rw [← List.take_append_drop axis j]
   rw [dot_append hl, dot_append hl, dot_cons_cons]
   lia
@@ -565,7 +565,7 @@ theorem repeatTable_eq : ∀ (rs : List Nat) (x : Nat) (acc : Array Nat),
     repeatTable rs x acc = acc ++ Array.ofFn (fun i : Fin rs.sum => x + (locate rs i).1)
   | [], x, acc => by simp [repeatTable]
   | r :: rs, x, acc => by
-    rw [repeatTable, repeatTable_eq rs (x + 1), ufold_eq_fold, fold_push_const, Array.append_assoc]
+    rw [repeatTable, repeatTable_eq rs (x + 1), ufold_eq_fold, Nat.fold_push_eq_append_replicate, Array.append_assoc]
     congr 1
     apply Array.ext (by simp)
     intro i h₁ h₂
@@ -818,7 +818,7 @@ coordinate is shifted back by `shifts[k]`, modulo the length of the axis. Missin
 
 theorem inBounds_rollIndex : {ts : List Int} → {s : Shape} → {i : List Nat} → InBounds i s →
     InBounds (rollIndex ts s i) s
-  | t :: _, _ :: _, _ :: _, h => ⟨roll_lt t h.1, inBounds_rollIndex h.2⟩
+  | t :: _, _ :: _, _ :: _, h => ⟨Int.toNat_sub_emod_lt t h.1, inBounds_rollIndex h.2⟩
   | [], _, _, h => h
   | _ :: _, [], [], h => h
   | _ :: _, _ :: _, [], h => h.elim
@@ -850,23 +850,23 @@ entries of row `p` of `src`, then its first `L - s` entries, copied as two conti
 @[inline] def rollRows (src : Buf α) (P L s : Nat) (h : P * L ≤ size src) (hs : s ≤ L) : Buf α :=
   ufold P (fun p hp acc =>
     let base := p * L
-    appendSlice (appendSlice acc src (base + (L - s)) s (slab_bound h hp (by lia))) src base (L - s)
-      (by have := slab_bound (o := 0) (len := L) h hp (by lia); lia))
+    appendSlice (appendSlice acc src (base + (L - s)) s (Nat.mul_add_add_le_of_mul_le h hp (by lia))) src base (L - s)
+      (by have := Nat.mul_add_add_le_of_mul_le (o := 0) (len := L) h hp (by lia); lia))
     (empty (P * L))
 
 theorem toArray_rollRows (src : Buf α) (P L s : Nat) (h : P * L ≤ size src) (hs : s ≤ L) :
     toArray (rollRows src P L s h hs) = Array.ofFn (fun k : Fin (P * L) =>
       (toArray src)[k / L * L + rollNat s L (k % L)]'(by
         rw [← size_eq]
-        have h1 := div_lt_of_lt_mul' k.isLt
-        have h2 := mod_lt_of_lt_mul' k.isLt
-        have := slab_bound (o := rollNat s L (k % L)) (len := 1) h h1 (by
+        have h1 := Nat.div_lt_of_lt_mul' k.isLt
+        have h2 := Nat.mod_lt_of_lt_mul k.isLt
+        have := Nat.mul_add_add_le_of_mul_le (o := rollNat s L (k % L)) (len := 1) h h1 (by
           unfold rollNat; split <;> lia)
         lia)) := by
   simp only [rollRows, ufold_eq_fold]
   rw [toArray_fold_chunks (K := L) P _ (fun p hp m hm => (toArray src)[p * L + rollNat s L m]'(by
       rw [← size_eq]
-      have := slab_bound (o := rollNat s L m) (len := 1) h hp (by unfold rollNat; split <;> lia)
+      have := Nat.mul_add_add_le_of_mul_le (o := rollNat s L m) (len := 1) h hp (by unfold rollNat; split <;> lia)
       lia))]
   · simp
   · intro p hp acc
@@ -896,7 +896,7 @@ row-major order is shifted back by `t`, modulo the number of entries. -/
 
 theorem inBounds_rollFlatIndex {s : Shape} {t : Int} {i : List Nat} (h : InBounds i s) :
     InBounds (rollFlatIndex s t i) s :=
-  inBounds_unflattenIndex (roll_lt t (flatIndex_lt h))
+  inBounds_unflattenIndex (Int.toNat_sub_emod_lt t (flatIndex_lt h))
 
 namespace NDArray
 

@@ -179,7 +179,7 @@ theorem ofFloat (α : Type u) [LE α] [DecidableLE α] (isNaN : α → Bool)
 end LawfulSortOrder
 
 /-- The comparisons of `Float` are transitive, and total on the numbers that are not NaN
-(`Numeric.Float.le_trans`, `Numeric.Float.le_total`), so NumPy's sort orders, NaNs last, are total
+(`Float.le_trans`, `Float.le_total`), so NumPy's sort orders, NaNs last, are total
 preorders. -/
 instance : LawfulSortOrder Float := LawfulSortOrder.ofFloat Float Float.isNaN Float.le_trans
   Float.le_total
@@ -315,21 +315,18 @@ half into the positions from `p` on. -/
 @[inline] def mergeFrom (le : α → α → Bool) (s sz lo n p : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
     (hsn : s + (n + 1) / 2 ≤ sz) (hp1 : lo ≤ p) (hp2 : p ≤ lo + (n + 1) / 2) (c : Buf α)
     (hc : size c = sz) : {c : Buf α // size c = sz} :=
-  have hb2 := sortSeg_bounds2 (sortSeg_halves h4).2.2.1 hn hsn hp1 hp2
-  let c3 := copyLoop p s (lo + (n + 1) / 2) hb2.1 hb2.2.1 c hc
-  mergeGo le sz (s + (lo + (n + 1) / 2 - p)) (lo + n) hb2.2.1 hb2.2.2.1 s (lo + (n + 1) / 2) p
-    hb2.2.2.2.1 hb2.2.2.2.2.1 hb2.2.2.2.2.2.1 c3.1 c3.2
+  let c3 := copyLoop p s (lo + (n + 1) / 2) (by lia) (by lia) c hc
+  mergeGo le sz (s + (lo + (n + 1) / 2 - p)) (lo + n) (by lia) (by lia) s (lo + (n + 1) / 2) p
+    (by lia) (by lia) (by lia) c3.1 c3.2
 
 /-- The merge of the two sorted halves of a segment (see `mergeFrom`): the entries of the first half
 that come before the first entry `y` of the second half (`scanLe`) stay in place. -/
 @[inline] def mergeHalves (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
     (hsn : s + (n + 1) / 2 ≤ sz) (c : Buf α) (hc : size c = sz) : {c : Buf α // size c = sz} :=
-  have hb0 := sortSeg_bounds2 (sortSeg_halves h4).2.2.1 hn hsn (Nat.le_refl lo)
+  let y := get c (lo + (n + 1) / 2) (by rw [hc]; lia)
+  have hp := scanLe_bounds le c y (lo + (n + 1) / 2) (by rw [hc]; lia) lo
     (Nat.le_add_right lo ((n + 1) / 2))
-  let y := get c (lo + (n + 1) / 2) (by rw [hc]; exact hb0.2.2.2.2.2.2.1)
-  have hp := scanLe_bounds le c y (lo + (n + 1) / 2) (by rw [hc]; exact hb0.1) lo
-    hb0.2.2.2.2.2.2.2
-  mergeFrom le s sz lo n (scanLe le c y (lo + (n + 1) / 2) (by rw [hc]; exact hb0.1) lo) h4 hn hsn
+  mergeFrom le s sz lo n (scanLe le c y (lo + (n + 1) / 2) (by rw [hc]; lia) lo) h4 hn hsn
     hp.1 hp.2 c hc
 
 /-- `List.mergeSort` on the positions `lo, …, lo + n - 1` of a buffer of size `sz`, for `n ≥ 4`,
@@ -337,22 +334,17 @@ with the scratch positions `s, …, s + (n + 1) / 2 - 1` after the segment. -/
 @[specialize] def sortSeg (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
     (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) : {c : Buf α // size c = sz} :=
   let m := (n + 1) / 2
-  have hm := sortSeg_halves h4
-  have hb' := sortSeg_bounds (Nat.le_of_lt hm.2.2.1) hn hsn
   let c1 : {c : Buf α // size c = sz} :=
     if h : 4 ≤ m then
-      sortSeg le s sz lo m h hb'.1 (Nat.le_trans (Nat.add_le_add_left hm.2.2.2.2.1 _) hsn) b hb
-    else sortSmall le sz lo m hb'.2.2.2.2.2.2.2.2 b hb
+      sortSeg le s sz lo m h (by lia) (by lia) b hb
+    else sortSmall le sz lo m (by lia) b hb
   let c2 : {c : Buf α // size c = sz} :=
     if h : 4 ≤ n - m then
-      sortSeg le s sz (lo + m) (n - m) h hb'.2.1
-        (Nat.le_trans (Nat.add_le_add_left hm.2.2.2.2.2 _) hsn) c1.1 c1.2
+      sortSeg le s sz (lo + m) (n - m) h (by lia) (by lia) c1.1 c1.2
     else sortSmall le sz (lo + m) (n - m) (by lia) c1.1 c1.2
   mergeHalves le s sz lo n h4 hn hsn c2.1 c2.2
 termination_by n
-decreasing_by
-  · exact hm.2.2.1
-  · exact hm.2.2.2.1
+decreasing_by all_goals lia
 
 /-- `List.mergeSort` on the positions `lo, …, lo + n - 1` of a buffer of size `sz`, with the scratch
 positions `s, …, s + (n + 1) / 2 - 1` after the segment. -/
@@ -422,15 +414,15 @@ The lanes are gathered one after the other in a work buffer, with scratch space 
   if h0 : size b = 0 then b
   else
     let x0 := get b 0 (by lia)
-    have hB := sortLanes_bounds hb
+    have hB : outer * inner * L ≤ size b := Nat.le_of_eq (by rw [hb, Nat.mul_right_comm])
     let w : {w : Buf α // size w = size b + (L + 1) / 2} :=
       if inner = 1 then ⟨pushN b x0 ((L + 1) / 2), size_pushN ..⟩
       else ⟨pushN (gatherLanes outer L inner b hb) x0 ((L + 1) / 2), by
         rw [size_pushN, gatherLanes, size_ofFn2', hb, Nat.mul_right_comm]⟩
-    let w := sortSegs (fun _ => le) (size b) (size b + (L + 1) / 2) (outer * inner) L hB.1
+    let w := sortSegs (fun _ => le) (size b) (size b + (L + 1) / 2) (outer * inner) L hB
       (Nat.le_refl _) w.1 w.2
     if inner = 1 then prefixBuf w.1 (size b) (by rw [w.2]; lia)
-    else scatterLanes outer L inner w.1 (by rw [w.2]; exact hB.2.2)
+    else scatterLanes outer L inner w.1 (by rw [w.2]; exact Nat.le_trans hB (Nat.le_add_right _ _))
 
 /-- The positions of the entries of every lane of a buffer of `outer * L * inner` entries (see
 `sortLanes`), in the order of `List.mergeSort` for the comparison `le`: `argsortList`. The positions
@@ -440,15 +432,15 @@ The lanes are gathered one after the other in a work buffer, with scratch space 
   if h0 : size b = 0 then empty 0
   else
     let x0 := get b 0 (by lia)
-    have hB := sortLanes_bounds hb
+    have hB : outer * inner * L ≤ size b := Nat.le_of_eq (by rw [hb, Nat.mul_right_comm])
     let v : Buf α := if inner = 1 then b else gatherLanes outer L inner b hb
     let w : Buf Nat :=
       pushN (ofFn2 (outer * inner) L (fun _ _ => ()) (fun _ k _ => k)) 0 ((L + 1) / 2)
     let w := sortSegs (fun o i j => le (getD v (o + i) x0) (getD v (o + j) x0))
-      (size b) (size b + (L + 1) / 2) (outer * inner) L hB.1 (Nat.le_refl _) w
+      (size b) (size b + (L + 1) / 2) (outer * inner) L hB (Nat.le_refl _) w
       (by rw [size_pushN, size_ofFn2', hb, Nat.mul_right_comm])
     if inner = 1 then prefixBuf w.1 (size b) (by rw [w.2]; lia)
-    else scatterLanes outer L inner w.1 (by rw [w.2]; exact hB.2.2)
+    else scatterLanes outer L inner w.1 (by rw [w.2]; exact Nat.le_trans hB (Nat.le_add_right _ _))
 
 theorem size_scatterLanes (outer L inner : Nat) (w : Buf α) (hw : outer * inner * L ≤ size w) :
     size (scatterLanes outer L inner w hw) = outer * L * inner := by
@@ -504,7 +496,7 @@ theorem lane_eq_ofFn (a : NDArray α) (axis : Nat) {i : List Nat}
     (hi : InBounds i (a.shape.eraseIdx axis)) :
     a.lane axis i =
       List.ofFn fun k : Fin (a.shape.getD axis 0) => a[i.insertIdx axis k]'(select_inBounds k.2 hi) :=
-  filterMap_range_eq_ofFn _ _ fun _ => getElem?_pos a _ _
+  List.filterMap_range_eq_ofFn _ _ fun _ => getElem?_pos a _ _
 
 theorem length_lane (a : NDArray α) (axis : Nat) {i : List Nat}
     (hi : InBounds i (a.shape.eraseIdx axis)) : (a.lane axis i).length = a.shape.getD axis 0 := by

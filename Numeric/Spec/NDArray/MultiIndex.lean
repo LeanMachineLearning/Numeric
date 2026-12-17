@@ -97,7 +97,7 @@ theorem getElem_take_mid (y : NDArray α) (pos : NDArray Int) (h1 : 1 < y.ndim)
           exact wrapIndex_lt this.1 this.2
         rw [size_toArray, hy]
         simp only [size_cons, size_nil, Nat.mul_one]
-        have := Storage.lt_mul_of_row (Storage.lt_mul_of_row hi₀ hw) hi₂
+        have := Nat.mul_add_lt_mul_of_lt_of_lt' (Nat.mul_add_lt_mul_of_lt_of_lt' hi₀ hw) hi₂
         rwa [Nat.mul_assoc] at this) := by
   rw [getElem_take]
   have hl : bb.length = pos.ndim := hbb.length_eq

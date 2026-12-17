@@ -68,7 +68,7 @@ theorem permuteSource_range {n : Nat} {x : List Nat} (hx : x.length = n) :
   apply List.ext_getElem (by simp [NDArray.permuteSource, hx])
   intro k h1 h2
   have hk : k < n := by simpa [NDArray.permuteSource] using h1
-  simp [NDArray.permuteSource, idxOf_range hk, List.getD_eq_getElem?_getD,
+  simp [NDArray.permuteSource, List.idxOf_range hk, List.getD_eq_getElem?_getD,
     List.getElem?_eq_getElem h2]
 
 theorem diagOtherShape_last {s : Shape} {i : Nat} (hs : s.length = i + 2) :
@@ -171,7 +171,7 @@ theorem getElem_sum_last [Add α] [Zero α] (d : NDArray α) {O : Shape} {L : Na
   have hjo' : InBounds jo O := shape_sum_last d hd ▸ hjo
   rw [getElem_of_eq (sum_eq_reduceAxes d (some [-1]) false),
     getElem_of_eq (reduceAxes_eq _ d hm false), getElem_reduce, foldl_eq, ← Array.foldl_toList,
-    list_foldl_eq_fin_foldl]
+    List.foldl_eq_fin_foldl]
   have hred : (blockMask O.length 1 0).length = d.ndim := length_axisMask hm
   have hrs : reduceShape (blockMask O.length 1 0) d.shape false = O := by
     simp only [reduceShape, Bool.false_eq_true, ↓reduceIte, hd]
@@ -182,7 +182,7 @@ theorem getElem_sum_last [Add α] [Zero α] (d : NDArray α) {O : Shape} {L : Na
     rw [Array.length_toList, size_toArray, shape_fiber, hd,
       reducedShape_blockMask (by simp)]
     simp
-  refine (foldl_fin_congr hsz.symm _ 0).symm.trans ?_
+  refine (Fin.foldl_cast hsz.symm _ 0).symm.trans ?_
   congr 1
   funext acc y
   congr 1
@@ -451,7 +451,7 @@ theorem getElem_trace?_matrix [Add α] [Zero α] {a t : NDArray α} {offset : In
   rw [getElem_trace? h h1 h2 [] hjo]
   have hn : diagLength (a.shape.getD 0 0) (a.shape.getD 1 0) offset = diagLength n1 n2 offset := by
     simp [ha]
-  refine Eq.trans ?_ (foldl_fin_congr hn _ 0)
+  refine Eq.trans ?_ (Fin.foldl_cast hn _ 0)
   congr 1
   funext acc y
   congr 2

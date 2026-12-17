@@ -70,18 +70,18 @@ the left. -/
   if h : k < nU then
     have hk : k.toNat < n := hn ▸ UInt32.lt_iff_toNat_lt.1 h
     have hk1 : (k + 1).toNat = k.toNat + 1 :=
-      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+      UInt32.toNat_add_one_of_lt (by have := nU.toNat_lt_size; lia)
     dot1Loop a b n nU qU ao bo hn hsa hsb ha hb (k + 1) (ia + 1) (ib + qU)
       (fun h' => by
         rw [hk1] at h' ⊢
         have := ha _ h'
-        rw [uint32_toNat_add_one (by lia), hia hk]
+        rw [UInt32.toNat_add_one_of_lt (by lia), hia hk]
         lia)
       (fun h' => by
         rw [hk1] at h' ⊢
         have := hb _ h'
         rw [Nat.succ_mul] at this ⊢
-        rw [uint32_toNat_add (by rw [hib hk]; lia), hib hk]
+        rw [UInt32.toNat_add_of_lt (by rw [hib hk]; lia), hib hk]
         lia)
       (c + get a ia.toNat (by rw [hia hk]; exact ha _ hk) *
         get b ib.toNat (by rw [hib hk]; exact hb _ hk))
@@ -89,7 +89,7 @@ the left. -/
 termination_by n - k.toNat
 decreasing_by
   have := nU.toNat_lt_size
-  rw [uint32_toNat_add_one (by lia)]
+  rw [UInt32.toNat_add_one_of_lt (by lia)]
   lia
 
 /-- Four dot products sharing the row of `a`: the loop of `dot1Loop` for the columns `ib`, `ib + 1`,
@@ -104,7 +104,7 @@ results to `out`. -/
   if h : k < nU then
     have hk : k.toNat < n := hn ▸ UInt32.lt_iff_toNat_lt.1 h
     have hk1 : (k + 1).toNat = k.toNat + 1 :=
-      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+      UInt32.toNat_add_one_of_lt (by have := nU.toNat_lt_size; lia)
     have hb' := hb _ hk
     let x := get a ia.toNat (by rw [hia hk]; exact ha _ hk)
     let ib' := ib.toUInt64
@@ -112,27 +112,27 @@ results to `out`. -/
       (fun h' => by
         rw [hk1] at h' ⊢
         have := ha _ h'
-        rw [uint32_toNat_add_one (by lia), hia hk]
+        rw [UInt32.toNat_add_one_of_lt (by lia), hia hk]
         lia)
       (fun h' => by
         rw [hk1] at h' ⊢
         have := hb _ h'
         rw [Nat.succ_mul] at this ⊢
-        rw [uint32_toNat_add (by rw [hib hk]; lia), hib hk]
+        rw [UInt32.toNat_add_of_lt (by rw [hib hk]; lia), hib hk]
         lia)
       (c0 + x * get b ib.toNat (by rw [hib hk]; lia))
       (c1 + x * get b (ib' + 1).toNat
-        (by rw [uint32_toNat_toUInt64_add _ _ (by decide), hib hk]; simp; lia))
+        (by rw [UInt32.toNat_toUInt64_add_of_lt _ _ (by decide), hib hk]; simp; lia))
       (c2 + x * get b (ib' + 2).toNat
-        (by rw [uint32_toNat_toUInt64_add _ _ (by decide), hib hk]; simp; lia))
+        (by rw [UInt32.toNat_toUInt64_add_of_lt _ _ (by decide), hib hk]; simp; lia))
       (c3 + x * get b (ib' + 3).toNat
-        (by rw [uint32_toNat_toUInt64_add _ _ (by decide), hib hk]; simp; lia))
+        (by rw [UInt32.toNat_toUInt64_add_of_lt _ _ (by decide), hib hk]; simp; lia))
       out
   else push (push (push (push out c0) c1) c2) c3
 termination_by n - k.toNat
 decreasing_by
   have := nU.toNat_lt_size
-  rw [uint32_toNat_add_one (by lia)]
+  rw [UInt32.toNat_add_one_of_lt (by lia)]
   lia
 
 /-- Four dot products sharing the column of `b`: the loop of `dot1Loop` for the rows `ia`,
@@ -147,7 +147,7 @@ appends the four results to `out`. -/
   if h : k < nU then
     have hk : k.toNat < n := hn ▸ UInt32.lt_iff_toNat_lt.1 h
     have hk1 : (k + 1).toNat = k.toNat + 1 :=
-      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+      UInt32.toNat_add_one_of_lt (by have := nU.toNat_lt_size; lia)
     have ha' := ha _ hk
     let y := get b ib.toNat (by rw [hib hk]; exact hb _ hk)
     let ia' := ia.toUInt64
@@ -156,27 +156,27 @@ appends the four results to `out`. -/
       (fun h' => by
         rw [hk1] at h' ⊢
         have := ha _ h'
-        rw [uint32_toNat_add_one (by lia), hia hk]
+        rw [UInt32.toNat_add_one_of_lt (by lia), hia hk]
         lia)
       (fun h' => by
         rw [hk1] at h' ⊢
         have := hb _ h'
         rw [Nat.succ_mul] at this ⊢
-        rw [uint32_toNat_add (by rw [hib hk]; lia), hib hk]
+        rw [UInt32.toNat_add_of_lt (by rw [hib hk]; lia), hib hk]
         lia)
       (c0 + get a ia.toNat (by rw [hia hk]; lia) * y)
       (c1 + get a (ia' + 1 * n1).toNat
-        (by rw [uint32_toNat_toUInt64_add_mul _ _ _ (by decide), hia hk, hn]; simp; lia) * y)
+        (by rw [UInt32.toNat_toUInt64_add_mul_of_le _ _ _ (by decide), hia hk, hn]; simp; lia) * y)
       (c2 + get a (ia' + 2 * n1).toNat
-        (by rw [uint32_toNat_toUInt64_add_mul _ _ _ (by decide), hia hk, hn]; simp; lia) * y)
+        (by rw [UInt32.toNat_toUInt64_add_mul_of_le _ _ _ (by decide), hia hk, hn]; simp; lia) * y)
       (c3 + get a (ia' + 3 * n1).toNat
-        (by rw [uint32_toNat_toUInt64_add_mul _ _ _ (by decide), hia hk, hn]; simp; lia) * y)
+        (by rw [UInt32.toNat_toUInt64_add_mul_of_le _ _ _ (by decide), hia hk, hn]; simp; lia) * y)
       out
   else push (push (push (push out c0) c1) c2) c3
 termination_by n - k.toNat
 decreasing_by
   have := nU.toNat_lt_size
-  rw [uint32_toNat_add_one (by lia)]
+  rw [UInt32.toNat_add_one_of_lt (by lia)]
   lia
 
 /-- Copies four columns of a matrix of `b`: for the steps `k, …, n - 1`, appends `b[ib]`, …,
@@ -187,7 +187,7 @@ decreasing_by
   if h : k < nU then
     have hk : k.toNat < n := hn ▸ UInt32.lt_iff_toNat_lt.1 h
     have hk1 : (k + 1).toNat = k.toNat + 1 :=
-      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+      UInt32.toNat_add_one_of_lt (by have := nU.toNat_lt_size; lia)
     have hb' := hb _ hk
     let ib' := ib.toUInt64
     pack4Loop b n nU qU bo hn hsb hb (k + 1) (ib + qU)
@@ -195,20 +195,20 @@ decreasing_by
         rw [hk1] at h' ⊢
         have := hb _ h'
         rw [Nat.succ_mul] at this ⊢
-        rw [uint32_toNat_add (by rw [hib hk]; lia), hib hk]
+        rw [UInt32.toNat_add_of_lt (by rw [hib hk]; lia), hib hk]
         lia)
       (push (push (push (push out (get b ib.toNat (by rw [hib hk]; lia)))
         (get b (ib' + 1).toNat
-          (by rw [uint32_toNat_toUInt64_add _ _ (by decide), hib hk]; simp; lia)))
+          (by rw [UInt32.toNat_toUInt64_add_of_lt _ _ (by decide), hib hk]; simp; lia)))
         (get b (ib' + 2).toNat
-          (by rw [uint32_toNat_toUInt64_add _ _ (by decide), hib hk]; simp; lia)))
+          (by rw [UInt32.toNat_toUInt64_add_of_lt _ _ (by decide), hib hk]; simp; lia)))
         (get b (ib' + 3).toNat
-          (by rw [uint32_toNat_toUInt64_add _ _ (by decide), hib hk]; simp; lia)))
+          (by rw [UInt32.toNat_toUInt64_add_of_lt _ _ (by decide), hib hk]; simp; lia)))
   else out
 termination_by n - k.toNat
 decreasing_by
   have := nU.toNat_lt_size
-  rw [uint32_toNat_add_one (by lia)]
+  rw [UInt32.toNat_add_one_of_lt (by lia)]
   lia
 
 /-- The columns `0, …, 4 * (q / 4) - 1` of the `n × q` matrix of `b` at `bo`, as `q / 4` panels of
@@ -219,8 +219,8 @@ decreasing_by
     (hb : ∀ k < n, ∀ l < q, bo + k * q + l < size b) : Buf α :=
   let nU := n.toUInt32
   let qU := q.toUInt32
-  have hnU : nU.toNat = n := uint32_toNat_toUInt32 hn
-  have hqU : qU.toNat = q := uint32_toNat_toUInt32 hq
+  have hnU : nU.toNat = n := UInt32.toNat_ofNat_of_lt' hn
+  have hqU : qU.toNat = q := UInt32.toNat_ofNat_of_lt' hq
   ufold (q / 4) (fun cb hcb out =>
     pack4Loop b n nU qU (bo + 4 * cb) hnU hsb
       (fun k hk => by rw [hqU]; have := hb k hk (4 * cb + 3) (by lia); lia)
@@ -228,7 +228,7 @@ decreasing_by
       (fun h' => by
         have h0 := hb 0 (by simpa using h') (4 * cb) (by lia)
         simp only [UInt32.toNat_zero, Nat.zero_mul, Nat.add_zero] at h0 ⊢
-        exact uint32_toNat_toUInt32 (Nat.lt_of_lt_of_le h0 hsb)) out)
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hsb)) out)
     (empty (q / 4 * (n * 4)))
 
 /-- The sizes for which the matrix-product kernels count with `UInt32`. -/
@@ -246,8 +246,8 @@ instance (a b : Buf α) (n q : Nat) : Decidable (MatmulSmall a b n q) := by
     (hb : ∀ k < n, ∀ l < q, bo + k * q + l < size b) (out : Buf α) : Buf α :=
   let nU := n.toUInt32
   let qU := q.toUInt32
-  have hn : nU.toNat = n := uint32_toNat_toUInt32 hs.1
-  have hq : qU.toNat = q := uint32_toNat_toUInt32 hs.2.1
+  have hn : nU.toNat = n := UInt32.toNat_ofNat_of_lt' hs.1
+  have hq : qU.toNat = q := UInt32.toNat_ofNat_of_lt' hs.2.1
   let out := ufold (q / 4) (fun cb hcb out =>
     dot4Loop a b n nU qU ao (bo + 4 * cb) hn hs.2.2.1 hs.2.2.2 ha
       (fun k hk => by rw [hq]; have := hb k hk (4 * cb + 3) (by lia); lia)
@@ -255,11 +255,11 @@ instance (a b : Buf α) (n q : Nat) : Decidable (MatmulSmall a b n q) := by
       (fun h' => by
         have h0 := ha 0 (by simpa using h')
         simp only [UInt32.toNat_zero, Nat.add_zero] at h0 ⊢
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.1))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hs.2.2.1))
       (fun h' => by
         have h0 := hb 0 (by simpa using h') (4 * cb) (by lia)
         simp only [UInt32.toNat_zero, Nat.zero_mul, Nat.add_zero] at h0 ⊢
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.2))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hs.2.2.2))
       0 0 0 0 out) out
   ufold (q % 4) (fun c hc out =>
     push out (dot1Loop a b n nU qU ao (bo + 4 * (q / 4) + c) hn hs.2.2.1 hs.2.2.2 ha
@@ -271,12 +271,12 @@ instance (a b : Buf α) (n q : Nat) : Decidable (MatmulSmall a b n q) := by
       (fun h' => by
         have h0 := ha 0 (by simpa using h')
         simp only [UInt32.toNat_zero, Nat.add_zero] at h0 ⊢
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.1))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hs.2.2.1))
       (fun h' => by
         have h0 := hb 0 (by simpa using h') (4 * (q / 4) + c)
           (by have := Nat.div_add_mod q 4; lia)
         simp only [UInt32.toNat_zero, Nat.zero_mul, Nat.add_zero, ← Nat.add_assoc] at h0 ⊢
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.2))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hs.2.2.2))
       0)) out
 
 /-- Appends to `out` the same row as `matmulRow`, reading the columns `0, …, 4 * (q / 4) - 1` of `b`
@@ -287,23 +287,23 @@ in the panels `pk` of `packPanels` (`hpk`), which `dot4Loop` reads in order. -/
     (out : Buf α) : Buf α :=
   let nU := n.toUInt32
   let qU := q.toUInt32
-  have hn : nU.toNat = n := uint32_toNat_toUInt32 hs.1
-  have hq : qU.toNat = q := uint32_toNat_toUInt32 hs.2.1
+  have hn : nU.toNat = n := UInt32.toNat_ofNat_of_lt' hs.1
+  have hq : qU.toNat = q := UInt32.toNat_ofNat_of_lt' hs.2.1
   let out := ufold (q / 4) (fun cb hcb out =>
     dot4Loop a pk n nU 4 ao (cb * (n * 4)) hn hs.2.2.1 hpks ha
       (fun k hk => by
         rw [hpk, UInt32.toNat_ofNat]
-        have := add_mul_lt (m := n * 4) hcb (show k * 4 + 3 < n * 4 by lia)
+        have := Nat.mul_add_lt_mul_of_lt_of_lt' (n := n * 4) hcb (show k * 4 + 3 < n * 4 by lia)
         lia)
       0 ao.toUInt32 (cb * (n * 4)).toUInt32
       (fun h' => by
         have h0 := ha 0 (by simpa using h')
         simp only [UInt32.toNat_zero, Nat.add_zero] at h0 ⊢
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.1))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hs.2.2.1))
       (fun h' => by
-        have := add_mul_lt (m := n * 4) hcb (show 0 * 4 + 3 < n * 4 by simp at h'; lia)
+        have := Nat.mul_add_lt_mul_of_lt_of_lt' (n := n * 4) hcb (show 0 * 4 + 3 < n * 4 by simp at h'; lia)
         simp only [UInt32.toNat_zero, Nat.zero_mul, Nat.add_zero]
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt (s := size pk) (by rw [hpk]; lia) hpks))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le (m := size pk) (by rw [hpk]; lia) hpks))
       0 0 0 0 out) out
   ufold (q % 4) (fun c hc out =>
     push out (dot1Loop a b n nU qU ao (bo + 4 * (q / 4) + c) hn hs.2.2.1 hs.2.2.2 ha
@@ -315,12 +315,12 @@ in the panels `pk` of `packPanels` (`hpk`), which `dot4Loop` reads in order. -/
       (fun h' => by
         have h0 := ha 0 (by simpa using h')
         simp only [UInt32.toNat_zero, Nat.add_zero] at h0 ⊢
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.1))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hs.2.2.1))
       (fun h' => by
         have h0 := hb 0 (by simpa using h') (4 * (q / 4) + c)
           (by have := Nat.div_add_mod q 4; lia)
         simp only [UInt32.toNat_zero, Nat.zero_mul, Nat.add_zero, ← Nat.add_assoc] at h0 ⊢
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.2))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hs.2.2.2))
       0)) out
 
 /-- Appends to `out` the column `0` of a product of the `p × n` matrix of `a` at `ao` by the matrix
@@ -332,8 +332,8 @@ kernel of products by a single column (`q = 1`), whose entries are the column. -
     (hb : ∀ k < n, bo + k * q < size b) (out : Buf α) : Buf α :=
   let nU := n.toUInt32
   let qU := q.toUInt32
-  have hn : nU.toNat = n := uint32_toNat_toUInt32 hs.1
-  have hq : qU.toNat = q := uint32_toNat_toUInt32 hs.2.1
+  have hn : nU.toNat = n := UInt32.toNat_ofNat_of_lt' hs.1
+  have hq : qU.toNat = q := UInt32.toNat_ofNat_of_lt' hs.2.1
   let out := ufold (p / 4) (fun rb hrb out =>
     dot4RowsLoop a b n nU qU (ao + 4 * rb * n) bo hn hs.2.2.1 hs.2.2.2
       (fun k hk => by
@@ -345,11 +345,11 @@ kernel of products by a single column (`q = 1`), whose entries are the column. -
       (fun h' => by
         have h0 := ha (4 * rb) (by lia) 0 (by simpa using h')
         simp only [UInt32.toNat_zero, Nat.add_zero] at h0 ⊢
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.1))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hs.2.2.1))
       (fun h' => by
         have h0 := hb 0 (by simpa using h')
         simp only [UInt32.toNat_zero, Nat.zero_mul, Nat.add_zero] at h0 ⊢
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.2))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hs.2.2.2))
       0 0 0 0 out) out
   ufold (p % 4) (fun r hr out =>
     push out (dot1Loop a b n nU qU (ao + (4 * (p / 4) + r) * n) bo hn hs.2.2.1 hs.2.2.2
@@ -360,11 +360,11 @@ kernel of products by a single column (`q = 1`), whose entries are the column. -
         have h0 := ha (4 * (p / 4) + r) (by have := Nat.div_add_mod p 4; lia) 0
           (by simpa using h')
         simp only [UInt32.toNat_zero, Nat.add_zero] at h0 ⊢
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.1))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hs.2.2.1))
       (fun h' => by
         have h0 := hb 0 (by simpa using h')
         simp only [UInt32.toNat_zero, Nat.zero_mul, Nat.add_zero] at h0 ⊢
-        exact uint32_toNat_toUInt32 (lt_uint32_of_lt h0 hs.2.2.2))
+        exact UInt32.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h0 hs.2.2.2))
       0)) out
 
 /-- Appends to `out` the same row as `matmulRow`, computed entry by entry with `Nat` positions: the
@@ -415,7 +415,7 @@ theorem size_pack4Loop (b : Buf α) (n : Nat) (nU qU : UInt32) (bo : Nat) (hn : 
     rw [pack4Loop]
     have h : k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
     have hk1 : (k + 1).toNat = k.toNat + 1 :=
-      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+      UInt32.toNat_add_one_of_lt (by have := nU.toNat_lt_size; lia)
     simp only [h, ↓reduceDIte]
     rw [size_pack4Loop b n nU qU bo hn hsb hb m (k + 1) _ _ _ (by rw [hk1]; lia)]
     simp only [size_push]
@@ -612,9 +612,9 @@ theorem matmulFits_batchPos (a b : NDArray α) {A B batch : Shape} {p n q : Nat}
   have hB := batchPos_lt (broadcastsTo_of_broadcastShapes hbatch).2 hβ
   refine ⟨fun i hi k hk => ?_, fun k hk l hl => ?_⟩
   · rw [a.size_buf, ha, size_append, Nat.add_assoc]
-    simpa using Storage.add_mul_lt hA (Storage.add_mul_lt hi hk)
+    simpa using Nat.mul_add_lt_mul_of_lt_of_lt' hA (Nat.mul_add_lt_mul_of_lt_of_lt' hi hk)
   · rw [b.size_buf, hb, size_append, Nat.add_assoc]
-    simpa using Storage.add_mul_lt hB (Storage.add_mul_lt hk hl)
+    simpa using Nat.mul_add_lt_mul_of_lt_of_lt' hB (Nat.mul_add_lt_mul_of_lt_of_lt' hk hl)
 
 /-- The product of two stacks of matrices: `a` of shape `A ++ [p, n]` and `b` of shape
 `B ++ [n, q]`, whose batch shapes `A` and `B` broadcast to `batch`. The kernel `Storage.matmulBuf`

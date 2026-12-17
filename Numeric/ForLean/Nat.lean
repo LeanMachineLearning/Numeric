@@ -10,110 +10,212 @@ public import Init
 /-!
 # Natural numbers and machine integers
 
-Arithmetic facts about `Nat`, `Int`, `UInt32` and `UInt64`: bounds on quotients, remainders and
-products, used for index computations.
+Arithmetic facts about `Nat`, `Int`, `UInt32` and `USize`: bounds on quotients, remainders and
+products, used for index computations. Most of them bound the positions of nested blocks: in a
+buffer of `m * n * k` entries, made of `m` blocks of `n` rows of `k` entries, the entry `z` of the
+row `y` of the block `x` is at `(x * n + y) * k + z`.
 
 These results are about Lean core's definitions only: they mention none of Numeric's definitions,
-and this file imports only Lean core and the other files of `Numeric/ForLean`. They keep the names
-they had in Numeric's other files.
+and this file imports only Lean core. They are named in core's namespaces (`Nat`, `Int`, `UInt32`,
+`USize`), as candidates for Lean core.
 -/
 
 @[expose] public section
 
-universe u v w
+universe u
 
-variable {α : Type u} {β : Type v} {γ : Type w}
+namespace Nat
 
+/-- The position `y` of the block `x`, in blocks of `n` entries, is below the end of `m` blocks
+when `x < m` and `y < n`. Mathlib's `Nat.mul_add_lt_mul_of_lt_of_lt` is this with `n * x`. -/
+theorem mul_add_lt_mul_of_lt_of_lt' {x y m n : Nat} (hx : x < m) (hy : y < n) :
+    x * n + y < m * n := by
+  have : (x + 1) * n ≤ m * n := Nat.mul_le_mul_right _ hx
+  rw [Nat.succ_mul] at this
+  lia
 
-namespace Numeric
+/-- The block `x` of `n` entries ends before the end of `m` blocks when `x < m`. -/
+theorem mul_add_le_mul_of_lt {x m n : Nat} (hx : x < m) : x * n + n ≤ m * n := by
+  have := Nat.mul_le_mul_right n (Nat.succ_le_of_lt hx)
+  rwa [Nat.succ_mul] at this
 
-/-- A block of `len` entries starting at `p * S + o`, in a buffer of at least `P * S` entries, with
+/-- A run of `len` entries starting at `p * S + o`, in a buffer of at least `P * S` entries, with
 `p < P` and `o + len ≤ S`, is inside the buffer. -/
-theorem slab_bound {P S p o len n : Nat} (hS : P * S ≤ n) (hp : p < P) (ho : o + len ≤ S) :
-    p * S + o + len ≤ n := by
+theorem mul_add_add_le_of_mul_le {P S p o len n : Nat} (hS : P * S ≤ n) (hp : p < P)
+    (ho : o + len ≤ S) : p * S + o + len ≤ n := by
   have h := Nat.mul_le_mul_right S (Nat.succ_le_of_lt hp)
   rw [Nat.succ_mul] at h
   generalize p * S = x at *
   generalize P * S = y at *
   lia
 
-theorem gatherAxis_off_bound {x n B : Nat} (hx : x < n) : x * B + B ≤ n * B := by
-  have := Nat.mul_le_mul_right B (Nat.succ_le_of_lt hx)
-  rwa [Nat.succ_mul] at this
-
-end Numeric
-
-namespace Numeric.NDArray
-
-theorem takeAlongSame_bound {P N B p x b : Nat} (hp : p < P) (hx : x < N) (hb : b < B) :
-    p * (N * B) + x * B + b < P * (N * B) := by
-  have h1 := gatherAxis_off_bound (B := B) hx
-  have h2 := slab_bound (o := x * B + b) (len := 1) (Nat.le_refl (P * (N * B))) hp (by lia)
+/-- A run of `cnt` entries starting at the position `r` of the block `o`, in blocks of `n` entries,
+ends before the end of `outer` blocks when `o < outer` and `r + cnt ≤ n`. -/
+theorem mul_add_add_le_mul_of_lt_of_add_le {o outer n r cnt : Nat} (ho : o < outer)
+    (hr : r + cnt ≤ n) : o * n + r + cnt ≤ outer * n := by
+  have := mul_add_le_mul_of_lt (n := n) ho
   lia
 
-theorem takeAlongBuf_ind_lt {P M B p i b : Nat} (hp : p < P) (hi : i < M) (hb : b < B) :
+/-- The entry `b` of the row `x` of the block `p`, in blocks of `N` rows of `B` entries, is below
+the end of `P` blocks. -/
+theorem mul_mul_add_mul_add_lt_mul_mul {P N B p x b : Nat} (hp : p < P) (hx : x < N)
+    (hb : b < B) : p * (N * B) + x * B + b < P * (N * B) := by
+  have h1 := mul_add_le_mul_of_lt (n := B) hx
+  have h2 := mul_add_add_le_of_mul_le (o := x * B + b) (len := 1) (Nat.le_refl (P * (N * B))) hp
+    (by lia)
+  lia
+
+/-- `mul_mul_add_mul_add_lt_mul_mul` in the form `(p * M + i) * B + b < P * (M * B)`. -/
+theorem mul_add_mul_add_lt_mul_mul' {P M B p i b : Nat} (hp : p < P) (hi : i < M) (hb : b < B) :
     (p * M + i) * B + b < P * (M * B) := by
-  have := takeAlongSame_bound (N := M) hp hi hb
+  have := mul_mul_add_mul_add_lt_mul_mul (N := M) hp hi hb
   rw [Nat.add_mul, Nat.mul_assoc]
   lia
 
-end Numeric.NDArray
+/-- The entry `b` of the row `x` of the block `p`, in blocks of `n` rows of `B` entries, is in a
+buffer of at least `P * (n * B)` entries when `p < P`. -/
+theorem mul_mul_add_mul_add_lt_of_mul_mul_le {P p S x B b n : Nat} (hp : p < P)
+    (hn : P * (n * B) ≤ S) (hx : x < n) (hb : b < B) : p * (n * B) + (x * B + b) < S := by
+  have h1 := mul_add_le_mul_of_lt (n := B) hx
+  have h2 := mul_add_add_le_of_mul_le (o := x * B + b) (len := 1) hn hp (by lia)
+  lia
 
-namespace Numeric
+/-- The quotient of the position `c` of the block `a`, in blocks of `b` entries, by `b` is `a`: the
+quotient counterpart of core's `Nat.mul_add_mod_of_lt`. -/
+theorem mul_add_div_of_lt {a b c : Nat} (h : c < b) : (a * b + c) / b = a := by
+  rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt h, Nat.zero_add]
 
-theorem div_of_mul_add {q K r : Nat} (hr : r < K) : (q * K + r) / K = q := by
-  rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt hr, Nat.zero_add]
-
-theorem mod_of_mul_add {q K r : Nat} (hr : r < K) : (q * K + r) % K = r := by
-  rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hr]
-
-end Numeric
-
-namespace Numeric.Storage
-
-theorem dep_congr {β : Type u} {n K : Nat} (A : (q : Nat) → q < n → (r : Nat) → r < K → β)
+/-- A function of two bounded numbers takes equal values at equal arguments, whatever the proofs
+of the bounds. -/
+theorem congr_arg₂_of_lt {β : Type u} {n K : Nat} (A : (q : Nat) → q < n → (r : Nat) → r < K → β)
     {q q' r r' : Nat} (hq : q < n) (hq' : q' < n) (hr : r < K) (hr' : r' < K) (h₁ : q = q')
     (h₂ : r = r') : A q hq r hr = A q' hq' r' hr' := by
   subst h₁ h₂; rfl
 
-end Numeric.Storage
+/-- The entry `i` of the row `r` of the block `o`, in a buffer of `outer` blocks of `n` rows of
+`inner` entries, is in the buffer. -/
+theorem mul_add_mul_add_lt_mul_mul {o outer n r inner i : Nat} (ho : o < outer) (hr : r < n)
+    (hi : i < inner) : (o * n + r) * inner + i < outer * n * inner :=
+  mul_add_lt_mul_of_lt_of_lt' (mul_add_lt_mul_of_lt_of_lt' ho hr) hi
 
-namespace Numeric
+/-- The row `r` of the block `o`, in a buffer of `outer` blocks of `n` rows of `inner` entries,
+ends before the end of the buffer. -/
+theorem mul_add_mul_add_le_mul_mul {o outer n r inner : Nat} (ho : o < outer) (hr : r < n) :
+    (o * n + r) * inner + inner ≤ outer * n * inner :=
+  mul_add_le_mul_of_lt (mul_add_lt_mul_of_lt_of_lt' ho hr)
 
-theorem mul_add_lt {x X y n : Nat} (hx : x < X) (hy : y < n) : x * n + y < X * n :=
-  calc x * n + y < x * n + n := by lia
-    _ = (x + 1) * n := (Nat.succ_mul x n).symm
-    _ ≤ X * n := Nat.mul_le_mul_right _ hx
+/-- The rows `x, …, x + len - 1` of the block `o`, in a buffer of `outer` blocks of `L` rows of
+`inner` entries, end before the end of the buffer when `x + len ≤ L`. -/
+theorem mul_add_mul_add_mul_le_mul_mul {o outer L inner x len : Nat} (ho : o < outer)
+    (h : x + len ≤ L) : (o * L + x) * inner + len * inner ≤ outer * L * inner := by
+  rw [← Nat.add_mul]
+  apply Nat.le_trans (Nat.mul_le_mul_right inner (show o * L + x + len ≤ o * L + L by lia))
+  exact Nat.mul_le_mul_right inner (mul_add_le_mul_of_lt ho)
 
-theorem roll_lt {i n : Nat} (t : Int) (h : i < n) : (((i : Int) - t) % (n : Int)).toNat < n := by
+/-- The entry `B + m` of the block `o`, in a buffer of `P` blocks of `L * B` entries, is in the
+buffer when `o < P` and `m < (L - 1) * B`. -/
+theorem mul_mul_add_add_lt_mul_mul {P L B o m : Nat} (ho : o < P) (hm : m < (L - 1) * B) :
+    o * (L * B) + B + m < P * (L * B) := by
+  have hL : 1 ≤ L := by
+    rcases Nat.eq_zero_or_pos L with h | h
+    · subst h; simp at hm
+    · exact h
+  have h1 : (L - 1) * B + B = L * B := by
+    rw [← Nat.succ_mul, Nat.succ_eq_add_one, Nat.sub_add_cancel hL]
+  have h2 : o * (L * B) + L * B ≤ P * (L * B) := by
+    rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ ho
+  lia
+
+/-- A bound on `x + 3` bounds `x + j` for `j ≤ 3`. -/
+theorem add_lt_of_add_three_lt {x s : Nat} (j : Nat) (hj : j ≤ 3) (h : x + 3 < s) : x + j < s := by
+  lia
+
+/-- A bound on the entries `ao + 3 * n + k`, `k < n`, bounds the entries `ao + r * n + k` for
+`r ≤ 3`. -/
+theorem add_mul_add_lt_of_add_three_mul_add_lt {s ao n k : Nat}
+    (ha : ∀ k < n, ao + 3 * n + k < s) {r : Nat} (hr : r ≤ 3) (hk : k < n) :
+    ao + r * n + k < s := by
+  have := ha k hk
+  have : r * n ≤ 3 * n := Nat.mul_le_mul_right n hr
+  lia
+
+/-- `m / k < n` when `m < n * k`: core's `Nat.div_lt_of_lt_mul` with the factors exchanged. -/
+theorem div_lt_of_lt_mul' {m n k : Nat} (h : m < n * k) : m / k < n := by
+  have : 0 < k := Nat.pos_of_ne_zero (by rintro rfl; simp at h)
+  exact (Nat.div_lt_iff_lt_mul this).2 h
+
+/-- `m % k < k` when `m < n * k`, which forces `0 < k`. -/
+theorem mod_lt_of_lt_mul {m n k : Nat} (h : m < n * k) : m % k < k := by
+  have : 0 < k := Nat.pos_of_ne_zero (by rintro rfl; simp at h)
+  exact Nat.mod_lt _ this
+
+/-- The entry `q % inner` of the row `r` of the block `q / inner`, in a buffer of `outer` blocks of
+`n` rows of `inner` entries, is in the buffer when `q < outer * inner`. -/
+theorem div_mul_add_mul_add_mod_lt_mul_mul {q outer n inner r : Nat} (hq : q < outer * inner)
+    (hr : r < n) : (q / inner * n + r) * inner + q % inner < outer * n * inner :=
+  mul_add_mul_add_lt_mul_mul (div_lt_of_lt_mul' hq) hr (mod_lt_of_lt_mul hq)
+
+/-- The positions of the block `o` of `inner` entries are those whose quotient by `inner` is `o`. -/
+theorem mul_le_and_lt_mul_add_iff_div_eq {x o inner : Nat} (hi : 0 < inner) :
+    (o * inner ≤ x ∧ x < o * inner + inner) ↔ x / inner = o := by
+  rw [Nat.div_eq_iff hi]
+  generalize o * inner = y
+  lia
+
+/-- The position of `x` in its block of `inner` entries, the block `o`, is its remainder by
+`inner`. -/
+theorem sub_mul_eq_mod_of_div_eq {x o inner : Nat} (h : x / inner = o) :
+    x - o * inner = x % inner := by
+  rw [Nat.mod_eq_sub_mul_div, h, Nat.mul_comm]
+
+/-- The block of the position `q < outer * L * inner`, in blocks of `L` rows of `inner` entries, is
+below `outer`. -/
+theorem div_div_lt_of_lt_mul_mul {q outer L inner : Nat} (hq : q < outer * L * inner) :
+    q / inner / L < outer :=
+  div_lt_of_lt_mul' (div_lt_of_lt_mul' hq)
+
+/-- The row of the position `q < outer * L * inner` in its block, in blocks of `L` rows of `inner`
+entries, is below `L`. -/
+theorem div_mod_lt_of_lt_mul_mul {q outer L inner : Nat} (hq : q < outer * L * inner) :
+    q / inner % L < L :=
+  mod_lt_of_lt_mul (div_lt_of_lt_mul' hq)
+
+end Nat
+
+namespace Int
+
+/-- The remainder of an integer by a positive `n`, as a natural number, is below `n`. -/
+theorem toNat_sub_emod_lt {i n : Nat} (t : Int) (h : i < n) :
+    (((i : Int) - t) % (n : Int)).toNat < n := by
   have hn : (0 : Int) < n := by lia
   have h1 := Int.emod_nonneg ((i : Int) - t) (Int.ne_of_gt hn)
   have h2 := Int.emod_lt_of_pos ((i : Int) - t) hn
   lia
 
-end Numeric
+end Int
 
-namespace Numeric.Storage
+namespace UInt32
 
-theorem uint32_toNat_add {x y : UInt32} (h : x.toNat + y.toNat < UInt32.size) :
+/-- Adding two `UInt32` adds their values when the sum is below `UInt32.size`. -/
+theorem toNat_add_of_lt {x y : UInt32} (h : x.toNat + y.toNat < UInt32.size) :
     (x + y).toNat = x.toNat + y.toNat := by
   rw [UInt32.toNat_add, Nat.mod_eq_of_lt h]
 
-theorem uint32_toNat_add_one {x : UInt32} (h : x.toNat + 1 < UInt32.size) :
+/-- Adding one to a `UInt32` adds one to its value when the sum is below `UInt32.size`. -/
+theorem toNat_add_one_of_lt {x : UInt32} (h : x.toNat + 1 < UInt32.size) :
     (x + 1).toNat = x.toNat + 1 := by
-  rw [uint32_toNat_add (by rw [UInt32.toNat_one]; exact h), UInt32.toNat_one]
+  rw [toNat_add_of_lt (by rw [UInt32.toNat_one]; exact h), UInt32.toNat_one]
 
-theorem uint32_toNat_toUInt64_add (x : UInt32) (c : UInt64) (hc : c.toNat < UInt32.size) :
+/-- Adding a `UInt64` below `UInt32.size` to a `UInt32` converted to `UInt64` adds their values. -/
+theorem toNat_toUInt64_add_of_lt (x : UInt32) (c : UInt64) (hc : c.toNat < UInt32.size) :
     (x.toUInt64 + c).toNat = x.toNat + c.toNat := by
   have := x.toNat_lt_size
   rw [UInt64.toNat_add, UInt32.toNat_toUInt64, Nat.mod_eq_of_lt]
   simp only [UInt32.size] at *
   lia
 
-theorem uint32_toNat_toUInt32 {m : Nat} (h : m < UInt32.size) : m.toUInt32.toNat = m :=
-  UInt32.toNat_ofNat_of_lt' h
-
-theorem uint32_toNat_toUInt64_add_mul (x y : UInt32) (c : UInt64) (hc : c.toNat ≤ 3) :
+/-- `x + c * y` in `UInt64`, for `UInt32` values `x` and `y` and `c ≤ 3`, does not overflow. -/
+theorem toNat_toUInt64_add_mul_of_le (x y : UInt32) (c : UInt64) (hc : c.toNat ≤ 3) :
     (x.toUInt64 + c * y.toUInt64).toNat = x.toNat + c.toNat * y.toNat := by
   have hx := x.toNat_lt_size
   have hy := y.toNat_lt_size
@@ -126,204 +228,18 @@ theorem uint32_toNat_toUInt64_add_mul (x y : UInt32) (c : UInt64) (hc : c.toNat 
   simp only [UInt32.size] at *
   lia
 
-theorem add_mul_lt {X Y m i : Nat} (hX : X < Y) (hi : i < m) : X * m + i < Y * m := by
-  have : (X + 1) * m ≤ Y * m := Nat.mul_le_mul_right _ hX
-  rw [Nat.succ_mul] at this
-  lia
+end UInt32
 
-theorem lt_uint32_of_lt {m s : Nat} (h : m < s) (hs : s ≤ UInt32.size) : m < UInt32.size :=
-  Nat.lt_of_lt_of_le h hs
+namespace USize
 
-end Numeric.Storage
-
-namespace Numeric
-
-theorem lt_mul_of_lt_of_lt {o outer inner i : Nat} (ho : o < outer) (hi : i < inner) :
-    o * inner + i < outer * inner := by
-  have : (o + 1) * inner ≤ outer * inner := Nat.mul_le_mul_right _ ho
-  rw [Nat.succ_mul] at this
-  lia
-
-theorem mul_add_le_mul_of_lt {o outer k : Nat} (ho : o < outer) : o * k + k ≤ outer * k := by
-  have : (o + 1) * k ≤ outer * k := Nat.mul_le_mul_right _ ho
-  rwa [Nat.succ_mul] at this
-
-theorem mul_add_le_mul_of_lt_of_le {o outer n r cnt : Nat} (ho : o < outer) (hr : r + cnt ≤ n) :
-    o * n + r + cnt ≤ outer * n := by
-  have := mul_add_le_mul_of_lt (k := n) ho
-  lia
-
-/-- The position of entry `i` of slice `r` of block `o`, in a buffer of `outer` blocks of `n`
-slices of `inner` entries, is in the buffer. -/
-theorem block_pos_lt {o outer n r inner i : Nat} (ho : o < outer) (hr : r < n) (hi : i < inner) :
-    (o * n + r) * inner + i < outer * n * inner :=
-  lt_mul_of_lt_of_lt (lt_mul_of_lt_of_lt ho hr) hi
-
-theorem block_row_le {o outer n r inner : Nat} (ho : o < outer) (hr : r < n) :
-    (o * n + r) * inner + inner ≤ outer * n * inner :=
-  mul_add_le_mul_of_lt (lt_mul_of_lt_of_lt (i := r) ho hr)
-
-end Numeric
-
-namespace Numeric.Storage
-
+/-- Adding one to a `USize` adds one to its value when the sum is below `USize.size`. -/
 theorem toNat_add_one_of_lt {x : USize} (h : x.toNat + 1 < USize.size) :
     (x + 1).toNat = x.toNat + 1 := by
   rw [USize.toNat_add, USize.toNat_one, Nat.mod_eq_of_lt h]
 
+/-- Adding two `USize` adds their values when the sum is below `USize.size`. -/
 theorem toNat_add_of_lt {x y : USize} (h : x.toNat + y.toNat < USize.size) :
     (x + y).toNat = x.toNat + y.toNat := by
   rw [USize.toNat_add, Nat.mod_eq_of_lt h]
 
-theorem sortSeg_bounds2 {lo n s sz m p : Nat} (hmn : m < n) (hn : lo + n ≤ s) (hsn : s + m ≤ sz)
-    (hp1 : lo ≤ p) (hp2 : p ≤ lo + m) :
-    lo + m ≤ sz ∧ s + (lo + m - p) ≤ sz ∧ lo + n ≤ sz ∧ p + (s + (lo + m - p) - s) = lo + m ∧
-      s ≤ s + (lo + m - p) ∧ lo + m ≤ lo + n ∧ lo + m < sz ∧ lo ≤ lo + m := by
-  lia
-
-theorem sortSeg_halves {n : Nat} (h4 : 4 ≤ n) :
-    2 ≤ (n + 1) / 2 ∧ 2 ≤ n - (n + 1) / 2 ∧ (n + 1) / 2 < n ∧ n - (n + 1) / 2 < n ∧
-      ((n + 1) / 2 + 1) / 2 ≤ (n + 1) / 2 ∧ (n - (n + 1) / 2 + 1) / 2 ≤ (n + 1) / 2 := by
-  lia
-
-theorem sortSeg_bounds {lo n s sz m : Nat} (hmn : m ≤ n) (hn : lo + n ≤ s) (hsn : s + m ≤ sz) :
-    lo + m ≤ s ∧ lo + m + (n - m) ≤ s ∧ s + m ≤ sz ∧ lo + n ≤ sz ∧ lo + (s + m - s) = lo + m ∧
-      s ≤ s + m ∧ lo + m ≤ lo + n ∧ s + (lo + m - lo) ≤ sz ∧ lo + m ≤ sz := by
-  lia
-
-theorem sortLanes_bounds {outer L inner N : Nat} (hN : N = outer * L * inner) :
-    outer * inner * L ≤ N ∧ N + (L + 1) / 2 ≤ N + (L + 1) / 2 ∧
-      outer * inner * L ≤ N + (L + 1) / 2 := by
-  subst hN
-  have : outer * inner * L = outer * L * inner := Nat.mul_right_comm _ _ _
-  lia
-
-end Numeric.Storage
-
-namespace Numeric
-
-theorem scan_bound {o outer L inner x len : Nat} (ho : o < outer) (h : x + len ≤ L) :
-    (o * L + x) * inner + len * inner ≤ outer * L * inner := by
-  rw [← Nat.add_mul]
-  apply Nat.le_trans (Nat.mul_le_mul_right inner (show o * L + x + len ≤ o * L + L by lia))
-  exact Nat.mul_le_mul_right inner (mul_add_le_mul_of_lt ho)
-
-/-- The positions read by `diffStep` are in the buffer: the entry `m` of the slab `o` of the result
-reads the positions `o * (L * B) + m` and `o * (L * B) + B + m` of the input. -/
-theorem diff_bound {P L B o m : Nat} (ho : o < P) (hm : m < (L - 1) * B) :
-    o * (L * B) + B + m < P * (L * B) := by
-  have hL : 1 ≤ L := by
-    rcases Nat.eq_zero_or_pos L with h | h
-    · subst h; simp at hm
-    · exact h
-  have h1 : (L - 1) * B + B = L * B := by
-    rw [← Nat.succ_mul, Nat.succ_eq_add_one, Nat.sub_add_cancel hL]
-  have h2 : o * (L * B) + L * B ≤ P * (L * B) := by
-    rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ ho
-  lia
-
-end Numeric
-
-namespace Numeric.UnpackedFloat
-
-/-- The lexicographic comparison of exponents and mantissas, as a disjunction. -/
-theorem isLE_lex {e₁ e₂ : Int} {m₁ m₂ : Nat} :
-    ((compare e₁ e₂).then (compare m₁ m₂)).isLE ↔ e₁ < e₂ ∨ (e₁ = e₂ ∧ m₁ ≤ m₂) := by
-  rw [Ordering.isLE_then_iff_or, Int.compare_eq_lt, Int.compare_eq_eq, Nat.isLE_compare]
-
-/-- Swapping a lexicographic comparison of exponents and mantissas swaps its arguments. -/
-theorem swap_lex {e₁ e₂ : Int} {m₁ m₂ : Nat} :
-    ((compare e₁ e₂).then (compare m₁ m₂)).swap = (compare e₂ e₁).then (compare m₂ m₁) := by
-  rw [Ordering.swap_then, Int.compare_swap, Nat.compare_swap]
-
-end Numeric.UnpackedFloat
-
-namespace Numeric.NDArray
-
-theorem concat_entry_lt {P p S x B b n : Nat} (hp : p < P) (hn : P * (n * B) ≤ S) (hx : x < n)
-    (hb : b < B) : p * (n * B) + (x * B + b) < S := by
-  have h1 := gatherAxis_off_bound (B := B) hx
-  have h2 := slab_bound (o := x * B + b) (len := 1) hn hp (by lia)
-  lia
-
-end Numeric.NDArray
-
-namespace Numeric.Storage
-
-theorem add_lt_of_add_three_lt {x s : Nat} (j : Nat) (hj : j ≤ 3) (h : x + 3 < s) : x + j < s := by
-  lia
-
-theorem row_lt_of_lt {s ao n k : Nat} (ha : ∀ k < n, ao + 3 * n + k < s) {r : Nat} (hr : r ≤ 3)
-    (hk : k < n) : ao + r * n + k < s := by
-  have := ha k hk
-  have : r * n ≤ 3 * n := Nat.mul_le_mul_right n hr
-  lia
-
-theorem div_lt_of_lt_mul' {k outer inner : Nat} (h : k < outer * inner) : k / inner < outer := by
-  have : 0 < inner := Nat.pos_of_ne_zero (by rintro rfl; simp at h)
-  exact (Nat.div_lt_iff_lt_mul this).2 h
-
-theorem mod_lt_of_lt_mul' {k outer inner : Nat} (h : k < outer * inner) : k % inner < inner := by
-  have : 0 < inner := Nat.pos_of_ne_zero (by rintro rfl; simp at h)
-  exact Nat.mod_lt _ this
-
-theorem block_pos_lt' {q outer n inner r : Nat} (hq : q < outer * inner) (hr : r < n) :
-    (q / inner * n + r) * inner + q % inner < outer * n * inner :=
-  block_pos_lt (div_lt_of_lt_mul' hq) hr (mod_lt_of_lt_mul' hq)
-
-theorem mem_block_iff {x o inner : Nat} (hi : 0 < inner) :
-    (o * inner ≤ x ∧ x < o * inner + inner) ↔ x / inner = o := by
-  rw [Nat.div_eq_iff hi]
-  generalize o * inner = y
-  lia
-
-theorem sub_eq_mod_of_div_eq {x o inner : Nat} (h : x / inner = o) : x - o * inner = x % inner := by
-  rw [Nat.mod_eq_sub_mul_div, h, Nat.mul_comm]
-
-theorem div_mod_lane {inner q r : Nat} (hr : r < inner) :
-    (q * inner + r) / inner = q ∧ (q * inner + r) % inner = r := by
-  have hI : 0 < inner := by lia
-  refine ⟨?_, ?_⟩
-  · rw [Nat.add_comm, Nat.add_mul_div_right _ _ hI, Nat.div_eq_of_lt hr, Nat.zero_add]
-  · rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hr]
-
-theorem lane_bound {outer L inner q r : Nat} (hq : q < outer) (hr : r < inner) :
-    (q * inner + r) * L + L ≤ outer * inner * L ∧ q * inner + r < outer * inner := by
-  have h1 : q * inner + r < outer * inner := by
-    have := Nat.mul_le_mul_right inner (Nat.succ_le_of_lt hq); rw [Nat.succ_mul] at this; lia
-  refine ⟨?_, h1⟩
-  have := Nat.mul_le_mul_right L (Nat.succ_le_of_lt h1); rw [Nat.succ_mul] at this; lia
-
-theorem div_lt_of_lt_mul3 {q outer L inner : Nat} (hq : q < outer * L * inner) :
-    q / inner / L < outer :=
-  div_lt_of_lt_mul' (div_lt_of_lt_mul' hq)
-
-theorem mod_lt_of_lt_mul3 {q outer L inner : Nat} (hq : q < outer * L * inner) :
-    q / inner % L < L :=
-  mod_lt_of_lt_mul' (div_lt_of_lt_mul' hq)
-
-theorem div_mod_block {o L t inner i : Nat} (ht : t < L) (hi : i < inner) :
-    ((o * L + t) * inner + i) / inner = o * L + t ∧ ((o * L + t) * inner + i) % inner = i ∧
-      (o * L + t) / L = o ∧ (o * L + t) % L = t := by
-  have hinner : 0 < inner := by lia
-  have hL : 0 < L := by lia
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · rw [Nat.mul_comm, Nat.mul_add_div hinner, Nat.div_eq_of_lt hi, Nat.add_zero]
-  · rw [Nat.mul_add_mod_of_lt hi]
-  · rw [Nat.mul_comm, Nat.mul_add_div hL, Nat.div_eq_of_lt ht, Nat.add_zero]
-  · rw [Nat.mul_add_mod_of_lt ht]
-
-/-- `inner` divides the positions below `outer * inner` into rows. -/
-theorem lt_mul_of_row {outer inner q l : Nat} (hq : q < outer) (hl : l < inner) :
-    q * inner + l < outer * inner := by
-  have : (q + 1) * inner ≤ outer * inner := Nat.mul_le_mul_right _ hq
-  rw [Nat.succ_mul] at this
-  lia
-
-theorem div_row {inner q l : Nat} (hl : l < inner) : (q * inner + l) / inner = q := by
-  rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt hl, Nat.zero_add]
-
-theorem mod_row {inner q l : Nat} (hl : l < inner) : (q * inner + l) % inner = l := by
-  rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hl]
-
-end Numeric.Storage
+end USize

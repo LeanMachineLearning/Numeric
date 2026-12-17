@@ -70,7 +70,7 @@ theorem wrapIndex_lt {n : Nat} {x : Int} (h1 : -(n : Int) ≤ x) (h2 : x < n) : 
 
 theorem allIn_iff (xs : Array Int) (lo hi : Int) :
     allIn xs lo hi = true ↔ ∀ x ∈ xs.toList, lo ≤ x ∧ x < hi := by
-  rw [allIn, ufold_eq_fold, fold_allIn xs lo hi xs.size (Nat.le_refl _)]
+  rw [allIn, ufold_eq_fold, Nat.fold_and_le_and_lt_eq_true_iff xs lo hi xs.size (Nat.le_refl _)]
   constructor
   · intro h x hx
     obtain ⟨i, hi', rfl⟩ := List.mem_iff_getElem.1 hx
@@ -137,7 +137,7 @@ theorem take_inBounds {a : NDArray α} {ind : NDArray Int} {axis : Nat} (hax : a
   obtain ⟨h1, -, h3⟩ := takeShape_parts hax' hj
   have hw := h.wrapIndex_lt hm
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax', Option.getD_some] at hw ⊢
-  conv => rhs; rw [← take_append_getElem_cons_drop a.shape hax']
+  conv => rhs; rw [← List.take_append_getElem_cons_drop a.shape hax']
   exact inBounds_append h1 ⟨hw, h3⟩
 
 theorem IndicesIn.wrapIndex_lt_toArray {ind : NDArray Int} {n : Nat} (h : IndicesIn ind n) {i : Nat}
@@ -263,10 +263,10 @@ of `ind`, wrapped. The slab base and the row start are computed once per slab an
       ufold M (fun i hi acc =>
         Storage.push acc (Storage.get src
           (base + wrapIndex N (ind[k0 + i]'(by
-            rw [hind, hB]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this)))
+            rw [hind, hB]; have := Nat.mul_add_mul_add_lt_mul_mul' (B := 1) hp hi Nat.one_pos; simpa using this)))
           (by
-            have := takeAlongSame_bound (B := 1) hp (hw (p * M + i) (by
-              rw [hind, hB]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this))
+            have := Nat.mul_mul_add_mul_add_lt_mul_mul (B := 1) hp (hw (p * M + i) (by
+              rw [hind, hB]; have := Nat.mul_add_mul_add_lt_mul_mul' (B := 1) hp hi Nat.one_pos; simpa using this))
               Nat.one_pos
             subst hB
             simp only [Nat.mul_one, Nat.add_zero] at this hsrc
@@ -279,8 +279,8 @@ of `ind`, wrapped. The slab base and the row start are computed once per slab an
       let k0 := (p * M + i) * B
       ufold B (fun b hb acc =>
         Storage.push acc (Storage.get src
-          (base + wrapIndex N (ind[k0 + b]'(by rw [hind]; exact takeAlongBuf_ind_lt hp hi hb)) * B + b)
-          (Nat.lt_of_lt_of_le (takeAlongSame_bound hp (hw _ _) hb) hsrc))) acc) acc)
+          (base + wrapIndex N (ind[k0 + b]'(by rw [hind]; exact Nat.mul_add_mul_add_lt_mul_mul' hp hi hb)) * B + b)
+          (Nat.lt_of_lt_of_le (Nat.mul_mul_add_mul_add_lt_mul_mul hp (hw _ _) hb) hsrc))) acc) acc)
     (Storage.empty (P * (M * B)))
 
 theorem toArray_takeAlongBuf (src : Storage.Buf α) (ind : Array Int) (P M B N : Nat)
@@ -291,9 +291,9 @@ theorem toArray_takeAlongBuf (src : Storage.Buf α) (ind : Array Int) (P M B N :
         (Storage.toArray src)[k / (M * B) * (N * B) + wrapIndex N (ind[k.val]'(by rw [hind]; exact k.isLt)) * B + k % B]'(by
           rw [← Storage.size_eq]
           have hk := k.isLt
-          have h1 := Storage.div_lt_of_lt_mul' hk
-          have h2 := Storage.mod_lt_of_lt_mul' (Storage.mod_lt_of_lt_mul' hk)
-          have := takeAlongSame_bound h1 (hw k (by rw [hind]; exact hk)) h2
+          have h1 := Nat.div_lt_of_lt_mul' hk
+          have h2 := Nat.mod_lt_of_lt_mul (Nat.mod_lt_of_lt_mul hk)
+          have := Nat.mul_mul_add_mul_add_lt_mul_mul h1 (hw k (by rw [hind]; exact hk)) h2
           rw [Nat.mod_mul_left_mod] at this
           lia)) := by
   unfold takeAlongBuf
@@ -303,10 +303,10 @@ theorem toArray_takeAlongBuf (src : Storage.Buf α) (ind : Array Int) (P M B N :
     simp only [ufold_eq_fold]
     rw [Storage.toArray_fold_chunks (K := M) P _ (fun p hp i hi =>
       (Storage.toArray src)[p * N + wrapIndex N (ind[p * M + i]'(by
-          rw [hind]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this))]'(by
+          rw [hind]; have := Nat.mul_add_mul_add_lt_mul_mul' (B := 1) hp hi Nat.one_pos; simpa using this))]'(by
         rw [← Storage.size_eq]
-        have := takeAlongSame_bound (B := 1) hp (hw _ (by
-          rw [hind]; have := takeAlongBuf_ind_lt (B := 1) hp hi Nat.one_pos; simpa using this))
+        have := Nat.mul_mul_add_mul_add_lt_mul_mul (B := 1) hp (hw _ (by
+          rw [hind]; have := Nat.mul_add_mul_add_lt_mul_mul' (B := 1) hp hi Nat.one_pos; simpa using this))
           Nat.one_pos
         simp only [Nat.mul_one, Nat.add_zero] at this hsrc
         exact Nat.lt_of_lt_of_le this hsrc))]
@@ -322,13 +322,13 @@ theorem toArray_takeAlongBuf (src : Storage.Buf α) (ind : Array Int) (P M B N :
   rw [Storage.toArray_fold_chunks (K := M * B) P _ (fun p hp r hr =>
     (Storage.toArray src)[p * (N * B) + wrapIndex N (ind[p * (M * B) + r]'(by
         rw [hind]
-        have := slab_bound (o := r) (len := 1) (Nat.le_refl (P * (M * B))) hp (by lia)
+        have := Nat.mul_add_add_le_of_mul_le (o := r) (len := 1) (Nat.le_refl (P * (M * B))) hp (by lia)
         generalize p * (M * B) = x at *
         lia)) * B + r % B]'(by
       rw [← Storage.size_eq]
-      have := takeAlongSame_bound hp (hw (p * (M * B) + r) (by
+      have := Nat.mul_mul_add_mul_add_lt_mul_mul hp (hw (p * (M * B) + r) (by
         rw [hind]
-        have := slab_bound (o := r) (len := 1) (Nat.le_refl (P * (M * B))) hp (by lia)
+        have := Nat.mul_add_add_le_of_mul_le (o := r) (len := 1) (Nat.le_refl (P * (M * B))) hp (by lia)
         generalize p * (M * B) = x at *
         lia)) (Nat.mod_lt r (Nat.pos_of_ne_zero (n := B) (by rintro rfl; simp at hr)))
       exact Nat.lt_of_lt_of_le this hsrc))]
@@ -342,9 +342,9 @@ theorem toArray_takeAlongBuf (src : Storage.Buf α) (ind : Array Int) (P M B N :
   · intro p hp acc
     rw [Storage.toArray_fold_chunks (K := B) M _ (fun i hi b hb =>
       (Storage.toArray src)[p * (N * B) + wrapIndex N (ind[(p * M + i) * B + b]'(by
-          rw [hind]; exact takeAlongBuf_ind_lt hp hi hb)) * B + b]'(by
+          rw [hind]; exact Nat.mul_add_mul_add_lt_mul_mul' hp hi hb)) * B + b]'(by
         rw [← Storage.size_eq]
-        have := takeAlongSame_bound hp (hw _ (by rw [hind]; exact takeAlongBuf_ind_lt hp hi hb)) hb
+        have := Nat.mul_mul_add_mul_add_lt_mul_mul hp (hw _ (by rw [hind]; exact Nat.mul_add_mul_add_lt_mul_mul' hp hi hb)) hb
         lia))]
     · congr 1
       apply Array.ext (by simp)
@@ -459,7 +459,7 @@ def maskPositions (mask : NDArray Bool) : Array Nat :=
 
 theorem toList_maskPositions (mask : NDArray Bool) :
     (maskPositions mask).toList = ((mask.toList.zipIdx.filter (·.1)).map (·.2)) := by
-  have := fold_maskPositions mask.toArray mask.shape.size (by simp)
+  have := Nat.toList_fold_ite_push mask.toArray mask.shape.size (by simp)
   rw [List.take_of_length_le (by simp)] at this
   simp only [maskPositions, ufold_eq_fold, NDArray.toList, Array.emptyWithCapacity_eq]
   exact this
@@ -495,7 +495,7 @@ def maskIndexBy (a : NDArray α) (mask : NDArray Bool) (h : a.shape.take mask.nd
       have e : a.shape.size = mask.shape.size * B := by
         rw [hB, ← h, ← size_append, List.take_append_drop]
       rw [e]
-      exact gatherAxis_off_bound (hpos k hk)⟩
+      exact Nat.mul_add_le_mul_of_lt (hpos k hk)⟩
 
 /-- Boolean-mask indexing `a[mask]`, for a mask with the shape of the leading axes of `a`: the
 subarrays of `a` at the positions where `mask` is true, in row-major order, along a new first axis.
@@ -562,7 +562,7 @@ is not shared. -/
   buf := Storage.scatterRows Q R (fun q hq => (blk q hq, (⟨q, hq⟩ : Fin Q)))
     (fun r l _ => r.1.1 * R + l) (fun r l hl => val r.2.1 r.2.2 l hl) a.buf
     (fun q hq l hl => by
-      have := Storage.lt_mul_of_row (blk q hq).2 hl
+      have := Nat.mul_add_lt_mul_of_lt_of_lt' (blk q hq).2 hl
       rw [a.size_buf, hC]; exact this)
   size_buf := by rw [Storage.size_scatterRows, a.size_buf]
 
@@ -595,7 +595,7 @@ theorem mask_size_eq {a : NDArray α} {mask : NDArray Bool} (h : a.shape.take ma
     a.scatterMask mask h pos hpos fun k hk l hl =>
       Storage.get vb.buf (k * R + l) (by
         rw [vb.size_buf, shape_broadcastIfNeeded, size_cons]
-        exact Storage.lt_mul_of_row hk hl)
+        exact Nat.mul_add_lt_mul_of_lt_of_lt' hk hl)
 
 /-- NumPy's `a[mask] = v`, for a mask with the shape of the leading axes of `a`: the subarrays of `a`
 at the positions where `mask` is true are replaced, in row-major order, by those of `v` broadcast to
@@ -680,11 +680,11 @@ of `ind`, in row-major order. -/
   a.scatterBlocks (Shape.size (a.shape.take axis) * n) (Shape.size (a.shape.take axis) * M)
     (Shape.size (a.shape.drop (axis + 1))) (indexArray_size_eq hax)
     (fun q hq => ⟨q / M * n + wrapIndex n (ind.toArray[q % M]'(by
-        rw [size_toArray]; exact Storage.mod_lt_of_lt_mul' hq)), by
-      have h1 := Storage.div_lt_of_lt_mul' hq
+        rw [size_toArray]; exact Nat.mod_lt_of_lt_mul hq)), by
+      have h1 := Nat.div_lt_of_lt_mul' hq
       have h2 := IndicesIn.wrapIndex_lt_toArray h (i := q % M) (by
-        rw [size_toArray]; exact Storage.mod_lt_of_lt_mul' hq)
-      exact Storage.lt_mul_of_row h1 h2⟩)
+        rw [size_toArray]; exact Nat.mod_lt_of_lt_mul hq)
+      exact Nat.mul_add_lt_mul_of_lt_of_lt' h1 h2⟩)
     val
 
 /-- NumPy's `a[:, …, :, ind] = v` with `axis` full slices first, for valid indices: the entries of `a`
@@ -705,7 +705,7 @@ the buffer of `a` is not shared. -/
       Storage.get vb.buf (q * R + l) (by
         rw [vb.size_buf, shape_broadcastIfNeeded, takeShape, size_append, size_append,
           ← Nat.mul_assoc]
-        exact Storage.lt_mul_of_row hq hl)
+        exact Nat.mul_add_lt_mul_of_lt_of_lt' hq hl)
 
 /-- NumPy's `a[:, …, :, ind] = x` for a scalar `x`, with `axis` full slices first, for valid indices:
 the entries of `a` selected as by `take a ind axis` are replaced by `x`. In place when the buffer of

@@ -122,8 +122,8 @@ theorem accumLoop_eq_fold {N : Nat} (op : (q : Nat) → q < N → β → α → 
     rw [accumLoop]
     have h : q < qEnd := by rw [USize.lt_iff_toNat_lt]; lia
     have hq1 : (q + 1).toNat = q.toNat + 1 :=
-      toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)
-    have hp1 : (p + 1).toNat = p.toNat + 1 := toNat_add_one_of_lt (by lia)
+      USize.toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)
+    have hp1 : (p + 1).toNat = p.toNat + 1 := USize.toNat_add_one_of_lt (by lia)
     simp only [h, ↓reduceDIte]
     rw [accumLoop_eq_fold op b qEnd hqEnd hb k (q + 1) (p + 1) _ _ (by lia),
       Nat.fold_congr (Nat.add_comm k 1),
@@ -166,13 +166,13 @@ theorem accumLoop4_eq_fold {N : Nat} (op : (q : Nat) → q < N → β → α →
     rw [accumLoop4]
     have h : q < qEnd := by rw [USize.lt_iff_toNat_lt]; lia
     have hq1 : (q + 1).toNat = q.toNat + 1 :=
-      toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)
-    have hp1 : (p + 1).toNat = p.toNat + 1 := toNat_add_one_of_lt (by lia)
-    have h₁ : (p + d).toNat = p.toNat + d.toNat := toNat_add_of_lt (by lia)
+      USize.toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)
+    have hp1 : (p + 1).toNat = p.toNat + 1 := USize.toNat_add_one_of_lt (by lia)
+    have h₁ : (p + d).toNat = p.toNat + d.toNat := USize.toNat_add_of_lt (by lia)
     have h₂ : (p + d + d).toNat = p.toNat + d.toNat + d.toNat := by
-      rw [toNat_add_of_lt (by lia), h₁]
+      rw [USize.toNat_add_of_lt (by lia), h₁]
     have h₃ : (p + d + d + d).toNat = p.toNat + d.toNat + d.toNat + d.toNat := by
-      rw [toNat_add_of_lt (by lia), h₂]
+      rw [USize.toNat_add_of_lt (by lia), h₂]
     simp only [h, ↓reduceDIte]
     rw [accumLoop4_eq_fold op b qEnd hqEnd hb d k (q + 1) (p + 1) _ _ (by lia),
       Nat.fold_congr (Nat.add_comm k 1), Nat.fold_add]
@@ -270,7 +270,7 @@ theorem toArray_fold_reduceRowStep (outer n inner r0 cnt : Nat)
       out).1 = Array.ofFn fun q : Fin (outer * inner) =>
         if q.1 < k then
           Nat.fold cnt (fun r _ acc => op q q.2 acc ((toArray b)[(q / inner * n + (r0 + r)) * inner +
-            q % inner]'(by rw [← size_eq]; exact Nat.lt_of_lt_of_le (block_pos_lt' q.2 (by lia)) hb)))
+            q % inner]'(by rw [← size_eq]; exact Nat.lt_of_lt_of_le (Nat.div_mul_add_mul_add_mod_lt_mul_mul q.2 (by lia)) hb)))
             (G q)
         else G q
   | 0, _ => by
@@ -303,7 +303,7 @@ theorem toArray_fold_reduceSliceStep (outer n inner r0 cnt : Nat)
     (hG : toArray out.1 = Array.ofFn fun q : Fin (outer * inner) =>
       if q.1 / inner = o then
         Nat.fold t0 (fun r _ acc => op q q.2 acc ((toArray b)[(q / inner * n + (r0 + r)) * inner +
-          q % inner]'(by rw [← size_eq]; exact Nat.lt_of_lt_of_le (block_pos_lt' q.2 (by lia)) hb)))
+          q % inner]'(by rw [← size_eq]; exact Nat.lt_of_lt_of_le (Nat.div_mul_add_mul_add_mod_lt_mul_mul q.2 (by lia)) hb)))
           (G q)
       else G q) :
     ∀ (t : Nat) (ht : t0 + t ≤ cnt),
@@ -313,7 +313,7 @@ theorem toArray_fold_reduceSliceStep (outer n inner r0 cnt : Nat)
         if q.1 / inner = o then
           Nat.fold (t0 + t) (fun r _ acc => op q q.2 acc ((toArray b)[(q / inner * n + (r0 + r)) *
             inner + q % inner]'(by
-              rw [← size_eq]; exact Nat.lt_of_lt_of_le (block_pos_lt' q.2 (by lia)) hb)))
+              rw [← size_eq]; exact Nat.lt_of_lt_of_le (Nat.div_mul_add_mul_add_mod_lt_mul_mul q.2 (by lia)) hb)))
             (G q)
         else G q
   | 0, _ => by
@@ -326,17 +326,17 @@ theorem toArray_fold_reduceSliceStep (outer n inner r0 cnt : Nat)
     generalize hc : Nat.fold t _ _ = c
     rw [hc] at ih
     unfold reduceSliceStep
-    rw [accumRow_eq_fold, toArray_fold_accumStep _ _ _ _ _ _ ih _ (mul_add_le_mul_of_lt ho)
-      (Nat.le_trans (block_row_le ho (by lia)) hb)]
+    rw [accumRow_eq_fold, toArray_fold_accumStep _ _ _ _ _ _ ih _ (Nat.mul_add_le_mul_of_lt ho)
+      (Nat.le_trans (Nat.mul_add_mul_add_le_mul_mul ho (by lia)) hb)]
     congr 1
     funext q
     have hi : 0 < inner := Nat.pos_of_ne_zero (by rintro rfl; have := q.2; simp at this)
     by_cases hq : q.1 / inner = o
-    · have hm : o * inner ≤ q.1 ∧ q.1 < o * inner + inner := (mem_block_iff hi).2 hq
+    · have hm : o * inner ≤ q.1 ∧ q.1 < o * inner + inner := (Nat.mul_le_and_lt_mul_add_iff_div_eq hi).2 hq
       simp only [hm, ↓reduceDIte, hq, ↓reduceIte, and_self, Nat.add_succ, Nat.fold_succ]
       congr 2
-      rw [sub_eq_mod_of_div_eq hq]
-    · have hm : ¬ (o * inner ≤ q.1 ∧ q.1 < o * inner + inner) := fun h => hq ((mem_block_iff hi).1 h)
+      rw [Nat.sub_mul_eq_mod_of_div_eq hq]
+    · have hm : ¬ (o * inner ≤ q.1 ∧ q.1 < o * inner + inner) := fun h => hq ((Nat.mul_le_and_lt_mul_add_iff_div_eq hi).1 h)
       simp only [hm, ↓reduceDIte, hq, ↓reduceIte]
 
 theorem toArray_fold_reduceQuadStep (outer n inner r0 cnt : Nat)
@@ -351,7 +351,7 @@ theorem toArray_fold_reduceQuadStep (outer n inner r0 cnt : Nat)
           Nat.fold (g * 4) (fun r _ acc => op q q.2 acc ((toArray b)[(q / inner * n + (r0 + r)) *
             inner + q % inner]'(by
               have := Nat.div_add_mod' cnt 4
-              rw [← size_eq]; exact Nat.lt_of_lt_of_le (block_pos_lt' q.2 (by lia)) hb)))
+              rw [← size_eq]; exact Nat.lt_of_lt_of_le (Nat.div_mul_add_mul_add_mod_lt_mul_mul q.2 (by lia)) hb)))
             (G q)
         else G q
   | 0, _ => by
@@ -365,19 +365,19 @@ theorem toArray_fold_reduceQuadStep (outer n inner r0 cnt : Nat)
     generalize hc : Nat.fold g _ _ = c
     rw [hc] at ih
     unfold reduceQuadStep
-    have hrow := block_row_le (inner := inner) ho (show r0 + 4 * g + 3 < n by lia)
+    have hrow := Nat.mul_add_mul_add_le_mul_mul (inner := inner) ho (show r0 + 4 * g + 3 < n by lia)
     rw [show o * n + (r0 + 4 * g + 3) = o * n + (r0 + 4 * g) + 3 by lia, Nat.add_mul] at hrow
-    rw [accumRow4_eq_fold, toArray_fold_accumStep4 _ _ _ _ _ _ _ ih _ (mul_add_le_mul_of_lt ho)
+    rw [accumRow4_eq_fold, toArray_fold_accumStep4 _ _ _ _ _ _ _ ih _ (Nat.mul_add_le_mul_of_lt ho)
       (by lia)]
     congr 1
     funext q
     have hi : 0 < inner := Nat.pos_of_ne_zero (by rintro rfl; have := q.2; simp at this)
     by_cases hq : q.1 / inner = o
-    · have hm : o * inner ≤ q.1 ∧ q.1 < o * inner + inner := (mem_block_iff hi).2 hq
+    · have hm : o * inner ≤ q.1 ∧ q.1 < o * inner + inner := (Nat.mul_le_and_lt_mul_add_iff_div_eq hi).2 hq
       simp only [hm, ↓reduceDIte, hq, ↓reduceIte, and_self]
       rw [Nat.fold_congr (show (g + 1) * 4 = g * 4 + 3 + 1 by lia), Nat.fold_succ, Nat.fold_succ,
         Nat.fold_succ, Nat.fold_succ]
-      have hmod := sub_eq_mod_of_div_eq hq
+      have hmod := Nat.sub_mul_eq_mod_of_div_eq hq
       have e : ∀ j, (o * n + (r0 + (g * 4 + j))) * inner = (o * n + (r0 + 4 * g)) * inner + j * inner := by
         intro j
         rw [show o * n + (r0 + (g * 4 + j)) = o * n + (r0 + 4 * g) + j by lia, Nat.add_mul]
@@ -393,7 +393,7 @@ theorem toArray_fold_reduceQuadStep (outer n inner r0 cnt : Nat)
               rw [hmod, e 1]; generalize (o * n + (r0 + 4 * g)) * inner = A; lia) _
         · exact hX (by rw [hmod, e 2]; generalize (o * n + (r0 + 4 * g)) * inner = A; lia) _
       · exact hX (by rw [hmod, e 3]; generalize (o * n + (r0 + 4 * g)) * inner = A; lia) _
-    · have hm : ¬ (o * inner ≤ q.1 ∧ q.1 < o * inner + inner) := fun h => hq ((mem_block_iff hi).1 h)
+    · have hm : ¬ (o * inner ≤ q.1 ∧ q.1 < o * inner + inner) := fun h => hq ((Nat.mul_le_and_lt_mul_add_iff_div_eq hi).1 h)
       simp only [hm, ↓reduceDIte, hq, ↓reduceIte]
 
 theorem toArray_reduceBlock (outer n inner r0 cnt : Nat)
@@ -402,7 +402,7 @@ theorem toArray_reduceBlock (outer n inner r0 cnt : Nat)
     toArray (reduceBlock outer n inner r0 cnt op b hr hb out hout) =
       Array.ofFn fun q : Fin (outer * inner) =>
         Nat.fold cnt (fun r _ acc => op q q.2 acc ((toArray b)[(q / inner * n + (r0 + r)) * inner +
-            q % inner]'(by rw [← size_eq]; exact Nat.lt_of_lt_of_le (block_pos_lt' q.2 (by lia)) hb)))
+            q % inner]'(by rw [← size_eq]; exact Nat.lt_of_lt_of_le (Nat.div_mul_add_mul_add_mod_lt_mul_mul q.2 (by lia)) hb)))
           ((toArray out)[q]'(by rw [← size_eq, hout]; exact q.2)) := by
   have hG : toArray out = Array.ofFn fun q : Fin (outer * inner) =>
       (toArray out)[q]'(by rw [← size_eq, hout]; exact q.2) := by
@@ -435,7 +435,7 @@ theorem toArray_reduceBlock (outer n inner r0 cnt : Nat)
           if q.1 / inner < k then
             Nat.fold cnt (fun r _ acc => op q q.2 acc ((toArray b)[(q / inner * n + (r0 + r)) *
               inner + q % inner]'(by
-                rw [← size_eq]; exact Nat.lt_of_lt_of_le (block_pos_lt' q.2 (by lia)) hb)))
+                rw [← size_eq]; exact Nat.lt_of_lt_of_le (Nat.div_mul_add_mul_add_mod_lt_mul_mul q.2 (by lia)) hb)))
               ((toArray out)[q]'(by rw [← size_eq, hout]; exact q.2))
           else (toArray out)[q]'(by rw [← size_eq, hout]; exact q.2) := by
       intro k
@@ -460,7 +460,7 @@ theorem toArray_reduceBlock (outer n inner r0 cnt : Nat)
     rw [key outer (Nat.le_refl _)]
     congr 1
     funext q
-    simp only [div_lt_of_lt_mul' q.2, ↓reduceIte]
+    simp only [Nat.div_lt_of_lt_mul' q.2, ↓reduceIte]
 
 end Storage
 
@@ -716,7 +716,7 @@ theorem getElem_toArray_fiber_block (a : NDArray α) (m : List Bool) (hm : m.len
           have hr' : r < blockMid a.shape p c := by
             rw [size_toArray, shape_fiber, hb, reducedShape_blockMask (by lia)] at hr
             exact hr
-          exact block_pos_lt h1 hr' h2) := by
+          exact Nat.mul_add_mul_add_lt_mul_mul h1 hr' h2) := by
   have hl := le_length_of_eq_blockMask hb
   have hm' : m.length = a.shape.length := hm
   have hr' : r < Shape.size (reducedShape m a.shape) := by
@@ -860,7 +860,7 @@ theorem reduceFold_eq (op : β → α → β) (init : β) (a : NDArray α) (m : 
       apply NDArray.ext (by simp)
       intro j h1 h2
       rw [getElem_reduceBlockWith, getElem_reduce, foldl_eq,
-        foldl_eq_fold_of_size _ _ (size_toArray_fiber_block hm hb _)]
+        Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _)]
       simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
     · unfold reduce
       simp only [h, Bool.false_eq_true, ↓reduceIte]
@@ -1156,7 +1156,7 @@ theorem getElem_all (a : NDArray Bool) {axis : Option (List Int)} {m : List Bool
       (inBounds_reduceKept (shape_all a h keepdims ▸ hj))).toList.all id := by
   rw [getElem_of_eq (all_eq_reduceAxes a axis keepdims),
     getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
-  rw [foldl_and_eq_all, Bool.true_and]
+  rw [List.foldl_and_eq_and_all, Bool.true_and]
   rfl
 
 /-- The shape of `any`: that of the reduction along the axes. -/
@@ -1173,7 +1173,7 @@ theorem getElem_any (a : NDArray Bool) {axis : Option (List Int)} {m : List Bool
       (inBounds_reduceKept (shape_any a h keepdims ▸ hj))).toList.any id := by
   rw [getElem_of_eq (any_eq_reduceAxes a axis keepdims),
     getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
-  rw [foldl_or_eq_any, Bool.false_or]
+  rw [List.foldl_or_eq_or_any, Bool.false_or]
   rfl
 
 end NDArray

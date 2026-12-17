@@ -26,9 +26,9 @@ their code needs, are in `Numeric.NDArray.Statistics`.
 
 The theorems on the order of the results assume `LawfulNaNOrder α` (`Numeric.Spec.FloatOrder`): the
 order laws of IEEE 754, where a NaN is an element `x` with `(x == x) = false` (for floats, exactly
-the `x` with `x.isNaN`, by `Float.beq_self`). The integer types, `Bool`, `Float` and `Float32` satisfy
-them, and so do `Complex Float` and `Complex Float32` with NumPy's lexicographic order, a complex
-number being NaN when a part is (`LawfulNaNOrder.complex`).
+the `x` with `x.isNaN`, by `Float.beq_self_eq_not_isNaN`). The integer types, `Bool`, `Float` and
+`Float32` satisfy them, and so do `Complex Float` and `Complex Float32` with NumPy's lexicographic
+order, a complex number being NaN when a part is (`LawfulNaNOrder.complex`).
 
 ## Maximum and minimum
 
@@ -431,7 +431,7 @@ theorem foldFirstList_mem (f : α → α → α) (hf : ∀ a b, f a b = a ∨ f 
     {l : List α} (hl : l ≠ []) : foldFirstList f init l ∈ l := by
   cases l with
   | nil => contradiction
-  | cons x xs => exact foldl_mem_of_select f hf x xs
+  | cons x xs => exact List.foldl_mem_cons_of_eq_or_eq f hf x xs
 
 end Lists
 
@@ -708,13 +708,14 @@ theorem LawfulNaNOrder.complex (α : Type) [ComplexFloat α] [LawfulNaNOrder α]
 /-- NumPy's order on `Complex Float` satisfies the order laws, a NaN being a number with a NaN part.
 So the theorems on `max?`, `min?`, `argmax?` and `argmin?` apply to complex arrays. -/
 instance : LawfulNaNOrder (Complex Float) :=
-  LawfulNaNOrder.complex Float (fun x => by show x.isNaN = _; rw [Float.beq_self]; simp)
-    Float.beq_iff_le_and_le
+  LawfulNaNOrder.complex Float
+    (fun x => by show x.isNaN = _; rw [Float.beq_self_eq_not_isNaN]; simp) Float.beq_iff_le_and_le
 
 /-- NumPy's order on `Complex Float32` satisfies the order laws, a NaN being a number with a NaN
 part. -/
 instance : LawfulNaNOrder (Complex Float32) :=
-  LawfulNaNOrder.complex Float32 (fun x => by show x.isNaN = _; rw [Float32.beq_self]; simp)
+  LawfulNaNOrder.complex Float32
+    (fun x => by show x.isNaN = _; rw [Float32.beq_self_eq_not_isNaN]; simp)
     Float32.beq_iff_le_and_le
 
 /-! ### Kernels of the cumulative folds -/
@@ -736,8 +737,8 @@ theorem shiftLoop_eq_fold {N : Nat} (f : α → α → α) (hN : N < USize.size)
   | k + 1, q, p, hp, out, hk => by
     rw [shiftLoop]
     have h : q < qEnd := by rw [USize.lt_iff_toNat_lt]; lia
-    have hq1 : (q + 1).toNat = q.toNat + 1 := toNat_add_one_of_lt (by lia)
-    have hp1 : (p + 1).toNat = p.toNat + 1 := toNat_add_one_of_lt (by lia)
+    have hq1 : (q + 1).toNat = q.toNat + 1 := USize.toNat_add_one_of_lt (by lia)
+    have hp1 : (p + 1).toNat = p.toNat + 1 := USize.toNat_add_one_of_lt (by lia)
     simp only [h, ↓reduceDIte]
     rw [shiftLoop_eq_fold f hN qEnd hqEnd k (q + 1) (p + 1) _ _ (by lia),
       Nat.fold_congr (Nat.add_comm k 1), Nat.fold_add]
@@ -761,7 +762,7 @@ theorem scanLoop_eq_fold {N : Nat} (f : α → α → α) (hN : N < USize.size) 
   | k + 1, q, acc, out, hk, hq1, hacc => by
     rw [scanLoop]
     have h : q < qEnd := by rw [USize.lt_iff_toNat_lt]; lia
-    have hq1' : (q + 1).toNat = q.toNat + 1 := toNat_add_one_of_lt (by lia)
+    have hq1' : (q + 1).toNat = q.toNat + 1 := USize.toNat_add_one_of_lt (by lia)
     simp only [h, ↓reduceDIte]
     rw [scanLoop_eq_fold f hN qEnd hqEnd k (q + 1) _ _ (by lia) (by lia) (by
         simp only [toArray_set, get_eq', hq1', Nat.add_sub_cancel, Array.getElem_set_self]),
@@ -807,11 +808,11 @@ def scanEntry (f : α → α → α) (outer L inner tStart : Nat) (X : Array α)
   if h : q / inner % L < tStart then X[q]
   else Nat.fold (q / inner % L + 1 - tStart) (fun u _ acc => f acc (X[(q / inner / L * L +
       (tStart + u)) * inner + q % inner]'(by
-        rw [hX]; exact block_pos_lt (div_lt_of_lt_mul3 hq)
-          (by have := mod_lt_of_lt_mul3 hq; lia) (mod_lt_of_lt_mul' hq))))
+        rw [hX]; exact Nat.mul_add_mul_add_lt_mul_mul (Nat.div_div_lt_of_lt_mul_mul hq)
+          (by have := Nat.div_mod_lt_of_lt_mul_mul hq; lia) (Nat.mod_lt_of_lt_mul hq))))
     (X[(q / inner / L * L + (tStart - 1)) * inner + q % inner]'(by
-        rw [hX]; exact block_pos_lt (div_lt_of_lt_mul3 hq)
-          (by have := mod_lt_of_lt_mul3 hq; lia) (mod_lt_of_lt_mul' hq)))
+        rw [hX]; exact Nat.mul_add_mul_add_lt_mul_mul (Nat.div_div_lt_of_lt_mul_mul hq)
+          (by have := Nat.div_mod_lt_of_lt_mul_mul hq; lia) (Nat.mod_lt_of_lt_mul hq)))
 
 theorem eq_block (q L inner : Nat) :
     q = (q / inner / L * L + q / inner % L) * inner + q % inner := by
@@ -821,12 +822,15 @@ omit [Storage α] in
 /-- `scanEntry` at the position of entry `i` of row `t` of block `o`. -/
 theorem scanEntry_mk (f : α → α → α) (outer L inner tStart : Nat) (X : Array α)
     (hX : X.size = outer * L * inner) {o t i : Nat} (ho : o < outer) (ht : t < L) (hi : i < inner) :
-    scanEntry f outer L inner tStart X hX ((o * L + t) * inner + i) (block_pos_lt ho ht hi) =
-      if h : t < tStart then X[(o * L + t) * inner + i]'(by rw [hX]; exact block_pos_lt ho ht hi)
+    scanEntry f outer L inner tStart X hX ((o * L + t) * inner + i) (Nat.mul_add_mul_add_lt_mul_mul ho ht hi) =
+      if h : t < tStart then X[(o * L + t) * inner + i]'(by rw [hX]; exact Nat.mul_add_mul_add_lt_mul_mul ho ht hi)
       else Nat.fold (t + 1 - tStart) (fun u _ acc => f acc (X[(o * L + (tStart + u)) * inner + i]'(by
-          rw [hX]; exact block_pos_lt ho (by lia) hi)))
-        (X[(o * L + (tStart - 1)) * inner + i]'(by rw [hX]; exact block_pos_lt ho (by lia) hi)) := by
-  obtain ⟨h1, h2, h3, h4⟩ := div_mod_block (o := o) ht hi
+          rw [hX]; exact Nat.mul_add_mul_add_lt_mul_mul ho (by lia) hi)))
+        (X[(o * L + (tStart - 1)) * inner + i]'(by rw [hX]; exact Nat.mul_add_mul_add_lt_mul_mul ho (by lia) hi)) := by
+  have h1 : ((o * L + t) * inner + i) / inner = o * L + t := Nat.mul_add_div_of_lt hi
+  have h2 : ((o * L + t) * inner + i) % inner = i := Nat.mul_add_mod_of_lt hi
+  have h3 : (o * L + t) / L = o := Nat.mul_add_div_of_lt ht
+  have h4 : (o * L + t) % L = t := Nat.mul_add_mod_of_lt ht
   unfold scanEntry
   have e : ((o * L + t) * inner + i) / inner % L = t := by rw [h1, h4]
   split
@@ -849,9 +853,9 @@ theorem scanEntry_step (f : α → α → α) (outer L inner tStart : Nat) (htS 
     scanEntry f outer L inner tStart X hX q hq =
       f (scanEntry f outer L inner tStart X hX (q - inner) (by lia))
         (X[q]'(by rw [hX]; exact hq)) := by
-  have ho := div_lt_of_lt_mul3 hq
-  have htL := mod_lt_of_lt_mul3 hq
-  have hi : q % inner < inner := mod_lt_of_lt_mul' hq
+  have ho := Nat.div_div_lt_of_lt_mul_mul hq
+  have htL := Nat.div_mod_lt_of_lt_mul_mul hq
+  have hi : q % inner < inner := Nat.mod_lt_of_lt_mul hq
   have hq' := eq_block q L inner
   generalize q / inner / L = o at ho hq' ht htL
   generalize q / inner % L = t at ho hq' ht htL
@@ -866,7 +870,7 @@ theorem scanEntry_step (f : α → α → α) (outer L inner tStart : Nat) (htS 
   rw [scanEntry_mk f outer L inner tStart X hX ho htL hi]
   have hsub : scanEntry f outer L inner tStart X hX ((o * L + t) * inner + i - inner) (by lia) =
       scanEntry f outer L inner tStart X hX ((o * L + (t - 1)) * inner + i)
-        (block_pos_lt ho (by lia) hi) := by
+        (Nat.mul_add_mul_add_lt_mul_mul ho (by lia) hi) := by
     congr 1
   rw [hsub, scanEntry_mk f outer L inner tStart X hX ho (by lia) hi]
   simp only [show ¬ t < tStart by lia, ↓reduceDIte]
@@ -988,8 +992,8 @@ theorem toArray_fold_scanBlockStep (f : α → α → α) (outer L inner tStart 
       rw [toArray_skip_scan f outer L inner tStart _ _ k tStart (by lia) (Nat.le_refl _)] at ih
       rw [shiftRange_eq_fold, toArray_fold_shiftStep_scan f outer L inner tStart htS _ _
         ((k * L + tStart) * inner) ((k * L + (tStart - 1)) * inner) (by
-          rw [← Nat.succ_mul]; congr 1; lia) c ih _ (scan_bound (by lia) (by lia))
-          (scan_bound (by lia) (by lia)) ?_]
+          rw [← Nat.succ_mul]; congr 1; lia) c ih _ (Nat.mul_add_mul_add_mul_le_mul_mul (by lia) (by lia))
+          (Nat.mul_add_mul_add_mul_le_mul_mul (by lia) (by lia)) ?_]
       · congr 1
         funext q
         have e : (k * L + tStart) * inner + (L - tStart) * inner = (k + 1) * L * inner := by
@@ -1050,7 +1054,7 @@ theorem argLoop_eq_foldl (better : α → α → Bool) (b : Buf α) (pEnd : USiz
     rw [argLoop]
     have h : p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
     have hp1 : (p + 1).toNat = p.toNat + 1 :=
-      toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)
+      USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)
     simp only [h, ↓reduceDIte, List.ofFn_succ, List.foldl_cons, argBestStep, get_eq',
       Fin.val_zero, Nat.add_zero, Fin.val_succ]
     split
@@ -1712,7 +1716,7 @@ theorem getElem_meanBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.nd
   simp only [meanBlock, getElem_mapInPlace]
   rw [getElem_reduceBlockWith]
   unfold meanAll
-  rw [foldl_eq, foldl_eq_fold_of_size _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
+  rw [foldl_eq, Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
     ← size_toArray, size_toArray_fiber_block hm hb]
   simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
 
@@ -1748,7 +1752,7 @@ theorem varMask_eq (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (c 
       rw [getElem_mapInPlace, getElem_reduceBlockWith, getElem_reduce]
       unfold varAll
       simp only [← hμ]
-      rw [foldl_eq, foldl_eq_fold_of_size _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
+      rw [foldl_eq, Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
         ← size_toArray, size_toArray_fiber_block hm hb]
       simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
       rfl
@@ -1815,7 +1819,7 @@ theorem inBounds_set_parts {s : Shape} {k x : Nat} (hk : k < s.length) {j : List
   have hjk := lt_length_of_inBounds_set hk hj
   have hl := hj.length_eq
   rw [List.length_set] at hl
-  rw [set_eq_take_append_drop hk, eq_take_append_getElem_drop hjk] at hj
+  rw [List.set_eq_take_append_singleton_append_drop hk, eq_take_append_getElem_drop hjk] at hj
   exact ⟨(hj.append_left (by simp; lia)).append_left (by simp; lia), hj.append_right (by simp; lia)⟩
 
 /-- The position of a multi-index of `s.set k x`: its coordinates before `k`, at `k` and after `k`
@@ -1828,7 +1832,7 @@ theorem flatIndex_set_block {s : Shape} {k : Nat} (hk : k < s.length) (x : Nat) 
   have hjk := lt_length_of_inBounds_set hk hj
   have hl := hj.length_eq
   rw [List.length_set] at hl
-  conv => lhs; rw [set_eq_take_append_drop hk, eq_take_append_getElem_drop hjk]
+  conv => lhs; rw [List.set_eq_take_append_singleton_append_drop hk, eq_take_append_getElem_drop hjk]
   rw [flatIndex_append (by simp; lia), flatIndex_append (by simp; lia)]
   simp [blockInner]
 
@@ -1851,7 +1855,7 @@ theorem getElem_line_block (a : NDArray α) (k : Nat) (hk : k < a.ndim) (j : Lis
         flatIndex (a.shape.drop (k + 1)) (j.drop (k + 1))]'(by
           have hp := inBounds_set_parts hk hj
           rw [size_toArray, size_eq_block a.shape k 1, blockMid_one hk]
-          exact block_pos_lt (flatIndex_lt hp.1) (by simpa using hr) (flatIndex_lt hp.2)) := by
+          exact Nat.mul_add_mul_add_lt_mul_mul (flatIndex_lt hp.1) (by simpa using hr) (flatIndex_lt hp.2)) := by
   have hr' : r < a.shape[k] := by simpa using hr
   rw [getElem_line, getElem_eq_toArray]
   have hjr : InBounds (j.set k r) a.shape := inBounds_set_of_lt hk hj hr'
@@ -1898,11 +1902,11 @@ theorem getElem_toArray_withInitialRows (a : NDArray α) (init : α) (outer L in
     (Storage.toArray (a.withInitialRows init outer L inner h))[(o * (L + 1) + t) * inner + i]'(by
         simp only [withInitialRows, Storage.toArray_ofFn2, Array.size_ofFn]
         rw [← Nat.mul_assoc]
-        exact block_pos_lt ho ht hi) =
+        exact Nat.mul_add_mul_add_lt_mul_mul ho ht hi) =
       if h0 : t = 0 then init
       else a.toArray[(o * L + (t - 1)) * inner + i]'(by
-        rw [size_toArray, h]; exact block_pos_lt ho (by lia) hi) := by
-  have hti : t * inner + i < (L + 1) * inner := lt_mul_of_lt_of_lt ht hi
+        rw [size_toArray, h]; exact Nat.mul_add_mul_add_lt_mul_mul ho (by lia) hi) := by
+  have hti : t * inner + i < (L + 1) * inner := Nat.mul_add_lt_mul_of_lt_of_lt' ht hi
   have e : (o * (L + 1) + t) * inner + i = (L + 1) * inner * o + (t * inner + i) := by
     rw [Nat.add_mul, Nat.mul_comm ((L + 1) * inner) o, Nat.mul_assoc]
     lia
@@ -1954,7 +1958,7 @@ theorem getElem_cumulative (f : α → α → α) (init : α) (a : NDArray α) (
         a.toArray[(flatIndex (a.shape.take k) (j.take k) * a.shape[k] + r) * blockInner a.shape k 1 +
           flatIndex (a.shape.drop (k + 1)) (j.drop (k + 1))]'(by
             rw [size_toArray, size_eq_block a.shape k 1, blockMid_one hk]
-            exact block_pos_lt ho hr hi) := by
+            exact Nat.mul_add_mul_add_lt_mul_mul ho hr hi) := by
     intro r hr
     rw [getElem_line_block]
     simp only [e1, e2]
