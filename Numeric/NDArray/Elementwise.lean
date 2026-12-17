@@ -27,6 +27,8 @@ arrays of complex numbers.
   the hypothesis that the shapes broadcast to `r`. The checked version of a binary function `f` with
   scalar function `g` is `zipWith? g`, specified by `zipWith?_eq` and `zipWith?_eq_none`.
 * `NDArray.where` and `NDArray.clip` broadcast three arrays together, with `zipWith3!`.
+  `zipWith3` is a specification, an `ofFn` over `broadcastIndex`; its code is `zipWith3Impl`
+  (`zipWith3_eq_zipWith3Impl`), row by row with `zipWith3Rows`.
 
 The scalar functions come from the classes of `Numeric.Scalar.Ops`: `NumOps` (integers and floats),
 `FloatOps` (floats), `BitOps` (integers and booleans) and `ShiftOps` (integers), and from the
@@ -147,7 +149,29 @@ row, without materializing the broadcast arrays. -/
     size_buf := by
       rw [Storage.size_eq, Storage.toArray_ofFn2, Array.size_ofFn, size_eq_size_dropLast_mul hr] }
 
-/-- `zipWith3` through `ofFn`, used for 0-dimensional results. -/
+@[simp] theorem shape_zipWith3Rows (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
+    (c : NDArray γ) (r : Shape) (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r)
+    (hc : BroadcastsTo c.shape r) (hr : r ≠ []) : (zipWith3Rows f a b c r ha hb hc hr).shape = r := by
+  rfl
+
+theorem getElem_zipWith3Rows (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
+    (c : NDArray γ) (r : Shape) (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r)
+    (hc : BroadcastsTo c.shape r) (hr : r ≠ []) (j : List Nat)
+    (hj : InBounds j (zipWith3Rows f a b c r ha hb hc hr).shape) :
+    (zipWith3Rows f a b c r ha hb hc hr)[j] =
+      f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex ha (by simpa using hj)))
+        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex hb (by simpa using hj)))
+        (c[broadcastIndex c.shape j]'(inBounds_broadcastIndex hc (by simpa using hj))) := by
+  have hj' : InBounds j r := by simpa using hj
+  rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b),
+    getElem_eq_toArray (a := c)]
+  simp only [toArray, zipWith3Rows, Storage.toArray_ofFn2, Array.getElem_ofFn, Storage.get_eq']
+  congr 1
+  · exact getElem_congr_idx (bcastPos_flatIndex ha.1 hr hj')
+  · exact getElem_congr_idx (bcastPos_flatIndex hb.1 hr hj')
+  · exact getElem_congr_idx (bcastPos_flatIndex hc.1 hr hj')
+
+/-- `zipWith3` through `ofFn`, used by `zipWith3Impl` for 0-dimensional results. -/
 @[specialize] def zipWith3Gen (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ)
     (r : Shape) (h : broadcastShapes3 a.shape b.shape c.shape = some r) : NDArray δ :=
   ofFn r fun j hj =>
@@ -158,12 +182,39 @@ row, without materializing the broadcast arrays. -/
       (c[broadcastIndex c.shape j]'(inBounds_broadcastIndex
         (broadcastsTo_of_broadcastShapes3 h).2.2 hj))
 
-/-- Combines `a`, `b` and `c` entry by entry, after broadcasting them to their common shape `r`. -/
-@[specialize] def zipWith3 (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ)
-    (r : Shape) (h : broadcastShapes3 a.shape b.shape c.shape = some r) : NDArray δ :=
+/-- Combines `a`, `b` and `c` entry by entry, after broadcasting them to their common shape `r`:
+the entry at `j` is `f` of the entries of `a`, `b` and `c` at their broadcast indices
+`broadcastIndex _ j`. This is the specification; the code is `zipWith3Impl`
+(`zipWith3_eq_zipWith3Impl`). -/
+@[expose] noncomputable def zipWith3 (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
+    (c : NDArray γ) (r : Shape) (h : broadcastShapes3 a.shape b.shape c.shape = some r) :
+    NDArray δ :=
+  ofFn r fun j hj =>
+    f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex
+        (broadcastsTo_of_broadcastShapes3 h).1 hj))
+      (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex
+        (broadcastsTo_of_broadcastShapes3 h).2.1 hj))
+      (c[broadcastIndex c.shape j]'(inBounds_broadcastIndex
+        (broadcastsTo_of_broadcastShapes3 h).2.2 hj))
+
+/-- `zipWith3`, row by row (`zipWith3Rows`), or through `ofFn` for a 0-dimensional result. -/
+@[specialize] def zipWith3Impl (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
+    (c : NDArray γ) (r : Shape) (h : broadcastShapes3 a.shape b.shape c.shape = some r) :
+    NDArray δ :=
   if hr : r = [] then zipWith3Gen f a b c r h
   else zipWith3Rows f a b c r (broadcastsTo_of_broadcastShapes3 h).1
     (broadcastsTo_of_broadcastShapes3 h).2.1 (broadcastsTo_of_broadcastShapes3 h).2.2 hr
+
+/-- The code of `zipWith3` computes `zipWith3`. -/
+@[csimp] theorem zipWith3_eq_zipWith3Impl : @zipWith3 = @zipWith3Impl := by
+  funext α β γ δ _ _ _ _ f a b c r h
+  unfold zipWith3Impl
+  split
+  · rfl
+  · apply NDArray.ext (by simp [zipWith3])
+    intro j _ _
+    rw [getElem_zipWith3Rows]
+    simp only [zipWith3, getElem_ofFn]
 
 /-- Combines `a`, `b` and `c` entry by entry, after broadcasting them to their common shape, or
 returns `none` if their shapes do not broadcast together. -/
