@@ -22,6 +22,20 @@ import all Numeric.NDArray.Sort
 The theorems about the definitions of `Numeric.NDArray.Set`: the shapes and the entries of their
 results, when they succeed, and their other properties. The definitions, and the lemmas
 their code needs, are in `Numeric.NDArray.Set`.
+
+* Unique values: `uniqueValuesBy_eq`, `uniqueIndicesBy_eq`, `uniqueCountsBy_eq` (1-dimensional
+  arrays of the lists `uniqueValuesList`, …), `shape_uniqueInverseBy`, `getElem_uniqueInverseBy`;
+  `uniqueAll_values`, …, `uniqueValues_eq`, `uniqueCounts_eq`, `uniqueInverse_eq` for NumPy's
+  order.
+* The values: sorted (`pairwise_uniqueValuesBy`), entries of the array
+  (`mem_toList_of_mem_uniqueValuesBy`), and, for a lawful `==` and an order, exactly the entries
+  (`mem_uniqueValuesBy_iff`) without duplicates (`nodup_uniqueValuesBy`).
+* The inverse indices give back the array: `beq_uniqueValuesBy_uniqueInverseBy` (for an equivalence
+  `==`), `getElem_uniqueValuesBy_uniqueInverseBy` (for a lawful `==`), `mem_runs_uniqueInverseBy`
+  (for any `==`, such as that of floats).
+* The counts: `getElem_uniqueCountsBy` (for a lawful `==` and an order, the number of entries equal
+  to the value), `sum_uniqueCounts`. The indices: `getElem_uniqueIndices`.
+* `isin`: `shape_isin`, `getElem_isin`, `getElem_isinBy_false`.
 -/
 
 public section
@@ -116,6 +130,7 @@ theorem not_rel_runs (l : List β) (k : Nat) (hk : k + 1 < (runs r l).length) :
           simpa [runLast, List.getLast?_cons] using this
         | succ k => simpa using this
 
+/-- The run numbers are below the number of runs. -/
 theorem runNumbers_lt (rs : List (β × List β)) (q : Nat) (hq : q < (runNumbers rs).length) :
     (runNumbers rs)[q] < rs.length := by
   induction rs generalizing q with
@@ -167,6 +182,7 @@ section Sorted
 
 variable (le : α → α → Bool) (l : List α)
 
+/-- Each sorted entry is an entry of `l` with its position. -/
 theorem mem_sortedEntries {p : α × Nat} (hp : p ∈ sortedEntries le l) :
     ∃ h : p.2 < l.length, l[p.2] = p.1 := by
   rw [sortedEntries, List.mem_mergeSort] at hp
@@ -179,6 +195,7 @@ theorem map_snd_sortedEntries_perm :
   rw [List.zipIdx_map_snd, List.range'_eq_map_range] at this
   simpa [sortedEntries] using this
 
+/-- Sorting the positions after the sort gives back the positions in order. -/
 theorem mergeSort_map_snd_sortedEntries :
     ((sortedEntries le l).map (·.2)).mergeSort (fun a b => decide (a ≤ b)) = List.range l.length := by
   apply List.Perm.eq_of_pairwise (le := fun a b : Nat => a ≤ b)
@@ -261,6 +278,162 @@ theorem mem_runs_uniqueInverse (i : Nat) (hi : i < (uniqueInverseList le l).leng
   rw [← hentry]
   simp only [hinv]
   exact hmem
+
+/-- The unique values are entries of `l`. -/
+theorem mem_of_mem_uniqueValuesList {x : α} (hx : x ∈ uniqueValuesList le l) : x ∈ l := by
+  simp only [uniqueValuesList, List.mem_map] at hx
+  obtain ⟨p, hp, rfl⟩ := hx
+  have hmem : p.1 ∈ sortedEntries le l := by
+    rw [← flatMap_uniqueRuns, List.mem_flatMap]
+    exact ⟨p, hp, by simp [runList]⟩
+  obtain ⟨h1, h2⟩ := mem_sortedEntries le l hmem
+  rw [← h2]
+  exact List.getElem_mem h1
+
+/-- For an equivalence `==`, the entries of a run are equal for `==` to its first entry. -/
+theorem beq_getElem_runList [EquivBEq α] {p : (α × Nat) × List (α × Nat)}
+    (hp : p ∈ uniqueRuns le l) : ∀ k (hk : k < (runList p).length),
+      (p.1.1 == ((runList p)[k]).1) = true
+  | 0, _ => by simp [runList]
+  | k + 1, hk => BEq.trans (beq_getElem_runList hp k (by lia))
+      (rel_of_mem_runs (fun p q : α × Nat => p.1 == q.1) hp k hk)
+
+/-- For an equivalence `==`, the entries of a run are equal for `==` to its first entry. -/
+theorem beq_of_mem_runList [EquivBEq α] {p : (α × Nat) × List (α × Nat)}
+    (hp : p ∈ uniqueRuns le l) {q : α × Nat} (hq : q ∈ runList p) : (p.1.1 == q.1) = true := by
+  obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hq
+  exact beq_getElem_runList le l hp k hk
+
+/-- For an equivalence `==` (for instance a lawful one), the unique value of number `inverse[i]` is
+equal for `==` to entry `i` of `l`: the unique values and the inverse indices give back `l`, as
+NumPy's `values[inverse]`. -/
+theorem beq_uniqueValues_uniqueInverse [EquivBEq α] (i : Nat)
+    (hi : i < (uniqueInverseList le l).length) :
+    ((uniqueValuesList le l)[(uniqueInverseList le l)[i]]'(by
+      simpa [uniqueValuesList] using (mem_runs_uniqueInverse le l i hi).1) ==
+        l[i]'(by simpa using hi)) = true := by
+  obtain ⟨h, hmem⟩ := mem_runs_uniqueInverse le l i hi
+  have := beq_of_mem_runList le l (List.getElem_mem h) hmem
+  simpa [uniqueValuesList] using this
+
+/-- For a lawful `==`, the unique value of number `inverse[i]` is entry `i` of `l`: NumPy's
+`values[inverse]` gives back `l`. -/
+theorem getElem_uniqueValues_uniqueInverse [LawfulBEq α] (i : Nat)
+    (hi : i < (uniqueInverseList le l).length) :
+    (uniqueValuesList le l)[(uniqueInverseList le l)[i]]'(by
+      simpa [uniqueValuesList] using (mem_runs_uniqueInverse le l i hi).1) =
+        l[i]'(by simpa using hi) :=
+  beq_iff_eq.1 (beq_uniqueValues_uniqueInverse le l i hi)
+
+/-- For a lawful `==`, the unique values are the entries of `l`. -/
+theorem mem_uniqueValuesList_iff [LawfulBEq α] {x : α} : x ∈ uniqueValuesList le l ↔ x ∈ l := by
+  refine ⟨mem_of_mem_uniqueValuesList le l, fun hx => ?_⟩
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hx
+  rw [← getElem_uniqueValues_uniqueInverse le l i (by simpa using hi)]
+  exact List.getElem_mem _
+
+/-- The last entry of a run belongs to the run. -/
+theorem runLast_mem_runList {β : Type v} (p : β × List β) : runLast p ∈ runList p := by
+  rcases p with ⟨x, g⟩
+  simp only [runLast, runList]
+  cases h : g.getLast? with
+  | none => simp
+  | some y => simp [List.mem_of_getLast? h]
+
+/-- For a lawful `==`, two consecutive unique values are different. -/
+theorem uniqueValues_getElem_ne [LawfulBEq α] (k : Nat)
+    (hk : k + 1 < (uniqueValuesList le l).length) :
+    (uniqueValuesList le l)[k] ≠ (uniqueValuesList le l)[k + 1] := by
+  have hk' : k + 1 < (uniqueRuns le l).length := by simpa [uniqueValuesList] using hk
+  have h1 := not_beq_uniqueRuns le l k hk'
+  have h2 := beq_of_mem_runList le l (List.getElem_mem (Nat.lt_of_succ_lt hk'))
+    (runLast_mem_runList (uniqueRuns le l)[k])
+  simp only [beq_iff_eq] at h2
+  simp only [uniqueValuesList, List.getElem_map]
+  intro h
+  rw [← h, h2] at h1
+  simp at h1
+
+/-- For a lawful `==` and an order `le` (transitive, total and antisymmetric), the unique values have
+no duplicates: with `pairwise_uniqueValues`, they are sorted strictly. -/
+theorem nodup_uniqueValuesList [LawfulBEq α] (trans : ∀ a b c : α, le a b → le b c → le a c)
+    (total : ∀ a b : α, le a b || le b a) (antisymm : ∀ a b : α, le a b → le b a → a = b) :
+    (uniqueValuesList le l).Nodup := by
+  have hs := pairwise_uniqueValues le l trans total
+  rw [List.Nodup, List.pairwise_iff_getElem]
+  intro i j hi hj hij heq
+  rcases Nat.lt_or_eq_of_le (Nat.succ_le_of_lt hij) with hlt | heq'
+  · have h1 := List.pairwise_iff_getElem.1 hs i (i + 1) hi (by lia) (by lia)
+    have h2 := List.pairwise_iff_getElem.1 hs (i + 1) j (by lia) hj hlt
+    rw [← heq] at h2
+    exact uniqueValues_getElem_ne le l i (by lia) (antisymm _ _ h1 h2)
+  · subst heq'
+    exact uniqueValues_getElem_ne le l i hj heq
+
+/-- For a lawful `==`, all the entries of a run are its first entry. -/
+theorem map_fst_runList_eq_replicate [LawfulBEq α] {p : (α × Nat) × List (α × Nat)}
+    (hp : p ∈ uniqueRuns le l) :
+    (runList p).map (·.1) = List.replicate (runList p).length p.1.1 := by
+  rw [List.eq_replicate_iff]
+  refine ⟨by simp, fun b hb => ?_⟩
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hb
+  exact (beq_iff_eq.1 (beq_of_mem_runList le l hp hq)).symm
+
+/-- For a lawful `==` and an order `le` (transitive, total and antisymmetric), the number of
+occurrences of unique value `k` is the number of entries of `l` equal to it. -/
+theorem getElem_uniqueCountsList [LawfulBEq α] (trans : ∀ a b c : α, le a b → le b c → le a c)
+    (total : ∀ a b : α, le a b || le b a) (antisymm : ∀ a b : α, le a b → le b a → a = b)
+    (k : Nat) (hk : k < (uniqueCountsList le l).length) :
+    (uniqueCountsList le l)[k] = l.count ((uniqueValuesList le l)[k]'(by
+      simpa [uniqueValuesList, uniqueCountsList] using hk)) := by
+  have hk' : k < (uniqueRuns le l).length := by simpa [uniqueCountsList] using hk
+  have hnd := nodup_uniqueValuesList le l trans total antisymm
+  generalize hv : (uniqueValuesList le l)[k]'(by simpa [uniqueValuesList, uniqueCountsList] using hk) = v
+  have hvk : ((uniqueRuns le l)[k]).1.1 = v := by
+    rw [← hv]; simp [uniqueValuesList]
+  rw [← (List.mergeSort_perm l le).count_eq, ← map_fst_mergeSort_zipIdx]
+  change _ = ((sortedEntries le l).map (·.1)).count v
+  rw [← flatMap_uniqueRuns, List.map_flatMap, List.count_flatMap]
+  -- the runs other than run `k` have no entry equal to `v`
+  have hg : ∀ m (hm : m < (uniqueRuns le l).length),
+      (List.count v ∘ fun p => (runList p).map (·.1)) (uniqueRuns le l)[m] =
+        if m = k then (runList (uniqueRuns le l)[k]).length else 0 := by
+    intro m hm
+    simp only [Function.comp, map_fst_runList_eq_replicate le l (List.getElem_mem hm),
+      List.count_replicate]
+    by_cases hmk : m = k
+    · subst hmk; simp [hvk]
+    · have hne : ((uniqueRuns le l)[m]).1.1 ≠ v := by
+        rw [← hvk]
+        intro h
+        have := List.pairwise_iff_getElem.1 hnd
+        rcases Nat.lt_or_gt_of_ne hmk with hlt | hlt
+        · exact this m k (by simpa [uniqueValuesList] using hm)
+            (by simpa [uniqueValuesList] using hk') hlt (by simpa [uniqueValuesList] using h)
+        · exact this k m (by simpa [uniqueValuesList] using hk')
+            (by simpa [uniqueValuesList] using hm) hlt (by simpa [uniqueValuesList] using h.symm)
+      simp [hne, hmk]
+  conv => rhs; rw [← List.take_append_drop k (uniqueRuns le l),
+    List.drop_eq_getElem_cons hk']
+  rw [List.map_append, List.map_cons, List.sum_append, List.sum_cons]
+  have h1 : (List.map (List.count v ∘ fun p => (runList p).map (·.1))
+      ((uniqueRuns le l).take k)).sum = 0 := by
+    rw [List.sum_eq_zero_iff_forall_eq_nat]
+    intro x hx
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hx
+    obtain ⟨m, hm, rfl⟩ := List.mem_take_iff_getElem.1 hp
+    rw [hg m (by lia)]
+    simp only [show m ≠ k by lia, ↓reduceIte]
+  have h2 : (List.map (List.count v ∘ fun p => (runList p).map (·.1))
+      ((uniqueRuns le l).drop (k + 1))).sum = 0 := by
+    rw [List.sum_eq_zero_iff_forall_eq_nat]
+    intro x hx
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hx
+    obtain ⟨m, hm, rfl⟩ := List.mem_drop_iff_getElem.1 hp
+    rw [hg (k + 1 + m) (by lia)]
+    simp only [show k + 1 + m ≠ k by lia, ↓reduceIte]
+  rw [h1, h2, hg k hk']
+  simp [uniqueCountsList, runList]
 
 end Unique
 
@@ -745,8 +918,11 @@ namespace NDArray
 
 variable {α : Type u} [Storage α] [BEq α] (le : α → α → Bool) (a : NDArray α)
 
+/-- `uniqueInverseBy` has the shape of the array. -/
 @[simp] theorem shape_uniqueInverseBy : (a.uniqueInverseBy le).shape = a.shape := by rfl
 
+/-- The entry of `uniqueInverseBy` at `j` is the inverse index of the entry at `j` in row-major
+order. -/
 theorem getElem_uniqueInverseBy (j : List Nat) (hj : InBounds j (a.uniqueInverseBy le).shape) :
     (a.uniqueInverseBy le)[j] =
       (uniqueInverseList le a.toList)[flatIndex a.shape j]'(by simpa using flatIndex_lt hj) := by
@@ -799,6 +975,7 @@ theorem mem_runs_uniqueInverseBy (j : List Nat) (hj : InBounds j (a.uniqueInvers
   rw [getElem_uniqueInverseBy, e]
   exact ⟨h1, h2⟩
 
+/-- The values of `uniqueAll` are those of `uniqueValuesBy`. -/
 theorem uniqueAll_values [SortOrder α] : a.uniqueAll.values = a.uniqueValuesBy SortOrder.le := by
   rw [uniqueValuesBy_eq]
   have h := (Storage.uniqueBuf_spec SortOrder.le a.buf).1
@@ -809,11 +986,14 @@ theorem uniqueAll_values [SortOrder α] : a.uniqueAll.values = a.uniqueValuesBy 
   · simp only [ofList1, ofArray1, toArray_ofArray]
     exact Array.toList_inj.1 h
 
+/-- The indices of `uniqueAll` are those of `uniqueIndicesBy`. -/
 theorem uniqueAll_indices [SortOrder α] : a.uniqueAll.indices = a.uniqueIndicesBy SortOrder.le := by rfl
 
+/-- The inverse indices of `uniqueAll` are those of `uniqueInverseBy`. -/
 theorem uniqueAll_inverseIndices [SortOrder α] :
     a.uniqueAll.inverseIndices = a.uniqueInverseBy SortOrder.le := by rfl
 
+/-- The counts of `uniqueAll` are those of `uniqueCountsBy`. -/
 theorem uniqueAll_counts [SortOrder α] : a.uniqueAll.counts = a.uniqueCountsBy SortOrder.le := by
   rw [uniqueCountsBy_eq]
   have h := (Storage.uniqueBuf_spec SortOrder.le a.buf).2.2.1
@@ -823,6 +1003,84 @@ theorem uniqueAll_counts [SortOrder α] : a.uniqueAll.counts = a.uniqueCountsBy 
     rw [← Array.length_toList, h]; rfl
   · simp only [ofList1, ofArray1, toArray_ofArray]
     exact Array.toList_inj.1 h
+
+/-- The unique values of an array are entries of the array. -/
+theorem mem_toList_of_mem_uniqueValuesBy {x : α} (hx : x ∈ (a.uniqueValuesBy le).toList) :
+    x ∈ a.toList := by
+  rw [uniqueValuesBy_eq] at hx
+  simp only [ofList1, ofArray1, toList, toArray_ofArray, List.toList_toArray] at hx
+  exact mem_of_mem_uniqueValuesList le _ hx
+
+/-- For an equivalence `==` (for instance a lawful one), the unique value of number `inverse[j]` is
+equal for `==` to the entry of `a` at `j`: NumPy's `values[inverse]` gives back `a`. -/
+theorem beq_uniqueValuesBy_uniqueInverseBy [EquivBEq α] (j : List Nat)
+    (hj : InBounds j (a.uniqueInverseBy le).shape) :
+    ((a.uniqueValuesBy le).toList[(a.uniqueInverseBy le)[j]]'(by
+      obtain ⟨h, -⟩ := mem_runs_uniqueInverseBy le a j hj
+      simpa [uniqueValuesBy_eq, ofList1, ofArray1, toList, uniqueValuesList] using h) ==
+        a[j]'(shape_uniqueInverseBy le a ▸ hj)) = true := by
+  have hj' : InBounds j a.shape := hj
+  have hk : flatIndex a.shape j < (uniqueInverseList le a.toList).length := by
+    simpa using flatIndex_lt hj'
+  have := beq_uniqueValues_uniqueInverse le a.toList _ hk
+  have e : a[j]'hj' = a.toList[flatIndex a.shape j]'(by simpa using flatIndex_lt hj') := by
+    rw [getElem_eq_toArray]; simp [toList]
+  rw [e]
+  simp only [uniqueValuesBy_eq, ofList1, ofArray1, toList, toArray_ofArray, List.toList_toArray]
+  simp only [getElem_uniqueInverseBy]
+  exact this
+
+/-- For a lawful `==`, the unique value of number `inverse[j]` is the entry of `a` at `j`: NumPy's
+`values[inverse]` gives back `a`. -/
+theorem getElem_uniqueValuesBy_uniqueInverseBy [LawfulBEq α] (j : List Nat)
+    (hj : InBounds j (a.uniqueInverseBy le).shape) :
+    (a.uniqueValuesBy le).toList[(a.uniqueInverseBy le)[j]]'(by
+      obtain ⟨h, -⟩ := mem_runs_uniqueInverseBy le a j hj
+      simpa [uniqueValuesBy_eq, ofList1, ofArray1, toList, uniqueValuesList] using h) =
+        a[j]'(shape_uniqueInverseBy le a ▸ hj) :=
+  beq_iff_eq.1 (beq_uniqueValuesBy_uniqueInverseBy le a j hj)
+
+/-- For a lawful `==`, the unique values of an array are its entries. -/
+theorem mem_uniqueValuesBy_iff [LawfulBEq α] {x : α} :
+    x ∈ (a.uniqueValuesBy le).toList ↔ x ∈ a.toList := by
+  rw [uniqueValuesBy_eq]
+  simp only [ofList1, ofArray1, toList, toArray_ofArray, List.toList_toArray]
+  exact mem_uniqueValuesList_iff le _
+
+/-- For a lawful `==` and an order `le`, the unique values of an array are sorted strictly: sorted
+(`pairwise_uniqueValues`) and without duplicates. -/
+theorem nodup_uniqueValuesBy [LawfulBEq α] (trans : ∀ a b c : α, le a b → le b c → le a c)
+    (total : ∀ a b : α, le a b || le b a) (antisymm : ∀ a b : α, le a b → le b a → a = b) :
+    (a.uniqueValuesBy le).toList.Nodup := by
+  rw [uniqueValuesBy_eq]
+  simp only [ofList1, ofArray1, toList, toArray_ofArray, List.toList_toArray]
+  exact nodup_uniqueValuesList le _ trans total antisymm
+
+/-- The unique values of an array are sorted, for a transitive and total comparison. -/
+theorem pairwise_uniqueValuesBy (trans : ∀ a b c : α, le a b → le b c → le a c)
+    (total : ∀ a b : α, le a b || le b a) :
+    (a.uniqueValuesBy le).toList.Pairwise fun a b => le a b := by
+  rw [uniqueValuesBy_eq]
+  simp only [ofList1, ofArray1, toList, toArray_ofArray, List.toList_toArray]
+  exact pairwise_uniqueValues le _ trans total
+
+/-- For a lawful `==` and an order `le`, the number of occurrences of unique value `k` is the number of
+entries of the array equal to it. -/
+theorem getElem_uniqueCountsBy [LawfulBEq α] (trans : ∀ a b c : α, le a b → le b c → le a c)
+    (total : ∀ a b : α, le a b || le b a) (antisymm : ∀ a b : α, le a b → le b a → a = b)
+    (k : Nat) (hk : k < (a.uniqueCountsBy le).toList.length) :
+    (a.uniqueCountsBy le).toList[k] = a.toList.count ((a.uniqueValuesBy le).toList[k]'(by
+      simpa [uniqueValuesBy_eq, uniqueCountsBy_eq, ofList1, ofArray1, toList, uniqueValuesList,
+        uniqueCountsList] using hk)) := by
+  have hk' : k < (uniqueCountsList le a.toList).length := by
+    simpa [uniqueCountsBy_eq, ofList1, ofArray1, toList] using hk
+  have := getElem_uniqueCountsList le a.toList trans total antisymm k hk'
+  simp only [uniqueValuesBy_eq, uniqueCountsBy_eq, ofList1, ofArray1, toList, toArray_ofArray,
+    List.toList_toArray] at this ⊢
+  exact this
+
+/-- `uniqueValues` is `uniqueValuesBy` for NumPy's sort order. -/
+theorem uniqueValues_eq [SortOrder α] : a.uniqueValues = a.uniqueValuesBy SortOrder.le := by rfl
 
 /-- `uniqueCounts` gives the results of `uniqueValuesBy` and `uniqueCountsBy`. -/
 theorem uniqueCounts_eq [SortOrder α] :
@@ -841,9 +1099,11 @@ namespace NDArray
 
 variable {α : Type u} [Storage α]
 
+/-- `isinBy` has the shape of `x1`. -/
 @[simp] theorem shape_isinBy (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : Bool) :
     (isinBy eq x1 x2 invert).shape = x1.shape := by rfl
 
+/-- `anyFrom` tests the entries of the buffer from position `i` on. -/
 theorem anyFrom_eq (b : Storage.Buf α) (f : α → Bool) (i : Nat) :
     Storage.anyFrom b f i = ((Storage.toArray b).toList.drop i).any f := by
   fun_induction Storage.anyFrom b f i with
@@ -855,12 +1115,33 @@ theorem anyFrom_eq (b : Storage.Buf α) (f : α → Bool) (i : Nat) :
     rw [List.drop_eq_nil_of_le (by simp [← Storage.size_eq]; lia)]
     rfl
 
+/-- The entry of `isinBy eq x1 x2` at `j` tells whether the entry of `x1` at `j` is related to some
+entry of `x2` (or, if `invert`, to none). -/
 theorem getElem_isinBy (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : Bool) (j : List Nat)
     (hj : InBounds j (isinBy eq x1 x2 invert).shape) :
     (isinBy eq x1 x2 invert)[j] = (x2.toList.any (eq x1[j] ·) != invert) := by
   refine (getElem_map _ x1 j hj).trans ?_
   simp only [anyFrom_eq, List.drop_zero]
   rfl
+
+/-- `isin` is `isinBy` for `==`. -/
+theorem isin_eq [BEq α] (x1 x2 : NDArray α) (invert : Bool) :
+    isin x1 x2 invert = isinBy (· == ·) x1 x2 invert := by
+  rfl
+
+/-- `isin` has the shape of `x1`. -/
+@[simp] theorem shape_isin [BEq α] (x1 x2 : NDArray α) (invert : Bool) :
+    (isin x1 x2 invert).shape = x1.shape := by
+  rfl
+
+/-- The entry of `isin x1 x2` at `j` tells whether the entry of `x1` at `j` is `==` to some entry
+of `x2` (or, if `invert`, to none). -/
+theorem getElem_isin [BEq α] (x1 x2 : NDArray α) (invert : Bool) (j : List Nat)
+    (hj : InBounds j (isin x1 x2 invert).shape) :
+    (isin x1 x2 invert)[j] =
+      (x2.toList.any ((x1[j]'(by simpa using hj)) == ·) != invert) := by
+  rw [getElem_congr_coll (isin_eq x1 x2 invert)]
+  exact getElem_isinBy _ x1 x2 invert j _
 
 /-- The entry of `isinBy eq x1 x2` at `j` is true exactly when some entry of `x2` is related to the
 entry of `x1` at `j`. -/

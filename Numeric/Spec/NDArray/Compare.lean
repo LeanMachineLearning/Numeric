@@ -14,9 +14,12 @@ import all Numeric.NDArray.Broadcast
 /-!
 # Properties of `Numeric.NDArray.Compare`
 
-* `getElem_isclose?`: the entries of `isclose?` are `closeEntry` of the broadcast entries.
-* `allclose?_eq`, `arrayEquiv_eq`: whether all the broadcast entries are close (equal), which
-  `toList_all_iff` turns into a statement on every multi-index.
+* `isclose?`: `isSome_isclose?_iff` (the shapes broadcast together), `shape_isclose?`,
+  `getElem_isclose?` (the entries are `closeEntry` of the broadcast entries), `isclose?_eq`.
+* `allclose?`: `isSome_allclose?_iff`, `allclose?_eq_some_true_iff` (true exactly when the broadcast
+  entries are close at every multi-index), `allclose?_eq`.
+* `arrayEquiv_eq`: whether all the broadcast entries are equal, which `toList_all_iff` turns into a
+  statement on every multi-index.
 * `arrayEqual_iff`: `arrayEqual` is the equality of the shapes and of the entries (NaNs equal to each
   other with `equal_nan`).
 -/
@@ -46,18 +49,55 @@ theorem toList_all_iff (r : NDArray Bool) :
     rw [getElem_toArray r k hk']
     exact h _ _
 
-theorem getElem_isclose? [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β]
+/-- `isclose?` of arrays whose shapes broadcast together is `closeEntry` of the broadcast entries. -/
+theorem isclose?_eq [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β]
     [LE β] [DecidableLE β] [BEq β] (a b : NDArray α) (rtol atol : Float) (equalNan : Bool)
     {r : Shape} (h : broadcastShapes a.shape b.shape = some r) :
     a.isclose? b rtol atol equalNan = some (zipWith (fun x y => closeEntry rtol atol equalNan
       (IscloseType.toClose x : β) (IscloseType.toClose y)) a b r h) :=
   zipWith?_eq _ a b h
 
+/-- `isclose?` fails when the shapes do not broadcast together. -/
 theorem isclose?_eq_none [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β]
     [LE β] [DecidableLE β] [BEq β] (a b : NDArray α) (rtol atol : Float) (equalNan : Bool)
     (h : broadcastShapes a.shape b.shape = none) :
     (a.isclose? b rtol atol equalNan (β := β)) = none :=
   zipWith?_eq_none _ a b h
+
+/-- `isclose?` succeeds exactly when the shapes broadcast together. -/
+theorem isSome_isclose?_iff [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β]
+    [LE β] [DecidableLE β] [BEq β] (a b : NDArray α) (rtol atol : Float) (equalNan : Bool) :
+    (a.isclose? b rtol atol equalNan (β := β)).isSome ↔
+      (broadcastShapes a.shape b.shape).isSome := by
+  cases h : broadcastShapes a.shape b.shape with
+  | none => simp [isclose?_eq_none (β := β) a b rtol atol equalNan h]
+  | some r => simp [isclose?_eq (β := β) a b rtol atol equalNan h]
+
+/-- `isclose?` has the broadcast shape. -/
+theorem shape_isclose? [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β]
+    [LE β] [DecidableLE β] [BEq β] {a b : NDArray α} {rtol atol : Float} {equalNan : Bool}
+    {r : Shape} (h : broadcastShapes a.shape b.shape = some r) {c : NDArray Bool}
+    (hc : a.isclose? b rtol atol equalNan (β := β) = some c) : c.shape = r := by
+  rw [isclose?_eq a b rtol atol equalNan h] at hc
+  cases hc
+  exact shape_zipWith ..
+
+/-- The entry of `isclose?` at `j` is `closeEntry` (NumPy's `|x - y| ≤ atol + rtol * |y|`, with its
+treatment of infinities and NaNs) of the entries of `a` and `b` broadcast to `j`. -/
+theorem getElem_isclose? [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β]
+    [LE β] [DecidableLE β] [BEq β] {a b : NDArray α} {rtol atol : Float} {equalNan : Bool}
+    {r : Shape} (h : broadcastShapes a.shape b.shape = some r) {c : NDArray Bool}
+    (hc : a.isclose? b rtol atol equalNan (β := β) = some c) (j : List Nat)
+    (hj : InBounds j c.shape) :
+    c[j] = closeEntry rtol atol equalNan
+      (IscloseType.toClose (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex
+        (broadcastsTo_of_broadcastShapes h).1 (shape_isclose? h hc ▸ hj))) : β)
+      (IscloseType.toClose (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex
+        (broadcastsTo_of_broadcastShapes h).2 (shape_isclose? h hc ▸ hj)))) := by
+  have e := hc
+  rw [isclose?_eq a b rtol atol equalNan h] at e
+  cases e
+  rw [getElem_zipWith]
 
 /-- `allclose?` is whether every entry of `isclose?` is true. -/
 theorem allclose?_eq [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β]
@@ -65,6 +105,36 @@ theorem allclose?_eq [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [A
     a.allclose? b rtol atol equalNan (β := β) =
       (a.isclose? b rtol atol equalNan (β := β)).map fun r => r.toList.all id := by
   rfl
+
+/-- `allclose?` succeeds exactly when the shapes broadcast together. -/
+theorem isSome_allclose?_iff [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β]
+    [LE β] [DecidableLE β] [BEq β] (a b : NDArray α) (rtol atol : Float) (equalNan : Bool) :
+    (a.allclose? b rtol atol equalNan (β := β)).isSome ↔
+      (broadcastShapes a.shape b.shape).isSome := by
+  rw [allclose?_eq, Option.isSome_map, isSome_isclose?_iff]
+
+/-- `allclose?` of arrays whose shapes broadcast together is true exactly when the broadcast entries
+are close (`closeEntry`) at every multi-index of the broadcast shape. -/
+theorem allclose?_eq_some_true_iff [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β]
+    [Mul β] [LE β] [DecidableLE β] [BEq β] (a b : NDArray α) (rtol atol : Float) (equalNan : Bool)
+    {r : Shape} (h : broadcastShapes a.shape b.shape = some r) :
+    a.allclose? b rtol atol equalNan (β := β) = some true ↔
+      ∀ (j : List Nat) (hj : InBounds j r), closeEntry rtol atol equalNan
+        (IscloseType.toClose (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex
+          (broadcastsTo_of_broadcastShapes h).1 hj)) : β)
+        (IscloseType.toClose (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex
+          (broadcastsTo_of_broadcastShapes h).2 hj))) = true := by
+  rw [allclose?_eq, isclose?_eq a b rtol atol equalNan h, Option.map_some, Option.some.injEq,
+    toList_all_iff]
+  have hs := shape_zipWith (fun x y => closeEntry rtol atol equalNan
+    (IscloseType.toClose x : β) (IscloseType.toClose y)) a b r h
+  constructor
+  · intro H j hj
+    have := H j (by rw [hs]; exact hj)
+    rwa [getElem_zipWith] at this
+  · intro H j hj
+    rw [getElem_zipWith]
+    exact H j (by rw [hs] at hj; exact hj)
 
 /-- `array_equal`: the same shape, and entries equal at every multi-index. -/
 theorem arrayEqual_iff [BEq α] [HasNaN α] (a b : NDArray α) (equalNan : Bool) :

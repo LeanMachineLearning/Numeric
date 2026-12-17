@@ -21,6 +21,18 @@ import all Numeric.NDArray.Sort
 The theorems about the definitions of `Numeric.NDArray.Search`: the shapes and the entries of their
 results, when they succeed, and their other properties. The definitions, and the lemmas
 their code needs, are in `Numeric.NDArray.Search`.
+
+* `searchsorted`: `shape_searchsorted`, `isSome_searchsorted?_iff`, `searchsorted!_eq`; on a sorted
+  `x1` (for a lawful sort order), `getElem_searchsorted` (the number of entries of `x1` below the
+  value, or not above it if `right`) and `searchsorted_spec` (the insertion point: the entries
+  before it are below the value, those after are not). The same for any transitive comparison:
+  `searchsortedBy_eq_countP`, `searchsortedBy_spec`.
+* `searchsorted` with a sorter: `isSome_searchsortedSorterBy?_iff`, `shape_searchsortedSorterBy?`,
+  `getElem_searchsortedSorterBy?` (NumPy's binary search), `searchsortedSorterBy?_eq_countP`.
+* `nonzero`: `isSome_nonzero?_iff`, `length_nonzero`, `getElem_nonzero` (the coordinates of the
+  nonzero entries, `mem_nonzeroIndicesBy`, in row-major order, `pairwise_nonzeroIndicesBy`).
+* `count_nonzero`: `isSome_countNonzero?_iff`, `countNonzero?_eq`, `countNonzero!_eq`,
+  `shape_countNonzeroBy`, `getElem_countNonzeroBy` (the number of nonzero entries of each fiber).
 -/
 
 public section
@@ -38,6 +50,8 @@ section Bisect
 
 variable {α : Type u}
 
+/-- When `q` holds on a prefix of `xs`, `bisect` from `[lo, hi)` finds the end of the prefix in
+`[lo, hi]`. -/
 theorem bisect_spec {xs : Array α} {q : α → Bool} (hq : IsPrefixPred xs q) (lo hi : Nat)
     (hhi : hi ≤ xs.size) (hlo : lo ≤ hi) :
     lo ≤ bisect xs q lo hi hhi ∧ bisect xs q lo hi hhi ≤ hi ∧
@@ -64,6 +78,7 @@ theorem bisect_spec {xs : Array α} {q : α → Bool} (hq : IsPrefixPred xs q) (
     rw [bisect]; simp only [h, ↓reduceDIte]
     exact ⟨Nat.le_refl _, hlo, fun k _ h1 h2 => by lia, fun k _ h1 h2 => by lia⟩
 
+/-- When `q` holds exactly on the first `r` entries, it holds on `r` entries. -/
 theorem countP_eq_of_prefix {xs : List α} {q : α → Bool} {r : Nat} (hr : r ≤ xs.length)
     (h1 : ∀ k (hk : k < xs.length), k < r → q xs[k]) (h2 : ∀ k (hk : k < xs.length), r ≤ k → q xs[k] = false) :
     xs.countP q = r := by
@@ -121,12 +136,15 @@ variable {α : Type u} [Storage α]
 
 variable (le : α → α → Bool) (x1 x2 : NDArray α) (right : Bool)
 
+/-- `searchsortedBy` has the shape of the searched values `x2`. -/
 @[simp] theorem shape_searchsortedBy : (searchsortedBy le x1 x2 right).shape = x2.shape := by rfl
 
+/-- `bisect` does not depend on the proof of its bound. -/
 theorem bisect_congr {α : Type u} {xs : Array α} {q : α → Bool} {lo hi hi' : Nat} (h : hi = hi')
     (hh : hi ≤ xs.size) (hh' : hi' ≤ xs.size) : bisect xs q lo hi hh = bisect xs q lo hi' hh' := by
   subst h; rfl
 
+/-- `bisectBuf` is `bisect` on the entries of the buffer. -/
 theorem bisectBuf_eq {α : Type u} [Storage α] (b : Storage.Buf α) (q : α → Bool) (lo hi : Nat)
     (hhi : hi ≤ Storage.size b) :
     Storage.bisectBuf b q lo hi hhi =
@@ -136,6 +154,7 @@ theorem bisectBuf_eq {α : Type u} [Storage α] (b : Storage.Buf α) (q : α →
   | case2 lo hi hhi h hq ih => rw [bisect]; simp_all
   | case3 lo hi hhi h => rw [bisect]; simp only [h, ↓reduceDIte]
 
+/-- The entry of `searchsortedBy` at `j` is the bisection for `x2[j]` in the entries of `x1`. -/
 theorem getElem_searchsortedBy (j : List Nat) (hj : InBounds j (searchsortedBy le x1 x2 right).shape) :
     (searchsortedBy le x1 x2 right)[j] =
       bisect x1.toArray (fun e => if right then le e x2[j] else !le x2[j] e) 0 x1.toArray.size
@@ -155,9 +174,77 @@ theorem searchsortedBy_eq_countP (trans : ∀ a b c : α, le a b → le b c → 
   rw [getElem_searchsortedBy, bisect_eq_countP (isPrefixPred_of_sorted trans hs _ right)]
   rfl
 
+/-- `searchsortedBy` finds the insertion point: when the entries of `x1` are sorted for a transitive
+comparison `le`, the entry `i` of the result at `j` is at most the number of entries of `x1`, the
+entries of `x1` before position `i` go before `x2[j]` (they are below it: `¬ le x2[j] e`, or, if
+`right`, not above it: `le e x2[j]`), and those from position `i` on do not. -/
+theorem searchsortedBy_spec (trans : ∀ a b c : α, le a b → le b c → le a c)
+    (hs : x1.toList.Pairwise fun a b => le a b) (j : List Nat)
+    (hj : InBounds j (searchsortedBy le x1 x2 right).shape) :
+    (searchsortedBy le x1 x2 right)[j] ≤ x1.toArray.size ∧
+      (∀ k (hk : k < x1.toArray.size), k < (searchsortedBy le x1 x2 right)[j] →
+        (if right then le x1.toArray[k] x2[j] else !le x2[j] x1.toArray[k]) = true) ∧
+      (∀ k (hk : k < x1.toArray.size), (searchsortedBy le x1 x2 right)[j] ≤ k →
+        (if right then le x1.toArray[k] x2[j] else !le x2[j] x1.toArray[k]) = false) := by
+  rw [getElem_searchsortedBy]
+  obtain ⟨-, h2, h3, h4⟩ := bisect_spec (isPrefixPred_of_sorted trans hs x2[j] right) 0
+    x1.toArray.size (Nat.le_refl _) (Nat.zero_le _)
+  exact ⟨h2, fun k hk hkr => h3 k hk (Nat.zero_le _) hkr, fun k hk hrk => h4 k hk hrk hk⟩
+
+/-- `searchsorted?` succeeds when `x1` is 1-dimensional. -/
 theorem searchsorted?_eq [SortOrder α] {x1 : NDArray α} (h : x1.ndim = 1) (x2 : NDArray α)
     (right : Bool) : searchsorted? x1 x2 right = some (searchsorted x1 x2 right) := by
   simp [searchsorted?, h]
+
+/-- `searchsorted` is `searchsortedBy` for NumPy's ascending order (`SortOrder.le`). -/
+theorem searchsorted_eq [SortOrder α] (x1 x2 : NDArray α) (right : Bool) :
+    searchsorted x1 x2 right = searchsortedBy SortOrder.le x1 x2 right := by
+  rfl
+
+/-- `searchsorted` has the shape of the searched values `x2`. -/
+@[simp] theorem shape_searchsorted [SortOrder α] (x1 x2 : NDArray α) (right : Bool) :
+    (searchsorted x1 x2 right).shape = x2.shape := by
+  rfl
+
+/-- For a lawful sort order, when `x1` is sorted, the entry of `searchsorted` at `j` is the number
+of entries of `x1` below `x2[j]` (`right = false`, NumPy's `side='left'`), or not above it
+(`right = true`). -/
+theorem getElem_searchsorted [SortOrder α] [LawfulSortOrder α] {x1 : NDArray α} (x2 : NDArray α)
+    (right : Bool) (hs : x1.toList.Pairwise fun a b => SortOrder.le a b) (j : List Nat)
+    (hj : InBounds j (searchsorted x1 x2 right).shape) :
+    (searchsorted x1 x2 right)[j] = x1.toList.countP fun e =>
+      if right then SortOrder.le e (x2[j]'(by simpa using hj))
+      else !SortOrder.le (x2[j]'(by simpa using hj)) e := by
+  rw [getElem_congr_coll (searchsorted_eq x1 x2 right)]
+  exact searchsortedBy_eq_countP _ x1 x2 right LawfulSortOrder.le_trans hs j _
+
+/-- For a lawful sort order, `searchsorted` in a sorted `x1` finds the insertion point of each
+entry of `x2` (`searchsortedBy_spec`): the entries of `x1` before it are below the entry
+(`right = false`), or not above it (`right = true`), and the others are not. -/
+theorem searchsorted_spec [SortOrder α] [LawfulSortOrder α] {x1 : NDArray α} (x2 : NDArray α)
+    (right : Bool) (hs : x1.toList.Pairwise fun a b => SortOrder.le a b) (j : List Nat)
+    (hj : InBounds j (searchsorted x1 x2 right).shape) :
+    (searchsorted x1 x2 right)[j] ≤ x1.toArray.size ∧
+      (∀ k (hk : k < x1.toArray.size), k < (searchsorted x1 x2 right)[j] →
+        (if right then SortOrder.le x1.toArray[k] (x2[j]'(by simpa using hj))
+          else !SortOrder.le (x2[j]'(by simpa using hj)) x1.toArray[k]) = true) ∧
+      (∀ k (hk : k < x1.toArray.size), (searchsorted x1 x2 right)[j] ≤ k →
+        (if right then SortOrder.le x1.toArray[k] (x2[j]'(by simpa using hj))
+          else !SortOrder.le (x2[j]'(by simpa using hj)) x1.toArray[k]) = false) := by
+  rw [getElem_congr_coll (searchsorted_eq x1 x2 right)]
+  exact searchsortedBy_spec _ x1 x2 right LawfulSortOrder.le_trans hs j _
+
+/-- `searchsorted?` succeeds exactly when `x1` is 1-dimensional. -/
+theorem isSome_searchsorted?_iff [SortOrder α] (x1 x2 : NDArray α) (right : Bool) :
+    (searchsorted? x1 x2 right).isSome ↔ x1.ndim = 1 := by
+  by_cases h : x1.ndim = 1 <;> simp [searchsorted?, h]
+
+/-- `searchsorted!` is `searchsorted` when `x1` is 1-dimensional. -/
+theorem searchsorted!_eq [SortOrder α] {x1 : NDArray α} (h : x1.ndim = 1) (x2 : NDArray α)
+    (right : Bool) : searchsorted! x1 x2 right = searchsorted x1 x2 right := by
+  unfold searchsorted!
+  rw [searchsorted?_eq h]
+  rfl
 
 end NDArray
 
@@ -250,6 +337,8 @@ namespace NDArray
 
 variable {α : Type u} [Storage α]
 
+/-- When the indices of `sorter` are positions of `x1`, `sortedEntry?` reads the entry
+`sortedEntryD`. -/
 theorem sortedEntry?_eq_some {x1 : NDArray α} {sorter : NDArray Nat} {x0 : α}
     (hvalid : ∀ i (h : i < sorter.toArray.size), sorter.toArray[i] < x1.toArray.size) {i : Nat}
     (hi : i < sorter.toArray.size) :
@@ -331,6 +420,7 @@ theorem searchsortedSorterBy?_eq (le : α → α → Bool) (x1 x2 : NDArray α) 
       simp only [hn, hb, Bool.false_or]
       rfl
 
+/-- `searchsortedSorterBy?` has the shape of the searched values `x2`. -/
 theorem shape_searchsortedSorterBy? (le : α → α → Bool) {x1 x2 : NDArray α} {sorter : NDArray Nat}
     {right : Bool} {r : NDArray Nat} (h : searchsortedSorterBy? le x1 x2 sorter right = some r) :
     r.shape = x2.shape := by
@@ -512,6 +602,7 @@ theorem getElem_ofList1 (xs : List α) (j : List Nat) (hj : InBounds j (ofList1 
   match j, hj with
   | [k], hj => simp [ofList1, ofArray1, flatIndex]
 
+/-- `ofList1 xs` is 1-dimensional, of length the length of `xs`. -/
 @[simp] theorem shape_ofList1 (xs : List α) : (ofList1 xs).shape = [xs.length] := by
   simp [ofList1, ofArray1]
 
@@ -530,9 +621,11 @@ theorem pairwise_nonzeroIndicesBy (p : α → Bool) (a : NDArray α) :
   rw [flatIndex_unflattenIndex (by simpa using hx'), flatIndex_unflattenIndex (by simpa using hy')]
   exact hxy
 
+/-- `nonzeroBy` gives one array per axis. -/
 @[simp] theorem length_nonzeroBy (p : α → Bool) (a : NDArray α) : (nonzeroBy p a).length = a.ndim := by
   simp [nonzeroBy]
 
+/-- `positions` lists the positions of the entries for which `p` holds, in increasing order. -/
 theorem toList_positions (p : α → Bool) (b : Storage.Buf α) :
     (Storage.positions p b).toList =
       ((Storage.toArray b).toList.zipIdx.filter (p ·.1)).map (·.2) := by
@@ -574,6 +667,7 @@ theorem getD_unflattenIndex : {s : Shape} → {d k : Nat} → d < s.length → k
     conv =>
       lhs; rw [size_eq_lanes hd', Nat.mul_comm, Nat.mod_mul_right_div_self, Nat.mod_mul_left_mod]
 
+/-- `ofArrayLoop` is `ofArray`. -/
 theorem ofArrayLoop_eq (s : Shape) (xs : Array α) (h : xs.size = s.size) :
     ofArrayLoop s xs h = ofArray s xs h := by
   rw [ext_iff']
@@ -581,6 +675,7 @@ theorem ofArrayLoop_eq (s : Shape) (xs : Array α) (h : xs.size = s.size) :
   rw [toArray_ofArray]
   simp [ofArrayLoop, toArray]
 
+/-- `ofArrayMap f xs` is the 1-dimensional array of `xs.map f`. -/
 theorem ofArrayMap_eq {β : Type v} (f : β → α) (xs : Array β) :
     ofArrayMap f xs = ofArrayLoop [(xs.map f).size] (xs.map f) (by simp) := by
   rw [ext_iff']
@@ -590,6 +685,8 @@ theorem ofArrayMap_eq {β : Type v} (f : β → α) (xs : Array β) :
   intro i h1 h2
   simp
 
+/-- The array `d` of `nonzeroBy p a` lists the coordinates along axis `d` of the entries for which
+`p` holds, in row-major order. -/
 theorem getElem_nonzeroBy (p : α → Bool) (a : NDArray α) (d : Nat) (hd : d < (nonzeroBy p a).length) :
     (nonzeroBy p a)[d] = ofList1 ((nonzeroIndicesBy p a).map (·.getD d 0)) := by
   have hd' : d < a.shape.length := by simpa [nonzeroBy, ndim] using hd
@@ -610,11 +707,33 @@ theorem getElem_nonzeroBy (p : α → Bool) (a : NDArray α) (d : Nat) (hd : d <
     simp only [Function.comp, getD_unflattenIndex hd' hx'']
   simp only [e]
 
+/-- `nonzero?` succeeds on arrays with at least one axis. -/
 theorem nonzero?_eq [Truthy α] {a : NDArray α} (h : a.ndim ≠ 0) : a.nonzero? = some a.nonzero := by
   simp [nonzero?, h]
 
+/-- `nonzero?` succeeds exactly on arrays with at least one axis (NumPy rejects 0-dimensional
+arrays). -/
+theorem isSome_nonzero?_iff [Truthy α] (a : NDArray α) : a.nonzero?.isSome ↔ a.ndim ≠ 0 := by
+  by_cases h : a.ndim = 0 <;> simp [nonzero?, h]
+
+/-- `nonzero` is `nonzeroBy` for NumPy's truth values. -/
+theorem nonzero_eq [Truthy α] (a : NDArray α) : a.nonzero = nonzeroBy Truthy.isNonzero a := by
+  rfl
+
+/-- `nonzero` gives one array per axis. -/
+@[simp] theorem length_nonzero [Truthy α] (a : NDArray α) : a.nonzero.length = a.ndim := by
+  rw [nonzero_eq, length_nonzeroBy]
+
+/-- The array `d` of `nonzero` lists the coordinates along axis `d` of the nonzero entries of `a`, in
+row-major order (`mem_nonzeroIndicesBy`, `pairwise_nonzeroIndicesBy`). -/
+theorem getElem_nonzero [Truthy α] (a : NDArray α) (d : Nat) (hd : d < a.nonzero.length) :
+    a.nonzero[d] = ofList1 ((nonzeroIndicesBy Truthy.isNonzero a).map (·.getD d 0)) := by
+  simp only [nonzero_eq]
+  exact getElem_nonzeroBy _ a d _
+
 /-! ### `count_nonzero` -/
 
+/-- Counting with a fold from `n` adds the number of entries for which `p` holds. -/
 theorem foldl_count_eq {β : Type u} (p : β → Bool) (l : List β) (n : Nat) :
     l.foldl (fun c x => if p x then c + 1 else c) n = n + l.countP p := by
   induction l generalizing n with
@@ -623,6 +742,7 @@ theorem foldl_count_eq {β : Type u} (p : β → Bool) (l : List β) (n : Nat) :
     simp only [List.foldl_cons, ih, List.countP_cons]
     split <;> lia
 
+/-- The shape of `countNonzeroBy`: the shape of the reduction along the axes of `m`. -/
 @[simp] theorem shape_countNonzeroBy (p : α → Bool) (a : NDArray α) (m : List Bool)
     (hm : m.length = a.ndim) (keepdims : Bool) :
     (a.countNonzeroBy p m hm keepdims).shape = reduceShape m a.shape keepdims := by
@@ -643,6 +763,12 @@ theorem getElem_countNonzeroBy (p : α → Bool) (a : NDArray α) (m : List Bool
   rw [foldl_eq, ← Array.foldl_toList, foldl_count_eq, Nat.zero_add]
   rfl
 
+/-- `countNonzero?` succeeds exactly on valid axes: in range and not repeated (`axisMask`). -/
+theorem isSome_countNonzero?_iff [Truthy α] (a : NDArray α) (axis : Option (List Int))
+    (keepdims : Bool) : (a.countNonzero? axis keepdims).isSome ↔ (axisMask a.ndim axis).isSome := by
+  simp only [countNonzero?]
+  split <;> rename_i h <;> simp [h]
+
 /-- `countNonzero?` succeeds on valid axes. -/
 theorem countNonzero?_eq [Truthy α] {a : NDArray α} {axis : Option (List Int)} {m : List Bool}
     (hm : axisMask a.ndim axis = some m) (keepdims : Bool) :
@@ -652,6 +778,14 @@ theorem countNonzero?_eq [Truthy α] {a : NDArray α} {axis : Option (List Int)}
   split
   · rename_i m' h; rw [hm] at h; cases h; rfl
   · rename_i h; rw [hm] at h; cases h
+
+/-- `countNonzero!` is `countNonzero?` on valid axes. -/
+theorem countNonzero!_eq [Truthy α] {a : NDArray α} {axis : Option (List Int)} {m : List Bool}
+    (hm : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    a.countNonzero! axis keepdims = a.countNonzeroBy Truthy.isNonzero m (length_axisMask hm) keepdims := by
+  unfold countNonzero!
+  rw [countNonzero?_eq hm]
+  rfl
 
 end NDArray
 
