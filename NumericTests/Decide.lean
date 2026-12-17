@@ -18,8 +18,8 @@ recursion, a definition that is not exposed, or a core definition that is not ex
 
 This file is a `module`, as the files of users are: the kernel then unfolds only the exposed
 definitions of other modules. The checks use `decide +kernel`, which checks the proposition in the
-kernel directly. Plain `decide` first evaluates it in the elaborator, which does not unfold the
-loop of `Storage.ofFn` (`uloop32`, a well-founded recursion), so it fails on every array.
+kernel directly; since `ofFn` became a fold over `List.finRange`, plain `decide` works too on small
+arrays. The other `NumericTests/Decide*.lean` files do the same for each family of operations.
 -/
 
 open Numeric
@@ -42,8 +42,8 @@ example : b213.permuteDims [2, 0, 1] (by decide) =
 
 /-! ### Scatters: `setIndex`
 
-`setIndex?` does not evaluate yet: it resolves NumPy's index items with `resolveItems`, a
-well-founded recursion. -/
+`setIndex?` does not evaluate yet: `resolveItems` now recurses structurally, but the compositions
+it goes through (`flatten`, `concat?`, `moveaxis?`, `broadcastTo?`, …) are not all exposed. -/
 
 /-- The resolved index `[1, ::2]` selects positions inside `a23`. -/
 theorem valid_index_one_step_two : AxisSel.Valid [.index 1, .range 0 2 2] a23.shape :=

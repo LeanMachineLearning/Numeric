@@ -167,10 +167,9 @@ def noTheoremExceptions : List Name := [
   -- Reading `.npy` files: input and output, checked by the differential tests, which read and
   -- write every array they compare.
   ``Numeric.Npy.decode, ``Numeric.AnyNDArray.load, ``Numeric.NDArray.load,
-  -- Kernels used by one operation each, and specified through it: `diagMatrix`, `gatherAxis`,
-  -- `maskIndex` and `take` unfold them in their proofs.
-  ``Numeric.NDArray.diagMatrixAux, ``Numeric.NDArray.gatherAxisAux, ``Numeric.NDArray.maskIndexBy,
-  ``Numeric.NDArray.takeBy]
+  -- Kernels used by one operation each, and specified through it: `gatherAxis`, `maskIndex` and
+  -- `take` unfold them in their proofs.
+  ``Numeric.NDArray.gatherAxisAux, ``Numeric.NDArray.maskIndexBy, ``Numeric.NDArray.takeBy]
 
 /-- Prints the operations whose specification gives no entries, directly or by reduction, and fails
 if one has no theorem and is not an accepted exception. -/

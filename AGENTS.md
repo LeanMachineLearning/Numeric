@@ -47,7 +47,7 @@ ones with a written contract) and no `sorry` on `main` (Hex admits it in proof s
 ### Specifications with a `@[csimp]` twin
 
 Settled by the pilot of `PLAN-specs-as-definitions.md` (`permuteDims`, `transpose`, `setIndex`,
-`sortBy`); copy one of them.
+`sortBy`) and followed by phase 1, which gave 86 operations a twin; copy one of them.
 
 * **Layering.** The code module holds, in this order: the specification `foo`, its twin `fooImpl`
   (the fast code), the theorem giving the twin's entries, `@[csimp] theorem foo_eq_fooImpl :
@@ -58,7 +58,10 @@ Settled by the pilot of `PLAN-specs-as-definitions.md` (`permuteDims`, `transpos
   gets its own module pair below it (`Numeric/Storage/Sort.lean` and
   `Numeric/Spec/Storage/Sort.lean` for `sortBy`), which the code module imports. The properties
   module keeps the public theorems about `foo`, statements unchanged, proved from the specification
-  (`getElem_ofFn`, `getElem_gather`) or by rewriting with `foo_eq_fooImpl`.
+  (`getElem_ofFn`, `getElem_gather`) or by rewriting with `foo_eq_fooImpl`. When the twin is built
+  from its own module's operations and has long proofs, the twin stays in its module and the
+  specification, the `@[csimp]` theorem and the callers go in a module pair above it
+  (`Numeric/NDArray/Contraction.lean` for `tensordotAxes?` and `vecdotCore?`).
 * **Compilation.** A specification is `noncomputable`: it emits no code, and a missing `@[csimp]`
   is a compile error, never a slow path. The compiler replaces `foo` by `fooImpl` before
   specializing, so the C code of the callers is the code they had before, `fooImpl` for `foo`.
@@ -68,13 +71,29 @@ Settled by the pilot of `PLAN-specs-as-definitions.md` (`permuteDims`, `transpos
   body uses (`gather`, `scatter`, `lane`, index maps, shapes): the kernel unfolds only exposed
   definitions of other modules. Twins and buffer kernels are not exposed. Exposing a specification
   is for the kernel: proofs in other modules still use its theorems, not `unfold`.
-* **Kernel evaluation.** `NumericTests/Decide.lean`, a `module` as users' files are, evaluates the
-  specifications by `decide +kernel` on small integer arrays. Plain `decide` fails on every array:
-  the elaborator does not unfold the well-founded loop of `Storage.ofFn`. A specification uses no
+* **Kernel evaluation.** `NumericTests/Decide*.lean`, `module`s as users' files are, evaluate the
+  specifications by `decide +kernel` on small integer arrays (one file per family). `ofFn` is a fold
+  over `List.finRange`, so plain `decide` also works on arrays of up to about 130 entries, beyond
+  which it reaches the recursion limit. A false `decide +kernel` reports that it got stuck, not
+  that the proposition is false. Simple `Float` arithmetic reduces in the kernel
+  (`1.0 + 1.0 == 2.0`), but the tests of float operations such as `mean` and `var` use an integer
+  model of `FloatOps` (`DecideReductions.lean`). A specification uses no
   well-founded recursion (use fuel, as `List.mergeSortFuel`), and none of the core definitions that
   do not reduce in other modules: `Nat.fold` (not exposed; use `Fin.foldl` or a fold over
   `List.finRange`) and `List.mergeSort`/`List.merge` (well-founded; use `List.mergeSortFuel`). A
-  derived instance it uses must be `deriving @[expose] DecidableEq`.
+  derived instance it uses must be `deriving @[expose] DecidableEq`. `Array.all` and `Array.any` do
+  not reduce in the kernel either: use `List.all` on `toList`.
+* **Proofs.**
+  - A public theorem cannot unfold a twin that is not exposed: state `shape_fooImpl` (by `rfl`)
+    first, and convert bounds with `rwa [shape_fooImpl] at hj`.
+  - Inside `a[j]'h`, rewrite a twin with `getElem_of_eq` or `simp only [foo_eq_fooImpl]`; `rw` and
+    `unfold` fail on the dependent bound. `simp only [foo, getElem_ofFn]` can leave `x = x` with
+    different bound proofs: close it with `exact getElem_ofFn ..`.
+  - Proofs use `getElem_ofFn` and `toArray_ofFn`, never the unfolding of `ofFn`.
+* **Twins.** A twin keeps the specification's default arguments, or the `@[csimp]` statement does
+  not typecheck. A shortcut that exists only for speed moves into the twin (`indexImpl` skips the
+  copy when nothing needs copying). A theorem moved into a code module keeps its namespace. Inside
+  an `@[expose] public section`, writing `@[expose]` on a definition is redundant and warns.
 
 ## Lean conventions
 

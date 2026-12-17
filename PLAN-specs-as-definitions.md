@@ -130,6 +130,43 @@ tests and the benchmarks. `NumericTests/SpecCoverage.lean` reads the `@[csimp]` 
 `Lean.Compiler.CSimp.ext` and lists the specifications with a twin (4); the CI gate waits for
 phase 3. Before phase 1: the pairwise sum adopts the layering of question 1.
 
+## Phase 1: what the families did
+
+**Status:** done on 17 December 2026. The six families gave 80 more operations a `@[csimp]` twin,
+86 with the pilot's and the pairwise sum's, out of 615 array operations; every existing theorem
+statement is unchanged, all differential tests pass, and the benchmarks and the generated C code are
+the same up to names (best-of-runs within ±1%). `AGENTS.md` records the proof patterns they found.
+
+- **Foundations.** `ofFn`, `ofArray`, `full`, `map`, `mapSame`, the same-shape and broadcast zips and
+  `reshape` are specifications with twins. `ofFn` is a fold over `List.finRange`, so plain `decide`
+  evaluates small arrays.
+- **New module pairs** for kernels with long proofs: `Storage/Reduce`, `Storage/Unique`,
+  `Storage/Matmul`, `NDArray/Fiber`, `NDArray/Scan`, and `NDArray/Contraction` above `Linalg`.
+- **Kept as kernels inside twins** (their interfaces take buffers): `reduceBlockWith`,
+  `reduceArgBlock`, `meanBlock`, `gatherAxisAux`, `padFrom`, `rollFrom`, `scatterIndex`,
+  `scatterBlocks`, `scatterMask`, `scatterAxis`, `setFlat`, `takeAlongSame`, `maskIndexBy`,
+  `linspaceBuild`, the zip row kernels.
+- **No twin needed** (argument checks over specified operations): `sort?`, `argsort?`, `digitize?`,
+  `bincountWeights?`, `quantile?`, the nan-quantiles, `concat?`, `stack?`, `tile?`, `repeat?`,
+  `roll?`, `squeeze?`, `moveaxes?`, `arraySplit?`, `lexsort?`, `trimZeros?`, `insert?`, `put?`,
+  `place?`, `deleteTarget`, the `?` reductions, `arange?`, `matmul?`, `tensordot?`, `dot?`.
+- **A bug found on the way:** `var` along trailing axes recomputed the means for every output
+  entry; it went from 271 ms to 0.52 ms.
+
+**For phase 2:**
+- expose the wrappers so that the kernel evaluates them (`sort`, `searchsorted`, `uniqueValues`,
+  `isin`, `zipWith!`, the operators, `diff?`, `flatten`/`ravel`, `nonzeroBy`, `concat?`, `moveaxis?`,
+  `broadcastTo?`, `matrixTranspose`), so that `setIndex?` and the others evaluate;
+- `lexsort?` and `moveaxes?` go through `List.mergeSort`: use `List.mergeSortFuel`;
+- `conjugate` keeps a case split that exists only for speed; `eye` (in `Basic`) has no twin yet;
+- small cleanups: `MultiIndex.lean` should use `getElem_full`, and `Storage.toArray_foldl_push`
+  belongs in `Spec/Storage.lean`;
+- `python/bench.py` lacks `var`, `argmax`, `tensordot`, `searchsorted`, `unique` and `isin`; the
+  families timed them with local copies of `NumericBench.lean`. Adding them would have caught the
+  slow `var`.
+
+**For phase 3:** the gate needs the list of kernels used only inside twins (above).
+
 ## Phases
 
 0. **Infrastructure and pilot.** The pairwise sum (in progress on branch `pairwise-sum`), then one
