@@ -30,6 +30,15 @@ variable {α : Type u} {β : Type v} {γ : Type w} {δ : Type x} [Storage α] [S
 theorem ext_iff {b c : Buf α} : b = c ↔ toArray b = toArray c :=
   ⟨fun h => h ▸ rfl, ext⟩
 
+/-- Pushing `g k` for each `k` of `l`, in order, appends the entries `g k` to the buffer. -/
+@[simp] theorem toArray_foldl_push {ι : Type v} (g : ι → α) :
+    ∀ (l : List ι) (b : Buf α),
+      toArray (l.foldl (fun b k => push b (g k)) b) = toArray b ++ (l.map g).toArray
+  | [], b => by simp
+  | k :: l, b => by
+    rw [List.foldl_cons, toArray_foldl_push g l, toArray_push, List.map_cons, List.toArray_cons,
+      Array.push_eq_append, Array.append_assoc]
+
 omit [Storage α] in
 /-- Folding `op` over rows, entry by entry, is folding it over the entries in the order of
 `q * inner + l`. -/

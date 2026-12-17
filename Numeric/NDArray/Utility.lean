@@ -24,8 +24,9 @@ The array API's `diff` and `broadcast_arrays`:
 `diffStep` and `diffWith?` are specifications: `diffStep` is an `ofFn`, and `diffWith?` always
 concatenates `prepend`, `a` and `append`. Their code is in the twins `diffStepImpl`, which reads
 the input slab by slab, and `diffWithImpl?`, which skips the concatenation when there is nothing
-to concatenate, substituted by `@[csimp]` theorems. The other theorems are in
-`Numeric.Spec.NDArray.Utility`.
+to concatenate, substituted by `@[csimp]` theorems. `diffIter`, `diff?` and `broadcastArrays?` are
+compositions of specifications, exposed so that the kernel evaluates them. The other theorems are
+in `Numeric.Spec.NDArray.Utility`.
 -/
 
 public section
@@ -297,12 +298,12 @@ the specification; the code is `diffWithImpl?` (`diffWith?_eq_diffWithImpl?`). -
 /-- NumPy's `diff(a, n, axis, prepend, append)`: the `n`-th differences `a[i + 1] - a[i]` along
 `axis` (`diffWith?`). Returns `none` where NumPy raises. NumPy uses `!=` instead of `-` on
 booleans: use `diffWith? (· != ·)`. -/
-@[specialize] def diff? [Sub α] (a : NDArray α) (n : Nat := 1) (axis : Int := -1)
+@[expose, specialize] def diff? [Sub α] (a : NDArray α) (n : Nat := 1) (axis : Int := -1)
     (prepend append : Option (NDArray α) := none) : Option (NDArray α) :=
   diffWith? (· - ·) a n axis prepend append
 
 /-- NumPy's `diff(a, n, axis, prepend, append)` (`diff?`). Panics where NumPy raises. -/
-@[specialize] def diff! [Sub α] (a : NDArray α) (n : Nat := 1) (axis : Int := -1)
+@[expose, specialize] def diff! [Sub α] (a : NDArray α) (n : Nat := 1) (axis : Int := -1)
     (prepend append : Option (NDArray α) := none) : NDArray α :=
   getOrPanic (diff? a n axis prepend append) "diff: invalid axis or arrays"
 
@@ -310,7 +311,7 @@ booleans: use `diffWith? (· != ·)`. -/
 
 /-- Broadcasts each array of `as` to the shape `r`, their common shape. An array that already has
 the shape `r` is returned as it is. -/
-def broadcastArrays (as : List (NDArray α)) (r : Shape)
+@[expose] def broadcastArrays (as : List (NDArray α)) (r : Shape)
     (h : broadcastShapesList (shapes as) = some r) : List (NDArray α) :=
   List.ofFn fun k : Fin as.length =>
     as[k].broadcastIfNeeded r
@@ -318,14 +319,14 @@ def broadcastArrays (as : List (NDArray α)) (r : Shape)
 
 /-- NumPy's `broadcast_arrays(*as)`: the arrays `as` broadcast to their common shape, or `none` if
 their shapes do not broadcast together. -/
-def broadcastArrays? (as : List (NDArray α)) : Option (List (NDArray α)) :=
+@[expose] def broadcastArrays? (as : List (NDArray α)) : Option (List (NDArray α)) :=
   match h : broadcastShapesList (shapes as) with
   | some r => some (broadcastArrays as r h)
   | none => none
 
 /-- NumPy's `broadcast_arrays(*as)` (`broadcastArrays?`). Panics if the shapes do not broadcast
 together. -/
-def broadcastArrays! (as : List (NDArray α)) : List (NDArray α) :=
+@[expose] def broadcastArrays! (as : List (NDArray α)) : List (NDArray α) :=
   getOrPanic (broadcastArrays? as) "broadcast_arrays: shapes do not broadcast together"
 
 end NDArray

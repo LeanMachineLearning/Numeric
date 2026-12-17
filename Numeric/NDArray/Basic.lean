@@ -137,18 +137,8 @@ instance [BEq α] : BEq (NDArray α) where
 `ofFn` is the specification of every array built entry by entry: it pushes the entries in
 row-major order by a fold over `List.finRange`, a structural recursion that the kernel and
 `decide` evaluate. Its code is `ofFnImpl` (`ofFn_eq_ofFnImpl`), the loop of `Storage.ofFn` with a
-machine-integer counter. `ofArray`, `full`, `map`, `mapSame`, `zipWithSameShape` and
+machine-integer counter. `ofArray`, `full`, `eye`, `map`, `mapSame`, `zipWithSameShape` and
 `zipWithSameShapeSame` are specified through `ofFn`, each with its code in a `*Impl` twin. -/
-
-/-- Pushing `g k` for each `k` of `l`, in order, appends the entries `g k` to the buffer. -/
-@[simp] theorem _root_.Numeric.Storage.toArray_foldl_push {ι : Type v} (g : ι → α) :
-    ∀ (l : List ι) (b : Storage.Buf α),
-      Storage.toArray (l.foldl (fun b k => Storage.push b (g k)) b) =
-        Storage.toArray b ++ (l.map g).toArray
-  | [], b => by simp
-  | k :: l, b => by
-    rw [List.foldl_cons, Storage.toArray_foldl_push g l, Storage.toArray_push, List.map_cons,
-      List.toArray_cons, Array.push_eq_append, Array.append_assoc]
 
 /-- The array of shape `s` whose entry at the valid multi-index `i` is `f i h`. This is the
 specification; the code is `ofFnImpl` (`ofFn_eq_ofFnImpl`). -/
@@ -280,9 +270,25 @@ instance : Inhabited (NDArray α) := ⟨ofArray [0] #[] rfl⟩
 def item (a : NDArray α) (h : a.shape = []) : α := a.get [] (by rw [h]; trivial)
 
 /-- The `n × m` array with ones on the `k`-th diagonal and zeros elsewhere: the entry at `[i, j]`
-is `1` when `j = i + k`. -/
-def eye [Zero α] [One α] (n : Nat) (m : Nat := n) (k : Int := 0) : NDArray α :=
+is `1` when `j = i + k`. This is the specification; the code is `eyeImpl` (`eye_eq_eyeImpl`). -/
+noncomputable def eye [Zero α] [One α] (n : Nat) (m : Nat := n) (k : Int := 0) : NDArray α :=
   ofFn [n, m] fun i _ => if ((i[1]?.getD 0 : Nat) : Int) = ((i[0]?.getD 0 : Nat) : Int) + k then 1 else 0
+
+/-- `eye`, row by row: the entry `l` of row `q` is `1` when `l = q + k`, without a multi-index per
+entry. -/
+@[specialize] def eyeImpl [Zero α] [One α] (n : Nat) (m : Nat := n) (k : Int := 0) : NDArray α where
+  shape := [n, m]
+  buf := Storage.ofFn2 n m (fun q _ => (q : Int) + k) fun d l _ => if (l : Int) = d then 1 else 0
+  size_buf := by simp [Storage.size_eq]
+
+/-- The code of `eye` computes `eye`. -/
+@[csimp] theorem eye_eq_eyeImpl : @eye = @eyeImpl := by
+  funext α _ _ _ n m k
+  refine ext_iff'.2 ⟨rfl, ?_⟩
+  rw [eye, toArray_ofFn]
+  apply Array.ext (by simp [toArray, eyeImpl])
+  intro i _ _
+  simp [toArray, eyeImpl]
 
 /-! ### Entrywise operations on one shape -/
 
