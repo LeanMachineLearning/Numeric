@@ -15,6 +15,7 @@ import NumericCli.Split
 import NumericCli.Diagonal
 import NumericCli.Quantile
 import NumericCli.Pad
+import NumericCli.Compare
 
 /-!
 # `numeric-cli`
@@ -40,7 +41,7 @@ def allOps : List Op :=
   Core.ops ++ DTypeOps.ops ++ Elementwise.ops ++ Statistics.ops ++ Join.ops ++ Sorting.ops ++
     Search.ops ++ SetOps.ops ++ AdvancedIndex.ops ++ Creation.ops ++ Keywords.ops ++
       SetIndex.ops ++ Split.ops ++ Diagonal.ops ++
-        Quantile.ops ++ Pad.ops
+        Quantile.ops ++ Pad.ops ++ Compare.ops
 
 def main (args : List String) : IO UInt32 := do
   match args with
