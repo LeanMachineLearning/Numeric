@@ -57,3 +57,39 @@ def test_delete(case):
         arg = ",".join(map(str, obj))
         npobj = np.array(obj, dtype=np.intp)
     check("delete", [a], [arg, axis_arg(axis)], lambda: np.delete(a, npobj, axis=axis))
+
+
+@st.composite
+def insert_cases(draw):
+    dt = draw(DTYPES)
+    a = draw(hnp.array_shapes(min_dims=0, max_dims=3, min_side=0, max_side=3).flatmap(
+        lambda s: arrays(dt, s)))
+    axis = draw(st.one_of(st.none(), st.integers(-a.ndim - 1, a.ndim)))
+    if draw(st.booleans()):
+        obj = draw(st.integers(-5, 5))
+    else:
+        obj = draw(st.lists(st.integers(-5, 5), max_size=4))
+    v = draw(hnp.array_shapes(min_dims=0, max_dims=3, min_side=1, max_side=3).flatmap(
+        lambda s: arrays(dt, s)))
+    return a, obj, v, axis
+
+
+@given(insert_cases())
+def test_insert(case):
+    a, obj, v, axis = case
+    arg = f"s:{obj}" if isinstance(obj, int) else "l:" + ",".join(map(str, obj))
+    npobj = obj if isinstance(obj, int) else np.array(obj, dtype=np.intp)
+    check("insert", [a, v], [arg, axis_arg(axis)], lambda: np.insert(a, npobj, v, axis=axis))
+
+
+def test_insert_examples():
+    a = np.arange(6, dtype=np.int64).reshape(2, 3)
+    one = np.array([1, 2, 3], dtype=np.int64)
+    cases = [(one, "l:-5,1", np.array([9, 8]), "none", lambda: np.insert(one, [-5, 1], [9, 8])),
+             (one, "l:3,0,3", np.array([7, 8, 9]), "none", lambda: np.insert(one, [3, 0, 3], [7, 8, 9])),
+             (a, "s:1", np.array([7, 8]), "1", lambda: np.insert(a, 1, [7, 8], axis=1)),
+             (a, "l:1", np.array([7, 8]), "1", lambda: np.insert(a, [1], [7, 8], axis=1)),
+             (a, "l:0,2", np.array([[7], [8]]), "1", lambda: np.insert(a, [0, 2], [[7], [8]], axis=1)),
+             (one, "l:0,1", np.array([[7, 8]]), "none", lambda: np.insert(one, [0, 1], [[7, 8]]))]
+    for x, obj, v, axis, fn in cases:
+        check("insert", [x, v.astype(np.int64)], [obj, axis], fn)

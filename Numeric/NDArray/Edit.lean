@@ -7,12 +7,17 @@ module
 
 public import Numeric.NDArray.Dims
 public import Numeric.NDArray.Split
+public import Numeric.NDArray.Sort
 import all Numeric.NDArray.AdvancedIndex
 import all Numeric.NDArray.Join
 import all Numeric.NDArray.Dims
+import all Numeric.NDArray.Index
+import all Numeric.NDArray.Broadcast
+import all Numeric.NDArray.Manipulation
+import all Numeric.NDArray.Sort
 
 /-!
-# `append` and `delete`
+# `append`, `delete` and `insert`
 
 * `append?` is NumPy's `append(a, values, axis)`: `concat?` of the two arrays along `axis`, or of
   the two flattened arrays if `axis` is `none`.
@@ -20,6 +25,13 @@ import all Numeric.NDArray.Dims
   count from the end, repeated positions are deleted once): the `take` of the positions that remain
   (`deleteKeep`), in increasing order. `deleteMask?` deletes the positions where a Boolean mask is
   true. Without an axis, both work on the flattened array.
+* `insert?` is NumPy's `insert(a, obj, values, axis)`: the values are placed at the positions
+  `insertPositions` of the axis of the result, the entries of `a` filling the other positions in
+  order (`insertTable`); the result is a `take` of the concatenation of `a` and the values broadcast
+  to their block (`insertAssemble`). A scalar position, or a list of one position, inserts a block of
+  values (for a scalar position, after moving the first axis of the values to `axis`, as NumPy does);
+  a longer list inserts one value at each position, shifted by its rank in a stable sort of the
+  positions, as NumPy does.
 -/
 
 public section
@@ -96,6 +108,90 @@ def deleteMask? (a : NDArray α) (mask : List Bool) (axis : Option Int := none) 
   if h : mask.length = b.shape.getD k 0 then
     some (b.take (keepIndices (maskKeep mask)) k hk (keepIndices_valid (h ▸ lt_of_mem_maskKeep)))
   else none
+
+/-- The positions of `insert`: one position (`.scalar`) or a list of positions (`.list`). -/
+inductive InsertIndex where
+  | scalar (i : Int)
+  | list (is : List Int)
+
+/-- The last position of `p` in `pos`. -/
+@[expose] def lastIdxOf? (p : Nat) (pos : List Nat) : Option Nat :=
+  ((pos.zipIdx.filter (·.1 == p)).getLast?).map (·.2)
+
+/-- A step of `insertTable`: the source of position `p`, and the number of entries of `a` used. When
+positions coincide, NumPy writes the last value there, and fills the other positions with the only
+entry of `a` (it broadcasts `a`, which then has one entry along the axis). -/
+@[expose] def insertStep (N : Nat) (pos : List Nat) (acc : List Nat × Nat) (p : Nat) :
+    List Nat × Nat :=
+  match lastIdxOf? p pos with
+  | some r => (acc.1 ++ [N + r], acc.2)
+  | none => (acc.1 ++ [if pos.Nodup then acc.2 else 0], acc.2 + 1)
+
+/-- The position of the axis of the result from which each of its positions comes: `N + r` for the
+`r`-th inserted value, the next entry of `a` otherwise (`N` entries of `a`, `pos` the positions of
+the inserted values). -/
+@[expose] def insertTable (N : Nat) (pos : List Nat) : List Nat :=
+  ((List.range (N + pos.length)).foldl (insertStep N pos) ([], 0)).1
+
+/-- Assembles `insert`: the `take` along `k` of the concatenation of `arr` and the block `V`. -/
+def insertAssemble (arr V : NDArray α) (k : Nat) (pos : List Nat) : Option (NDArray α) := do
+  let c ← concat? [arr, V] (some (k : Int))
+  let tab := insertTable (arr.shape.getD k 0) pos
+  let ind := keepIndices tab
+  if hk : k < c.ndim then
+    if h : IndicesIn ind (c.shape.getD k 0) then some (c.take ind k hk h) else none
+  else none
+
+/-- The values of `insert` broadcast to their block, as NumPy's assignment broadcasts: extra leading
+axes of length `1` are removed first. -/
+def insertValues (v : NDArray α) (block : Shape) : Option (NDArray α) :=
+  (v.reshape (stripOnes v.shape block.length) (size_stripOnes _ _)).broadcastTo? block
+
+/-- The positions of the values of `insert` along an axis of length `N`, for a list of positions:
+negative positions count from the end, then each position is shifted by its rank in the stable sort
+of the positions; negative results count from the end of the result. `none` if a position is out of
+range. -/
+@[expose] def insertPositions (N : Nat) (is : List Int) : Option (List Nat) :=
+  let adj := is.map fun (i : Int) => if i < 0 then i + (N : Int) else i
+  let order := argsortList (fun x y => decide (x ≤ y)) adj
+  let newN : Int := N + is.length
+  let pos := (List.range is.length).map fun j => adj.getD j 0 + (order.idxOf j : Int)
+  let pos := pos.map fun p => if p < 0 then p + newN else p
+  if pos.all (fun p => 0 ≤ p && p < newN) then some (pos.map Int.toNat) else none
+
+/-- NumPy's `insert(a, obj, values, axis)`. `none` where NumPy raises: an invalid axis, a position
+out of range, or values that do not broadcast to their block. -/
+def insert? (a : NDArray α) (obj : InsertIndex) (v : NDArray α) (axis : Option Int := none) :
+    Option (NDArray α) := do
+  let ⟨arr, k, _⟩ ← a.deleteTarget axis
+  let N := arr.shape.getD k 0
+  let single : Option (Int × Bool) := match obj with
+    | .scalar i => some (i, true)
+    | .list [i] => some (i, false)
+    | .list _ => none
+  match single with
+  | some (i, isScalar) =>
+    if i < -(N : Int) ∨ i > N then none
+    else
+      let idx := (if i < 0 then i + N else i).toNat
+      let v1 := v.reshape (padLeft v.shape arr.ndim) (size_padLeft _ _)
+      let v2 ← if isScalar then v1.moveaxis? 0 k else some v1
+      let numnew := v2.shape.getD k 0
+      let V ← insertValues v2 (arr.shape.set k numnew)
+      insertAssemble arr V k ((List.range numnew).map (idx + ·))
+  | none =>
+    match obj with
+    | .list is =>
+      match insertPositions N is with
+      | none => none
+      | some pos =>
+        -- Coinciding positions leave more positions to `a` than it has entries: NumPy then
+        -- broadcasts `a`, which must have one entry along the axis.
+        if !pos.Nodup && N != 1 then none
+        else
+          let V ← insertValues v (arr.shape.set k is.length)
+          insertAssemble arr V k pos
+    | .scalar _ => none
 
 end NDArray
 

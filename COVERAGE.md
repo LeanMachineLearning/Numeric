@@ -5,8 +5,8 @@ Numeric aims at feature parity with NumPy: first the core of array operations, d
 
 As of 2026-12-16, Numeric covers 119 of the standard's 135 main-namespace functions. 15 are
 missing, and one (`from_dlpack`) does not apply to Lean. Several functions lack keyword arguments.
-None of the standard's extensions (`linalg`, `fft`) and very little of NumPy beyond the standard is
-covered.
+None of the standard's extensions (`linalg`, `fft`) is covered. Beyond the standard, the core array
+functions of NumPy are partly covered (manipulation, statistics, comparison, products).
 
 Each covered function has theorems for the shape and the entries of its result. Each is also tested
 against NumPy 2.5.5 with `numeric-cli` and the hypothesis tests in `python/`, comparing floats bit
@@ -111,18 +111,18 @@ Statuses:
 
 ## NumPy beyond the standard
 
-Not started, except the few functions named in the table.
+Partly covered: each row names what is done and what is missing.
 
 | Area | Status | Examples |
 |---|---|---|
-| Indexing | partial | Several integer arrays at once, `put`, `place`, `argwhere`, `ix_` |
-| Manipulation | missing | `split`, `array_split`, `vstack`, `hstack`, `dstack`, `column_stack`, `pad`, `swapaxes`, `ravel`, `atleast_1d`, `insert`, `delete`, `append`, `resize` |
-| Creation | missing | `logspace`, `geomspace`, `diag`, `fromfunction`, `identity` |
+| Indexing | partial | Done: several integer arrays and masks at once (`indexArrays?`), `argwhere`. Missing: `put`, `place`, `ix_` |
+| Manipulation | partial | Done: `split`, `array_split`, `hsplit`, `vsplit`, `dsplit`, `vstack`, `hstack`, `dstack`, `column_stack`, `pad` (modes constant, edge, reflect, symmetric, wrap), `swapaxes`, `ravel`, `atleast_1d`, `atleast_2d`, `atleast_3d`, `insert`, `delete`, `append`. Missing: `resize`, `trim_zeros`, `pad` with other modes or per-axis constants |
+| Creation | partial | Done: `logspace`, `geomspace`, `diag`, `identity`. Missing: `fromfunction`, `logspace`/`geomspace` with array arguments or `dtype` |
 | Elementwise | partial | Missing: `round` with `decimals`, `cbrt`, `exp2`, `fmod`, `divmod`, `modf`, `gcd`, `lcm`, `ldexp`, `frexp`, `degrees`, `radians`, `sinc`, `heaviside` (some exist as scalar functions in `Numeric/Scalar/`) |
-| Linear algebra | partial | Missing: `dot`, `inner`, `outer`, `einsum`, `kron`, `trace`, `diagonal`, and `numpy.linalg` (the extension above) |
-| Statistics | missing | `median`, `percentile`, `quantile`, `average`, `ptp`, `cov`, `corrcoef`, `histogram`, `bincount`, `digitize`, the `nan*` functions |
+| Linear algebra | partial | Done: `dot`, `inner`, `vdot`, `outer`, `kron`, `trace`, `diagonal`. Missing: `einsum`, `numpy.linalg` (the extension above) |
+| Statistics | partial | Done: `median`, `percentile`, `quantile` (method `linear`, scalar `q`), `ptp`, `bincount`, `digitize`, `nansum`, `nanprod`, `nancumsum`, `nancumprod`, `nanmax`, `nanmin`, `nanargmax`, `nanargmin`, `nanmedian`, `nanquantile`, `nanpercentile`. Missing: `average`, `cov`, `corrcoef`, `histogram`, `nanmean`, `nanvar`, `nanstd`, the other quantile methods, array `q` |
 | Sorting and searching | missing | `partition`, `argpartition`, `lexsort` |
-| Comparison | partial | Array equality is the `BEq` instance. Missing: `isclose`, `allclose`, `array_equal` with `equal_nan` |
+| Comparison | done | `isclose`, `allclose`, `array_equal` (with `equal_nan`), `array_equiv` |
 | Random | missing | `numpy.random`, planned on PCG64 and Variates |
 | FFT | missing | `numpy.fft` |
 | Input and output | partial | `.npy` done. Missing: `.npz`, `loadtxt`, `savetxt`, `genfromtxt` |

@@ -17,6 +17,9 @@ import all Numeric.NDArray.Basic
 `deleteKeep` (`delete?_eq`, `delete?_none_eq`), which are, in increasing order
 (`pairwise_deleteKeep`), the positions that are not deleted (`mem_deleteKeep`); `getElem_take` and
 `getElem_keepIndices` then give the entries. The same holds for `deleteMask?` and `maskKeep`.
+`insert?` is `insertAssemble` (`insertAssemble_eq`), the `take` of the concatenation at the positions
+`insertTable`, whose entry `p` is `insertSource`: the `r`-th inserted value at the `r`-th insertion
+position, the entries of `a` in order elsewhere (`insertTable_eq`).
 -/
 
 public section
@@ -54,6 +57,61 @@ theorem getElem_keepIndices (keep : List Nat) (r : Nat) (h : InBounds [r] (keepI
     (keepIndices keep)[[r]] = ((keep[r]'(by simpa [InBounds] using h) : Nat) : Int) := by
   rw [NDArray.getElem_eq_toArray]
   simp [keepIndices, NDArray.toArray_ofArray, flatIndex]
+
+
+/-! ### `insert` -/
+
+/-- The source of position `p` of the result of `insert`: `N + r` for the last inserted value `r`
+at `p`, otherwise the number of earlier positions that are not insertion positions (the next entry
+of `a`), or `0` if positions coincide (NumPy then broadcasts the only entry of `a`). -/
+@[expose] def insertSource (N : Nat) (pos : List Nat) (p : Nat) : Nat :=
+  match NDArray.lastIdxOf? p pos with
+  | some r => N + r
+  | none => if pos.Nodup then ((List.range p).filter fun q => q ∉ pos).length else 0
+
+theorem lastIdxOf?_eq_none_iff {p : Nat} {pos : List Nat} :
+    NDArray.lastIdxOf? p pos = none ↔ p ∉ pos := by
+  simp only [NDArray.lastIdxOf?, Option.map_eq_none_iff, List.getLast?_eq_none_iff,
+    List.filter_eq_nil_iff, beq_iff_eq]
+  constructor
+  · intro h hp
+    obtain ⟨i, hi, he⟩ := List.mem_iff_getElem.1 hp
+    exact h (p, i) (List.mem_zipIdx_iff_getElem?.2 (by simp [← he, List.getElem?_eq_getElem hi])) rfl
+  · intro h x hx he
+    apply h
+    obtain ⟨hi, hx1⟩ := List.mem_zipIdx' hx
+    rw [← he, hx1]
+    exact List.getElem_mem hi
+
+theorem foldl_insertTable (N : Nat) (pos : List Nat) : ∀ m : Nat,
+    (List.range m).foldl (NDArray.insertStep N pos) ([], 0) =
+      ((List.range m).map (insertSource N pos), ((List.range m).filter fun q => q ∉ pos).length)
+  | 0 => rfl
+  | m + 1 => by
+    rw [List.range_succ, List.foldl_append, foldl_insertTable N pos m]
+    simp only [List.foldl_cons, List.foldl_nil, List.map_append, List.map_cons, List.map_nil,
+      List.filter_append, List.filter_cons, List.filter_nil, insertSource, NDArray.insertStep]
+    cases h : NDArray.lastIdxOf? m pos with
+    | some r =>
+      have hm : m ∈ pos := by
+        by_cases hm : m ∈ pos
+        · exact hm
+        · rw [lastIdxOf?_eq_none_iff.2 hm] at h; cases h
+      simp [hm]
+    | none =>
+      have hm : m ∉ pos := lastIdxOf?_eq_none_iff.1 h
+      by_cases hn : pos.Nodup <;> simp [hm, hn]
+
+/-- Position `p` of the result of `insert` comes from position `insertSource N pos p` of the
+concatenation of `a` and the inserted values. -/
+theorem insertTable_eq (N : Nat) (pos : List Nat) :
+    NDArray.insertTable N pos = (List.range (N + pos.length)).map (insertSource N pos) := by
+  unfold NDArray.insertTable
+  rw [foldl_insertTable]
+
+@[simp] theorem length_insertTable (N : Nat) (pos : List Nat) :
+    (NDArray.insertTable N pos).length = N + pos.length := by
+  simp [insertTable_eq]
 
 namespace NDArray
 
@@ -115,6 +173,18 @@ theorem deleteMask?_eq (a : NDArray α) (mask : List Bool) {ax : Int} {k : Nat}
   unfold deleteMask?
   rw [deleteTarget_some a h]
   simp only [Option.bind_eq_bind, Option.bind_some, hm, ↓reduceDIte]
+
+
+/-- `insertAssemble` is the `take`, along the axis, of the concatenation of `a` and the values, at
+the positions `insertTable`. -/
+theorem insertAssemble_eq (arr V c : NDArray α) (k : Nat) (pos : List Nat)
+    (hc : concat? [arr, V] (some (k : Int)) = some c) (hk : k < c.ndim)
+    (h : IndicesIn (keepIndices (insertTable (arr.shape.getD k 0) pos)) (c.shape.getD k 0)) :
+    insertAssemble arr V k pos = some (c.take (keepIndices (insertTable (arr.shape.getD k 0) pos))
+      k hk h) := by
+  unfold insertAssemble
+  rw [hc]
+  simp only [Option.bind_eq_bind, Option.bind_some, hk, h, ↓reduceDIte]
 
 end NDArray
 
