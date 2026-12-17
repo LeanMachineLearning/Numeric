@@ -42,8 +42,8 @@ example : b213.permuteDims [2, 0, 1] (by decide) =
 
 /-! ### Scatters: `setIndex`
 
-`setIndex?` does not evaluate yet: `resolveItems` now recurses structurally, but the compositions
-it goes through (`flatten`, `concat?`, `moveaxis?`, `broadcastTo?`, …) are not all exposed. -/
+`setIndex?`, which resolves NumPy's index items, checks them and calls `setIndex`, evaluates too:
+`NumericTests/DecideIndexing.lean` evaluates it with the other compositions of indexing. -/
 
 /-- The resolved index `[1, ::2]` selects positions inside `a23`. -/
 theorem valid_index_one_step_two : AxisSel.Valid [.index 1, .range 0 2 2] a23.shape :=

@@ -1277,7 +1277,7 @@ theorem insertPositions_spec {N : Nat} {is : List Int} {pos : List Nat}
     (h : insertPositions N is = some pos) :
     pos.length = is.length ∧ ∀ p ∈ pos, p < N + is.length := by
   unfold insertPositions at h
-  simp only at h
+  simp only [argsortListFuel_eq] at h
   split at h
   · rename_i hall
     simp only [Option.some.injEq] at h
@@ -1300,7 +1300,7 @@ theorem getElem_of_insertPositions {N : Nat} {is : List Int} {pos : List Nat}
       let p := adj.getD r 0 + (stableRank adj r : Int)
       if p < 0 then p + (N + is.length : Int) else p := by
   unfold insertPositions at h
-  simp only at h
+  simp only [argsortListFuel_eq] at h
   split at h
   · rename_i hall
     simp only [Option.some.injEq] at h
@@ -1328,7 +1328,7 @@ theorem isSome_insertPositions_iff {N : Nat} {is : List Int} :
       0 ≤ (if p < 0 then p + (N + is.length : Int) else p) ∧
         (if p < 0 then p + (N + is.length : Int) else p) < N + is.length := by
   unfold insertPositions
-  simp only
+  simp only [argsortListFuel_eq]
   split
   · rename_i hall
     simp only [Option.isSome_some, true_iff]

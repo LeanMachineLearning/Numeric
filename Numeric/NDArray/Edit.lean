@@ -77,14 +77,15 @@ namespace NDArray
 variable {α : Type u} [Storage α]
 
 /-- NumPy's `append(a, values, axis)`. -/
-def append? (a v : NDArray α) (axis : Option Int := none) : Option (NDArray α) :=
+@[expose] def append? (a v : NDArray α) (axis : Option Int := none) : Option (NDArray α) :=
   match axis with
   | none => concat? [a.ravel, v.ravel] (some 0)
   | some ax => concat? [a, v] (some ax)
 
 /-- The array and the axis on which `delete` works: `a` and the normalized `axis`, or the flattened
 `a` and `0` if `axis` is `none`. -/
-def deleteTarget (a : NDArray α) (axis : Option Int) : Option ((b : NDArray α) × {k : Nat // k < b.ndim}) :=
+@[expose] def deleteTarget (a : NDArray α) (axis : Option Int) :
+    Option ((b : NDArray α) × {k : Nat // k < b.ndim}) :=
   match axis with
   | none => some ⟨a.ravel, 0, by simp [ravel, flatten, reshape, ndim]⟩
   | some ax =>
@@ -94,7 +95,8 @@ def deleteTarget (a : NDArray α) (axis : Option Int) : Option ((b : NDArray α)
 
 /-- NumPy's `delete(a, obj, axis)` for a list of integer positions. `none` where NumPy raises: an
 invalid axis, or a position out of range. -/
-def delete? (a : NDArray α) (obj : List Int) (axis : Option Int := none) : Option (NDArray α) := do
+@[expose] def delete? (a : NDArray α) (obj : List Int) (axis : Option Int := none) :
+    Option (NDArray α) := do
   let ⟨b, k, hk⟩ ← a.deleteTarget axis
   let n := b.shape.getD k 0
   if obj.all fun i => -(n : Int) ≤ i && i < n then
@@ -102,7 +104,7 @@ def delete? (a : NDArray α) (obj : List Int) (axis : Option Int := none) : Opti
   else none
 
 /-- NumPy's `delete(a, mask, axis)` for a Boolean mask of the length of the axis. -/
-def deleteMask? (a : NDArray α) (mask : List Bool) (axis : Option Int := none) :
+@[expose] def deleteMask? (a : NDArray α) (mask : List Bool) (axis : Option Int := none) :
     Option (NDArray α) := do
   let ⟨b, k, hk⟩ ← a.deleteTarget axis
   if h : mask.length = b.shape.getD k 0 then
@@ -134,7 +136,8 @@ the inserted values). -/
   ((List.range (N + pos.length)).foldl (insertStep N pos) ([], 0)).1
 
 /-- Assembles `insert`: the `take` along `k` of the concatenation of `arr` and the block `V`. -/
-def insertAssemble (arr V : NDArray α) (k : Nat) (pos : List Nat) : Option (NDArray α) := do
+@[expose] def insertAssemble (arr V : NDArray α) (k : Nat) (pos : List Nat) :
+    Option (NDArray α) := do
   let c ← concat? [arr, V] (some (k : Int))
   let tab := insertTable (arr.shape.getD k 0) pos
   let ind := keepIndices tab
@@ -144,14 +147,24 @@ def insertAssemble (arr V : NDArray α) (k : Nat) (pos : List Nat) : Option (NDA
 
 /-- The values of `insert` broadcast to their block, as NumPy's assignment broadcasts: extra leading
 axes of length `1` are removed first. -/
-def insertValues (v : NDArray α) (block : Shape) : Option (NDArray α) :=
+@[expose] def insertValues (v : NDArray α) (block : Shape) : Option (NDArray α) :=
   (v.reshape (stripOnes v.shape block.length) (size_stripOnes _ _)).broadcastTo? block
 
 /-- The positions of the values of `insert` along an axis of length `N`, for a list of positions:
 negative positions count from the end, then each position is shifted by its rank in the stable sort
 of the positions; negative results count from the end of the result. `none` if a position is out of
-range. -/
-@[expose] def insertPositions (N : Nat) (is : List Int) : Option (List Nat) :=
+range. This is the specification, with the sort written `argsortListFuel`, which the kernel
+evaluates; the code is `insertPositionsImpl` (`insertPositions_eq_insertPositionsImpl`). -/
+@[expose] noncomputable def insertPositions (N : Nat) (is : List Int) : Option (List Nat) :=
+  let adj := is.map fun (i : Int) => if i < 0 then i + (N : Int) else i
+  let order := argsortListFuel (fun x y => decide (x ≤ y)) adj
+  let newN : Int := N + is.length
+  let pos := (List.range is.length).map fun j => adj.getD j 0 + (order.idxOf j : Int)
+  let pos := pos.map fun p => if p < 0 then p + newN else p
+  if pos.all (fun p => 0 ≤ p && p < newN) then some (pos.map Int.toNat) else none
+
+/-- `insertPositions`, with the sort of core (`argsortList`, `List.mergeSort`). -/
+def insertPositionsImpl (N : Nat) (is : List Int) : Option (List Nat) :=
   let adj := is.map fun (i : Int) => if i < 0 then i + (N : Int) else i
   let order := argsortList (fun x y => decide (x ≤ y)) adj
   let newN : Int := N + is.length
@@ -159,10 +172,16 @@ range. -/
   let pos := pos.map fun p => if p < 0 then p + newN else p
   if pos.all (fun p => 0 ≤ p && p < newN) then some (pos.map Int.toNat) else none
 
+/-- The code of `insertPositions` computes `insertPositions`. -/
+@[csimp] theorem insertPositions_eq_insertPositionsImpl :
+    @insertPositions = @insertPositionsImpl := by
+  funext N is
+  simp only [insertPositions, insertPositionsImpl, argsortListFuel_eq]
+
 /-- NumPy's `insert(a, obj, values, axis)`. `none` where NumPy raises: an invalid axis, a position
 out of range, or values that do not broadcast to their block. -/
-def insert? (a : NDArray α) (obj : InsertIndex) (v : NDArray α) (axis : Option Int := none) :
-    Option (NDArray α) := do
+@[expose] def insert? (a : NDArray α) (obj : InsertIndex) (v : NDArray α)
+    (axis : Option Int := none) : Option (NDArray α) := do
   let ⟨arr, k, _⟩ ← a.deleteTarget axis
   let N := arr.shape.getD k 0
   let single : Option (Int × Bool) := match obj with

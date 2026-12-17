@@ -123,7 +123,8 @@ theorem InBounds.drop_of_append {j : List Nat} {s t : Shape} (h : InBounds j (s 
   exact h.append_right (by simp; lia)
 
 /-- An array of shape `s` with no entries. -/
-def NDArray.emptyWithShape {α : Type u} [Storage α] (s : Shape) (h : s.size = 0) : NDArray α :=
+@[expose] def NDArray.emptyWithShape {α : Type u} [Storage α] (s : Shape) (h : s.size = 0) :
+    NDArray α :=
   NDArray.ofFn s fun _ hj => absurd (flatIndex_lt hj) (by rw [h]; exact Nat.not_lt_zero _)
 
 /-! ### `take` -/
@@ -246,7 +247,7 @@ theorem getElem_takeImpl (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax 
 `none`; a 0-dimensional array accepts the axes `0` and `-1`, and is then flattened. Returns `none`
 where NumPy raises: an axis out of range or an index out of range. As NumPy, the indices are not
 checked when an axis before `axis` has length `0`, and the result is then empty. -/
-def take? (a : NDArray α) (ind : NDArray Int) (axis : Option Int) : Option (NDArray α) :=
+@[expose] def take? (a : NDArray α) (ind : NDArray Int) (axis : Option Int) : Option (NDArray α) :=
   let bk : NDArray α × Option Nat := match axis with
     | none => (a.flatten, some 0)
     | some ax => if a.ndim = 0 then (a.flatten, normalizeAxis 1 ax) else (a, normalizeAxis a.ndim ax)
@@ -268,7 +269,7 @@ def take! (a : NDArray α) (ind : NDArray Int) (axis : Option Int := none) : NDA
 /-- Integer-array indexing along one axis, `a[:, …, :, ind]` with `axis` full slices first: the
 entries of `take`, but NumPy checks every index. Returns `none` for an axis out of range or an index
 out of range. -/
-def indexArray? (a : NDArray α) (ind : NDArray Int) (axis : Nat) : Option (NDArray α) :=
+@[expose] def indexArray? (a : NDArray α) (ind : NDArray Int) (axis : Nat) : Option (NDArray α) :=
   if hk : axis < a.ndim then
     if h : IndicesIn ind (a.shape.getD axis 0) then some (a.take ind axis hk h) else none
   else none
@@ -628,7 +629,8 @@ theorem getElem_takeAlongAxisImpl (a : NDArray α) (ind : NDArray Int) (axis : N
 `axis` is `none` (then `ind` must be 1-dimensional). Returns `none` where NumPy raises: arrays with
 different numbers of axes, an axis out of range, shapes that do not broadcast, or an index out of
 range. As NumPy, the indices are not checked when the result is empty. -/
-def takeAlongAxis? (a : NDArray α) (ind : NDArray Int) (axis : Option Int) : Option (NDArray α) :=
+@[expose] def takeAlongAxis? (a : NDArray α) (ind : NDArray Int) (axis : Option Int) :
+    Option (NDArray α) :=
   let bk : Option (NDArray α × Nat) := match axis with
     | none => if ind.ndim = 1 then some (a.flatten, 0) else none
     | some ax => if a.ndim = ind.ndim then (normalizeAxis a.ndim ax).map fun k => (a, k) else none
@@ -806,7 +808,7 @@ theorem getElem_maskIndexImpl (a : NDArray α) (mask : NDArray Bool)
 axes than `a`, or whose shape is not the shape of the leading axes of `a`. NumPy also accepts an axis
 of length `0` of the mask along an axis of any length of `a`; the mask has no entry, and the result
 none either. -/
-def maskIndex? (a : NDArray α) (mask : NDArray Bool) : Option (NDArray α) :=
+@[expose] def maskIndex? (a : NDArray α) (mask : NDArray Bool) : Option (NDArray α) :=
   if h : a.shape.take mask.ndim = mask.shape then some (a.maskIndex mask h)
   else if mask.ndim ≤ a.ndim ∧
       (List.zip (a.shape.take mask.ndim) mask.shape).all fun (n, m) => n == m || m == 0 then
@@ -1017,7 +1019,7 @@ the code is `setMaskByImpl` (`setMaskBy_eq_setMaskByImpl`). -/
 /-- NumPy's `a[mask] = v`, for a mask with the shape of the leading axes of `a`: the subarrays of `a`
 at the positions where `mask` is true are replaced, in row-major order, by those of `v` broadcast to
 the shape of `a[mask]`. In place when the buffer of `a` is not shared. -/
-@[specialize] def setMask (a : NDArray α) (mask : NDArray Bool)
+@[expose, specialize] def setMask (a : NDArray α) (mask : NDArray Bool)
     (h : a.shape.take mask.ndim = mask.shape) (v : NDArray α)
     (hv : BroadcastsTo v.shape ((nonzeroIndicesBy id mask).length :: a.shape.drop mask.ndim)) :
     NDArray α :=
@@ -1048,7 +1050,8 @@ the specification; the code is `fillMaskImpl` (`fillMask_eq_fillMaskImpl`). -/
 it raises. As in NumPy, a mask with the shape of `a` takes a 0- or 1-dimensional value, broadcast to
 the number of true entries; another mask takes a value reshaped by `fancyShape?` and broadcast to the
 shape of `a[mask]`. A mask with axes of length `0` where `a` has longer axes selects nothing. -/
-def setMask? (a : NDArray α) (mask : NDArray Bool) (v : NDArray α) : Except String (NDArray α) :=
+@[expose] def setMask? (a : NDArray α) (mask : NDArray Bool) (v : NDArray α) :
+    Except String (NDArray α) :=
   if h : a.shape.take mask.ndim = mask.shape then
     let pos := maskPositions mask
     let t := pos.size :: a.shape.drop mask.ndim
@@ -1081,7 +1084,7 @@ def setMask! (a : NDArray α) (mask : NDArray Bool) (v : NDArray α) : NDArray �
 
 /-- NumPy's `a[mask] = x` for a scalar `x`. Returns an error where NumPy raises: a mask that does not
 match the leading axes of `a`. -/
-def fillMask? (a : NDArray α) (mask : NDArray Bool) (x : α) : Except String (NDArray α) :=
+@[expose] def fillMask? (a : NDArray α) (mask : NDArray Bool) (x : α) : Except String (NDArray α) :=
   if h : a.shape.take mask.ndim = mask.shape then .ok (a.fillMask mask h x)
   else if maskCompatible a.shape mask.shape then .ok a
   else .error "boolean index did not match indexed array"
@@ -1252,7 +1255,7 @@ the code is `fillIndexArrayImpl` (`fillIndexArray_eq_fillIndexArrayImpl`). -/
 /-- NumPy's `a[:, …, :, ind] = v` with `axis` full slices first. A 0-dimensional `ind` is an integer,
 as in NumPy (`setIndex?`). Otherwise the value is reshaped by `fancyShape?` and broadcast to the shape
 of the selection, and every index must be valid. Returns an error where NumPy raises. -/
-def setIndexArray? (a : NDArray α) (ind : NDArray Int) (axis : Nat) (v : NDArray α) :
+@[expose] def setIndexArray? (a : NDArray α) (ind : NDArray Int) (axis : Nat) (v : NDArray α) :
     Except String (NDArray α) :=
   if h0 : ind.shape = [] then
     a.setIndex? (List.replicate axis (.slice {}) ++ [.int (ind.item h0)]) v
@@ -1276,7 +1279,7 @@ def setIndexArray! (a : NDArray α) (ind : NDArray Int) (axis : Nat) (v : NDArra
 
 /-- NumPy's `a[:, …, :, ind] = x` for a scalar `x`, with `axis` full slices first. A 0-dimensional
 `ind` is an integer, as in NumPy (`fillIndex?`). Returns an error where NumPy raises. -/
-def fillIndexArray? (a : NDArray α) (ind : NDArray Int) (axis : Nat) (x : α) :
+@[expose] def fillIndexArray? (a : NDArray α) (ind : NDArray Int) (axis : Nat) (x : α) :
     Except String (NDArray α) :=
   if h0 : ind.shape = [] then
     a.fillIndex? (List.replicate axis (.slice {}) ++ [.int (ind.item h0)]) x
