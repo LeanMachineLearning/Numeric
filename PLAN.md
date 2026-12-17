@@ -118,7 +118,8 @@ the Mathlib-facing API.
   principles and conventions of [Hex](https://github.com/kim-em/hex-dev), the Lean FRO's verified
   computational algebra (`SPEC/design-principles.md`, `PLAN/Conventions.md` there), which share
   Numeric's split between a Mathlib-free library and its theory companion. `AGENTS.md` lists the
-  rules in force. Two of Numeric's own rules are stricter and stay: no `@[extern]` (Hex admits
+  rules in force; `PLAN-specs-as-definitions.md` plans the move of the existing operations to
+  specifications with proved fast twins. Two of Numeric's own rules are stricter and stay: no `@[extern]` (Hex admits
   audited ones, with a written contract), and no `sorry` on `main` (Hex admits it in proof
   skeletons).
 - **Main type.** `Numeric.NDArray α` has its shape as data and its element type as a Lean type.
