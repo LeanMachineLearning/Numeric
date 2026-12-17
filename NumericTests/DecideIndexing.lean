@@ -49,4 +49,57 @@ example : a23.index [.index 1, .range 0 2 2] valid_index_one_step_two =
 example : a23.fillIndex [.index 1, .range 0 2 2] valid_index_one_step_two 0 =
     NDArray.ofArray [2, 3] #[1, 2, 3, 0, 5, 0] rfl := by decide +kernel
 
+/-! ### Advanced indexing: `takeAlongAxis` and boolean masks -/
+
+/-- `[[0, 2, 1], [-1, 0, 0]]`: indices along the last axis of `a23`, negative ones counting from the
+end. -/
+def i23 : NDArray Int := NDArray.ofArray [2, 3] #[0, 2, 1, -1, 0, 0] rfl
+
+-- `take_along_axis(a23, i23, axis=1)`, without broadcasting.
+example : a23.takeAlongAxis i23 1 [2, 1] (by decide) (by decide) (by decide) (by decide +kernel) =
+    NDArray.ofArray [2, 3] #[1, 3, 2, 6, 4, 4] rfl := by decide +kernel
+
+-- `take_along_axis(a23, [[1], [0]], axis=1)`.
+example : a23.takeAlongAxis (NDArray.ofArray [2, 1] #[1, 0] rfl) 1 [2, 1] (by decide) (by decide)
+    (by decide) (by decide +kernel) = NDArray.ofArray [2, 1] #[2, 4] rfl := by decide +kernel
+
+/-- `[[true, false, true], [false, true, false]]`. -/
+def m23 : NDArray Bool := NDArray.ofArray [2, 3] #[true, false, true, false, true, false] rfl
+
+/-- `[false, true]`: a mask of the first axis of `a23`. -/
+def m2 : NDArray Bool := NDArray.ofArray [2] #[false, true] rfl
+
+example : m23.maskPositions = #[0, 2, 4] := by decide +kernel
+
+-- `a23[m23]` and `a23[m2]`.
+example : a23.maskIndex m23 (by decide) = NDArray.ofArray [3] #[1, 3, 5] rfl := by decide +kernel
+example : a23.maskIndex m2 (by decide) = NDArray.ofArray [1, 3] #[4, 5, 6] rfl := by decide +kernel
+
+-- `a23[m23] = [7, 8, 9]`, through the positions of the true entries.
+example : a23.setMaskBy m23 (by decide) #[0, 2, 4] (by decide) (NDArray.ofArray [3] #[7, 8, 9] rfl)
+    (by decide) = NDArray.ofArray [2, 3] #[7, 2, 8, 4, 9, 6] rfl := by decide +kernel
+
+-- `a23[m2] = [7, 8, 9]`: the row is broadcast to the selection of shape `[1, 3]`.
+example : a23.setMaskBy m2 (by decide) #[1] (by decide) (NDArray.ofArray [3] #[7, 8, 9] rfl)
+    (by decide) = NDArray.ofArray [2, 3] #[1, 2, 3, 7, 8, 9] rfl := by decide +kernel
+
+-- `a23[m23] = 0`.
+example : a23.fillMask m23 (by decide) 0 = NDArray.ofArray [2, 3] #[0, 2, 0, 4, 0, 6] rfl := by
+  decide +kernel
+
+/-! ### Assignment with an index array along an axis -/
+
+/-- `[2, 0, -1]`: the index `2` twice, the second time from the end; the last write wins. -/
+def j3 : NDArray Int := NDArray.ofArray [3] #[2, 0, -1] rfl
+
+-- `a23[:, j3] = [7, 8, 9]`: column `2` gets `7`, then `9`.
+example : a23.setIndexArray j3 1 (by decide) (by decide +kernel) (NDArray.ofArray [3] #[7, 8, 9] rfl)
+    (by decide) = NDArray.ofArray [2, 3] #[8, 2, 9, 8, 5, 9] rfl := by decide +kernel
+
+-- `a23[[1], :] = 0` and `a23[:, j3] = 0`.
+example : a23.fillIndexArray (NDArray.ofArray [1] #[1] rfl) 0 (by decide) (by decide +kernel) 0 =
+    NDArray.ofArray [2, 3] #[1, 2, 3, 0, 0, 0] rfl := by decide +kernel
+example : a23.fillIndexArray j3 1 (by decide) (by decide +kernel) 0 =
+    NDArray.ofArray [2, 3] #[0, 2, 0, 0, 5, 0] rfl := by decide +kernel
+
 end NumericTests.DecideIndexing
