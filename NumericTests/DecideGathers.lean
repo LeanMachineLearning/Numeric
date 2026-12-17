@@ -124,4 +124,19 @@ example : NDArray.outerWith (· * ·) v2 a23 =
 example : a23.argwhereBy (· > 2) = NDArray.ofArray [4, 2] #[0, 2, 1, 0, 1, 1, 1, 2] rfl := by
   decide +kernel
 
+/-! ### Padding -/
+
+example : v2.pad? [(1, 2)] .constant 0 = some (NDArray.ofArray [5] #[0, 1, 2, 0, 0] rfl) := by
+  decide +kernel
+
+example : a23.pad? [(0, 1), (1, 1)] .edge 0 =
+    some (NDArray.ofArray [3, 5] #[1, 1, 2, 3, 3, 4, 4, 5, 6, 6, 4, 4, 5, 6, 6] rfl) := by
+  decide +kernel
+
+example : a23.pad? [(0, 0), (2, 2)] .reflect 0 =
+    some (NDArray.ofArray [2, 7] #[3, 2, 1, 2, 3, 2, 1, 6, 5, 4, 5, 6, 5, 4] rfl) := by
+  decide +kernel
+
+example : a23.pad? [(1, 1)] .wrap 0 = none := by decide +kernel
+
 end NumericTests.DecideGathers
