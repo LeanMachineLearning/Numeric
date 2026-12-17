@@ -20,7 +20,9 @@ import all Numeric.NDArray.Manipulation
 The reduced axes of a reduction are given by a mask: a list of booleans with one entry per axis,
 `true` for the reduced axes. For an output multi-index `j`, the *fiber* of `j` is the array of the
 entries of `a` whose kept coordinates are `j`, indexed by their reduced coordinates
-(`NDArray.fiber`). The reductions of `Numeric.NDArray.Reduce` are specified by their fibers.
+(`NDArray.fiber`). The reductions of `Numeric.NDArray.Reduce` are specified by their fibers. `fiber`
+is a specification, a gather; its code `fiberImpl` reads the entries at affine positions of the
+buffer of `a` (`fiber_eq_fiberImpl`).
 
 When the reduced axes are consecutive (`blockMask`), the entries of `a` form `outer` blocks of `n`
 slices of `inner` entries, and the fiber of the output entry `o * inner + i` is the entry `i` of
