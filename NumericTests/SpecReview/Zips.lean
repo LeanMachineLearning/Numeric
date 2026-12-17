@@ -10,22 +10,24 @@ import Lean
 # Review of the zips, maps, broadcasting, elementwise functions and data types
 
 Phase 2 of `PLAN-specs-as-definitions.md` sorts the array operations of `Numeric.NDArray.Basic`,
-`Numeric.NDArray.Broadcast`, `Numeric.NDArray.Elementwise`, `Numeric.NDArray.Utility` and
-`Numeric.Cast` that have no `@[csimp]` twin and are not wrappers (the `!` versions and the
-`AnyNDArray` dispatchers, which the gate recognizes by name):
+`Numeric.NDArray.Broadcast`, `Numeric.NDArray.Elementwise`, `Numeric.NDArray.Utility`,
+`Numeric.Cast` and `Numeric.AnyArith` that have no `@[csimp]` twin and are not wrappers (the `!`
+versions and the `AnyNDArray` dispatchers, which the gate recognizes by name):
 
 * `compositions`: definitions that read as specifications. Their bodies use only specifications
   (`ofFn`, `full`, `map`, `mapSame`, `broadcastTo`, `broadcastIfNeeded`, `zipWith`, `zipWithSame`,
   `zipWith3`, `diffStep`, `diffWith?`), other compositions of the list, their `!` versions, and
   plain list, `Option`, `Nat` and scalar logic: no buffer, no twin or kernel, no case split that
-  exists only for speed, no well-founded recursion. They are exposed, and
+  exists only for speed, no well-founded recursion. Those of `NDArray` are exposed, and
   `NumericTests/DecideZips.lean` evaluates them in the kernel.
 * `kernels`: definitions that read buffers and that only the twins call: `zipWithImpl`,
   `zipWithSameImpl` and `zipWith3Impl`.
 
-The double backticks make a misspelled or deleted name fail the build. `eye` was in the review too;
-it is now a specification with a twin (`eye_eq_eyeImpl`), which builds the matrix row by row
-instead of computing a multi-index per entry.
+`eye` was in the review too: it is now a specification with a twin (`eye_eq_eyeImpl`), which builds
+the matrix row by row instead of computing a multi-index per entry. `Numeric.Complex`,
+`Numeric.DType` and `Numeric.Promotion`, also in the family, define scalar functions and data
+types, and no array operation other than dispatchers. The double backticks make a misspelled or
+deleted name fail the build.
 -/
 
 namespace NumericTests.SpecReview.Zips
@@ -83,7 +85,10 @@ def compositions : List Lean.Name := [
   ``Numeric.NDArray.diff?,
   -- `broadcastArrays` is a `List.ofFn` of `broadcastIfNeeded`, whose twin keeps an array that has
   -- the common shape.
-  ``Numeric.NDArray.broadcastArrays, ``Numeric.NDArray.broadcastArrays?]
+  ``Numeric.NDArray.broadcastArrays, ``Numeric.NDArray.broadcastArrays?,
+  -- `Numeric.AnyArith`: the only dispatcher that is not a plain wrapper of `zipWith?`. It adds
+  -- NumPy's rejection of negative integer exponents, read from the entries of the exponents.
+  ``Numeric.AnyNDArray.pow?]
 
 /-- The kernels of the family that read buffers, used only inside twins. -/
 def kernels : List Lean.Name := [
