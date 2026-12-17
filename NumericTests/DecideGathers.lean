@@ -62,7 +62,36 @@ example : a23.roll [1, -1] = NDArray.ofArray [2, 3] #[5, 6, 4, 2, 3, 1] rfl := b
 
 example : a23.rollFlat 2 = NDArray.ofArray [2, 3] #[5, 6, 1, 2, 3, 4] rfl := by decide +kernel
 
+example : a23.rollSlabs 2 3 1 rfl (by decide) = NDArray.ofArray [2, 3] #[3, 1, 2, 6, 4, 5] rfl := by
+  decide +kernel
+
+example : a23.rollAxisBy 1 (by decide) 3 1 rfl (by decide) =
+    NDArray.ofArray [2, 3] #[3, 1, 2, 6, 4, 5] rfl := by decide +kernel
+
+/-! ### Affine gathers -/
+
+/-- The transpose of `a23` reads it at the positions `j₀ + 3 * j₁`. -/
+theorem affineValid_transpose : a23.AffineValid [3, 2] 0 [1, 3] := by
+  intro j hj
+  match j, hj with
+  | [x, y], ⟨hx, hy, _⟩ =>
+    simp only [dot_cons_cons, dot_nil_left]
+    have : a23.shape.size = 6 := rfl
+    rw [this]
+    lia
+
+example : a23.gatherAffine [3, 2] 0 [1, 3] rfl affineValid_transpose =
+    NDArray.ofArray [3, 2] #[1, 4, 2, 5, 3, 6] rfl := by decide +kernel
+
+example : a23.gatherAffineRows [3, 2] 0 [1, 3] affineValid_transpose [3] 2 [1] 3 rfl rfl rfl =
+    NDArray.ofArray [3, 2] #[1, 4, 2, 5, 3, 6] rfl := by decide +kernel
+
 /-! ### Gathers along an axis -/
+
+-- Rows of two entries, each from position `1` of a slab of three.
+example : a23.gatherMid [2, 2] 2 1 2 3 rfl (by decide) (fun _ _ => ⟨1, by decide⟩) =
+    NDArray.ofArray [2, 2] #[2, 3, 5, 6] rfl := by decide +kernel
+
 
 -- The columns `2, 0` of `a23`.
 example : a23.gatherAxis 1 (by decide) [2] [2, 2] (by decide)
