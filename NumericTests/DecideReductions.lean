@@ -36,6 +36,9 @@ def c33 : NDArray Int := NDArray.ofArray [3, 3] #[3, 1, 4, 1, 5, 9, 2, 6, 5] rfl
 /-- `[[1, 3, 5], [2, 4, 6]]`. -/
 def v23 : NDArray Int := NDArray.ofArray [2, 3] #[1, 3, 5, 2, 4, 6] rfl
 
+/-- `[[1, 3, 5], [3, 5, 9]]`, whose columns have integer means. -/
+def w23 : NDArray Int := NDArray.ofArray [2, 3] #[1, 3, 5, 3, 5, 9] rfl
+
 /-- A model of `FloatOps` on the integers, for the checks of `meanMask` and `varMask`, which use
 `ofNat` only: the other functions are not used, and are the identity. -/
 instance intFloatOps : FloatOps Int :=
@@ -101,10 +104,12 @@ example : c33.reduceArgBest? Scalar.argminBetter = some (NDArray.scalar 1) := by
 example : e20.reduceArgBest? Scalar.argmaxBetter (some 1) = none := by decide +kernel
 example : c33.reduceArgBest? Scalar.argmaxBetter (some 2) = none := by decide +kernel
 
-/-! ### Mean and variance -/
+/-! ### Maps -/
 
 example : a23.mapInPlace (· * 2) = NDArray.ofArray [2, 3] #[2, 4, 6, 8, 10, 12] rfl := by
   decide +kernel
+
+/-! ### Mean and variance -/
 
 example : (v23.meanMask [false, true] rfl false).toList = [3, 4] := by decide +kernel
 example : (v23.meanMask [true, false] rfl false).toList = [3 / 2, 7 / 2, 11 / 2] := by
@@ -114,7 +119,8 @@ example : v23.meanMask [true, true] rfl true = NDArray.ofArray [1, 1] #[21 / 6] 
 
 -- With the correction `1`: the squared deviations `4 + 0 + 4`, divided by `3 - 1`.
 example : (v23.varMask [false, true] rfl 1 false).toList = [4, 4] := by decide +kernel
-example : (v23.varMask [true, false] rfl 0 false).toList = [0, 0, 0] := by decide +kernel
+-- The columns `[1, 3]`, `[3, 5]` and `[5, 9]`, with the correction `1`.
+example : (w23.varMask [true, false] rfl 1 false).toList = [2, 2, 8] := by decide +kernel
 
 /-! ### Cumulative folds -/
 
