@@ -140,16 +140,6 @@ row-major order by a fold over `List.finRange`, a structural recursion that the 
 machine-integer counter. `ofArray`, `full`, `map`, `mapSame`, `zipWithSameShape` and
 `zipWithSameShapeSame` are specified through `ofFn`, each with its code in a `*Impl` twin. -/
 
-/-- Pushing `g k` for each `k` of `l`, in order, appends the entries `g k` to the buffer. -/
-@[simp] theorem _root_.Numeric.Storage.toArray_foldl_push {ι : Type v} (g : ι → α) :
-    ∀ (l : List ι) (b : Storage.Buf α),
-      Storage.toArray (l.foldl (fun b k => Storage.push b (g k)) b) =
-        Storage.toArray b ++ (l.map g).toArray
-  | [], b => by simp
-  | k :: l, b => by
-    rw [List.foldl_cons, Storage.toArray_foldl_push g l, Storage.toArray_push, List.map_cons,
-      List.toArray_cons, Array.push_eq_append, Array.append_assoc]
-
 /-- The array of shape `s` whose entry at the valid multi-index `i` is `f i h`. This is the
 specification; the code is `ofFnImpl` (`ofFn_eq_ofFnImpl`). -/
 noncomputable def ofFn (s : Shape) (f : (i : List Nat) → InBounds i s → α) : NDArray α where
