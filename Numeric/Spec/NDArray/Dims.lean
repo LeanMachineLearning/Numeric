@@ -10,11 +10,12 @@ import all Numeric.NDArray.Dims
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Join
 import all Numeric.NDArray.Manipulation
+import all Numeric.NDArray.Statistics
 
 /-!
 # Properties of `Numeric.NDArray.Dims`
 
-The theorems about the definitions of `Numeric.NDArray.Dims`: the `atleast` functions and `ravel`
+The theorems about the definitions of `Numeric.NDArray.Dims`: `atLeast1d`, `atLeast2d`, `atLeast3d` and `ravel`
 reshape (same entries in the same order), `swapaxes` exchanges two coordinates of the multi-index,
 and the stacking functions are `concat?` of the reshaped arrays.
 -/
@@ -41,23 +42,28 @@ namespace NDArray
 
 variable {α : Type u} [Storage α]
 
-@[simp] theorem shape_atleast1d (a : NDArray α) : a.atleast1d.shape = atleast1dShape a.shape := by rfl
-@[simp] theorem shape_atleast2d (a : NDArray α) : a.atleast2d.shape = atleast2dShape a.shape := by rfl
-@[simp] theorem shape_atleast3d (a : NDArray α) : a.atleast3d.shape = atleast3dShape a.shape := by rfl
+@[simp] theorem shape_atLeast1d (a : NDArray α) : a.atLeast1d.shape = atLeast1dShape a.shape := by
+  unfold atLeast1d
+  split
+  · rename_i h
+    have : a.shape = [] := List.eq_nil_of_length_eq_zero h
+    simp only [shape_reshape, this]
+    rfl
+  · rename_i h
+    cases hs : a.shape with
+    | nil => exact absurd (by simp [ndim, hs]) h
+    | cons _ _ => rfl
+@[simp] theorem shape_atLeast2d (a : NDArray α) : a.atLeast2d.shape = atLeast2dShape a.shape := by rfl
+@[simp] theorem shape_atLeast3d (a : NDArray α) : a.atLeast3d.shape = atLeast3dShape a.shape := by rfl
 @[simp] theorem shape_ravel (a : NDArray α) : a.ravel.shape = [a.shape.size] := by rfl
 
-/-- The `atleast` functions and `ravel` keep the entries in row-major order. -/
-@[simp] theorem toArray_atleast1d (a : NDArray α) : a.atleast1d.toArray = a.toArray := by rfl
-@[simp] theorem toArray_atleast2d (a : NDArray α) : a.atleast2d.toArray = a.toArray := by rfl
-@[simp] theorem toArray_atleast3d (a : NDArray α) : a.atleast3d.toArray = a.toArray := by rfl
+/-- `atLeast1d`, `atLeast2d`, `atLeast3d` and `ravel` keep the entries in row-major order. -/
+@[simp] theorem toArray_atLeast1d (a : NDArray α) : a.atLeast1d.toArray = a.toArray := by
+  unfold atLeast1d
+  split <;> rfl
+@[simp] theorem toArray_atLeast2d (a : NDArray α) : a.atLeast2d.toArray = a.toArray := by rfl
+@[simp] theorem toArray_atLeast3d (a : NDArray α) : a.atLeast3d.toArray = a.toArray := by rfl
 @[simp] theorem toArray_ravel (a : NDArray α) : a.ravel.toArray = a.toArray := by rfl
-
-/-- An array with at least the required number of axes is unchanged. -/
-theorem atleast1d_of_ne_nil (a : NDArray α) (h : a.shape ≠ []) : a.atleast1d.shape = a.shape := by
-  rw [shape_atleast1d]
-  cases hs : a.shape with
-  | nil => exact absurd hs h
-  | cons _ _ => rfl
 
 /-- Axis `m` of `swapaxes` is axis `swapIndex i j m` of `a`. -/
 @[simp] theorem shape_swapaxes (a : NDArray α) (i j : Nat) (hi : i < a.ndim) (hj : j < a.ndim) :
@@ -111,16 +117,16 @@ theorem swapaxes?_eq_none (a : NDArray α) {axis1 axis2 : Int}
   · rfl
 
 /-- `vstack` is the concatenation of the arrays made at least 2-dimensional along the first axis. -/
-theorem vstack?_eq (as : List (NDArray α)) : vstack? as = concat? (as.map atleast2d) (some 0) := by rfl
+theorem vstack?_eq (as : List (NDArray α)) : vstack? as = concat? (as.map atLeast2d) (some 0) := by rfl
 
 /-- `dstack` is the concatenation of the arrays made at least 3-dimensional along the third axis. -/
-theorem dstack?_eq (as : List (NDArray α)) : dstack? as = concat? (as.map atleast3d) (some 2) := by rfl
+theorem dstack?_eq (as : List (NDArray α)) : dstack? as = concat? (as.map atLeast3d) (some 2) := by rfl
 
 /-- `hstack` concatenates along the first axis if the arrays are 1-dimensional, along the second
 otherwise. -/
 theorem hstack?_cons (a : NDArray α) (as : List (NDArray α)) :
     hstack? (a :: as) =
-      concat? ((a :: as).map atleast1d) (some (if a.atleast1d.ndim = 1 then 0 else 1)) := by
+      concat? ((a :: as).map atLeast1d) (some (if a.atLeast1d.ndim = 1 then 0 else 1)) := by
   rfl
 
 theorem hstack?_nil : hstack? ([] : List (NDArray α)) = none := by rfl

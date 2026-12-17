@@ -8,6 +8,7 @@ module
 public import Numeric.NDArray.Join
 public import Numeric.Spec.NDArray.Join
 public import Numeric.Spec.NDArray.Manipulation
+public import Numeric.NDArray.Statistics
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Join
@@ -17,7 +18,7 @@ import all Numeric.NDArray.Reduce
 /-!
 # Axes: `atleast_1d`, `atleast_2d`, `atleast_3d`, `ravel`, `swapaxes`, and stacking
 
-* `atleast1d`, `atleast2d` and `atleast3d` reshape an array with too few axes as NumPy does: a
+* `atLeast1d` (in `Numeric.NDArray.Statistics`), `atLeast2d` and `atLeast3d` reshape an array with too few axes as NumPy does: a
   0-dimensional array becomes `[1]`, `[1, 1]` or `[1, 1, 1]`, a 1-dimensional array of length `n`
   becomes `[1, n]` or `[1, n, 1]`, and a 2-dimensional one `[m, n, 1]`. They share the buffer.
 * `ravel` is `flatten`.
@@ -35,18 +36,18 @@ namespace Numeric
 open Shape
 
 /-- NumPy's `atleast_1d` on shapes. -/
-@[expose] def atleast1dShape : Shape → Shape
+@[expose] def atLeast1dShape : Shape → Shape
   | [] => [1]
   | s => s
 
 /-- NumPy's `atleast_2d` on shapes. -/
-@[expose] def atleast2dShape : Shape → Shape
+@[expose] def atLeast2dShape : Shape → Shape
   | [] => [1, 1]
   | [n] => [1, n]
   | s => s
 
 /-- NumPy's `atleast_3d` on shapes. -/
-@[expose] def atleast3dShape : Shape → Shape
+@[expose] def atLeast3dShape : Shape → Shape
   | [] => [1, 1, 1]
   | [n] => [1, n, 1]
   | [m, n] => [m, n, 1]
@@ -59,14 +60,14 @@ length `n` a column `[n, 1]`. -/
   | [n] => [n, 1]
   | s => s
 
-@[simp] theorem size_atleast1dShape (s : Shape) : size (atleast1dShape s) = size s := by
-  unfold atleast1dShape; split <;> simp
+@[simp] theorem size_atLeast1dShape (s : Shape) : size (atLeast1dShape s) = size s := by
+  unfold atLeast1dShape; split <;> simp
 
-@[simp] theorem size_atleast2dShape (s : Shape) : size (atleast2dShape s) = size s := by
-  unfold atleast2dShape; split <;> simp
+@[simp] theorem size_atLeast2dShape (s : Shape) : size (atLeast2dShape s) = size s := by
+  unfold atLeast2dShape; split <;> simp
 
-@[simp] theorem size_atleast3dShape (s : Shape) : size (atleast3dShape s) = size s := by
-  unfold atleast3dShape; split <;> simp [Nat.mul_comm]
+@[simp] theorem size_atLeast3dShape (s : Shape) : size (atLeast3dShape s) = size s := by
+  unfold atLeast3dShape; split <;> simp [Nat.mul_comm]
 
 @[simp] theorem size_columnShape (s : Shape) : size (columnShape s) = size s := by
   unfold columnShape; split <;> simp
@@ -104,14 +105,11 @@ namespace NDArray
 
 variable {α : Type u} [Storage α]
 
-/-- NumPy's `atleast_1d`: a 0-dimensional array as a 1-dimensional one. -/
-def atleast1d (a : NDArray α) : NDArray α := a.reshape (atleast1dShape a.shape) (by simp)
-
 /-- NumPy's `atleast_2d`. -/
-def atleast2d (a : NDArray α) : NDArray α := a.reshape (atleast2dShape a.shape) (by simp)
+def atLeast2d (a : NDArray α) : NDArray α := a.reshape (atLeast2dShape a.shape) (by simp)
 
 /-- NumPy's `atleast_3d`. -/
-def atleast3d (a : NDArray α) : NDArray α := a.reshape (atleast3dShape a.shape) (by simp)
+def atLeast3d (a : NDArray α) : NDArray α := a.reshape (atLeast3dShape a.shape) (by simp)
 
 /-- NumPy's `ravel`: the entries in row-major order, as a 1-dimensional array. -/
 def ravel (a : NDArray α) : NDArray α := a.flatten
@@ -128,17 +126,17 @@ def swapaxes? (a : NDArray α) (axis1 axis2 : Int) : Option (NDArray α) :=
   | _, _ => none
 
 /-- NumPy's `vstack`: the arrays made at least 2-dimensional, concatenated along the first axis. -/
-def vstack? (as : List (NDArray α)) : Option (NDArray α) := concat? (as.map atleast2d) (some 0)
+def vstack? (as : List (NDArray α)) : Option (NDArray α) := concat? (as.map atLeast2d) (some 0)
 
 /-- NumPy's `hstack`: the arrays made at least 1-dimensional, concatenated along the first axis if
 they are 1-dimensional and along the second otherwise. -/
 def hstack? (as : List (NDArray α)) : Option (NDArray α) :=
-  match as.map atleast1d with
+  match as.map atLeast1d with
   | [] => none
   | b :: bs => concat? (b :: bs) (some (if b.ndim = 1 then 0 else 1))
 
 /-- NumPy's `dstack`: the arrays made at least 3-dimensional, concatenated along the third axis. -/
-def dstack? (as : List (NDArray α)) : Option (NDArray α) := concat? (as.map atleast3d) (some 2)
+def dstack? (as : List (NDArray α)) : Option (NDArray α) := concat? (as.map atLeast3d) (some 2)
 
 /-- NumPy's `column_stack`: 0- and 1-dimensional arrays as columns, then concatenated along the
 second axis. -/
