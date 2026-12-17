@@ -12,6 +12,7 @@ public import Numeric.ForLean.Fold
 public import Numeric.ForLean.Float
 public import Numeric.Shape
 public import Numeric.Storage
+public import Numeric.Pairwise
 public import Numeric.NDArray.Basic
 public import Numeric.NDArray.Broadcast
 public import Numeric.NDArray.Manipulation
@@ -87,6 +88,7 @@ public import Numeric.Spec.NDArray.Set
 public import Numeric.Spec.NDArray.Sort
 public import Numeric.Spec.NDArray.Statistics
 public import Numeric.Spec.NDArray.Utility
+public import Numeric.Spec.Pairwise
 public import Numeric.Spec.Promotion
 public import Numeric.Spec.Shape
 public import Numeric.Spec.Storage

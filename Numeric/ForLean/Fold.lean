@@ -231,6 +231,22 @@ theorem getElem_foldl_modify_add (xs : List (Nat × Float)) (v : Nat) :
     · simp [h]
     · simp [h]
 
+/-- A left fold over `List.range n` is `Nat.fold n`. -/
+theorem foldl_range_eq_fold (g : δ → Nat → δ) (n : Nat) (init : δ) :
+    (List.range n).foldl g init = Nat.fold n (fun i _ acc => g acc i) init := by
+  induction n with
+  | zero => simp
+  | succ n ih => rw [List.range_succ, List.foldl_append, ih, Nat.fold_succ]; rfl
+
+/-- A left fold over `List.ofFn x` is `Nat.fold` over the positions, reading the entries. -/
+theorem foldl_ofFn_eq_fold {n : Nat} (x : Fin n → β) (g : δ → β → δ) (init : δ) :
+    (List.ofFn x).foldl g init = Nat.fold n (fun i h acc => g acc (x ⟨i, h⟩)) init := by
+  induction n generalizing init with
+  | zero => simp
+  | succ n ih =>
+    rw [List.ofFn_succ_last, List.foldl_append, ih, Nat.fold_succ]
+    rfl
+
 end List
 
 namespace Array
