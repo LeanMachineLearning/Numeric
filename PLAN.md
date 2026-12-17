@@ -77,8 +77,9 @@ are exact in any order).
 4. **Agreement with NumPy, tested.** This part cannot be proved. A Python harness in Numeric
    uses `hypothesis` to generate shapes, indices and data. It runs each operation in NumPy and
    in a Lean executable, and compares the two results through `.npy` files. Comparisons are
-   bitwise for exact operations, and use a tolerance for floating-point reductions. NumPy sums
-   along the contiguous axis pairwise, so its sums need not match a left fold bit for bit.
+   bitwise for exact operations, and use a tolerance for floating-point reductions only where the
+   result depends on the C library or on BLAS. Sums follow NumPy's pairwise order, so they are
+   compared bit for bit.
 
 Before an operation's proofs are written, `plausible` property tests compare the
 implementation with the specification on small random arrays.
@@ -159,10 +160,12 @@ the Mathlib-facing API.
   - The promotion rules of the array API standard are implemented and verified: they are
     commutative, and promotion never loses values.
 - **Reductions.** A reduction applies a function `φ` to each fiber (the entries that one output
-  entry reduces). `sum` and `prod` fold the fiber from `0` and `1` in row-major order, as NumPy
-  does (`np.sum([-0.0])` is `0.0`). NumericTheory proves that they equal `Finset.sum` and
-  `Finset.prod` over commutative monoids, which is false for `Float`, as it should be. NumPy sums
-  contiguous float data pairwise, so long float sums can differ in the last bits.
+  entry reduces). `prod` folds the fiber from `1` in row-major order. `sum` follows NumPy's order
+  (`python/PAIRWISE.md`): the runs along the last reduced axes are summed pairwise, with 8
+  accumulators per block of at most 128 entries, and added in order to `0` (`np.sum([-0.0])` is
+  `0.0`); along a kept inner axis, the entries are added one by one. It is a specification with a
+  proved `@[csimp]` twin. NumericTheory proves that `sum` and `prod` equal `Finset.sum` and
+  `Finset.prod` over commutative monoids, which is false for `Float`, as it should be.
 - **Performance.** Numeric is a library to run, so performance is measured from M2 on:
   elementwise operations, reductions and matrix product on 10³ to 10⁷ elements, against NumPy.
   - Updates happen in place when the buffer has a single reference.
@@ -229,12 +232,12 @@ sums its result. Run `lake build numeric-bench && .venv/bin/python python/bench.
 | broadcast add (matrix + row) | 2.76 | 0.75–1.17 | 2.5–3.7 | 6.35 |
 | transpose (copy) | 2.82 | 0.84 | 3.4 | 5.03 |
 | sum along axis 0 | 0.67 | 0.21 | 3.2 | 3.11 |
-| sum along axis 1 | 0.54 | 0.21 | 2.5 | 3.04 |
-| sum of all entries | 0.53 | 0.20 | 2.6 | 1.01 |
+| sum along axis 1 | 0.23 | 0.21 | 1.1 | 3.04 |
+| sum of all entries | 0.18 | 0.20 | 0.9 | 1.01 |
 | slice `[::2]` (copy) | 1.14 | 0.31 | 3.7 | 2.31 |
 | matmul 100×100 | 0.19 | 0.05 | 3.8 | 3.53 |
 | exp | 5.52 | 4.72 | 1.2 | 6.84 |
-| mean along axis 1 | 0.57 | 0.22 | 2.6 | 4.75 |
+| mean along axis 1 | 0.26 | 0.22 | 1.2 | 4.75 |
 | max along axis 0 | 0.94 | 0.23 | 4.0 | 5.94 |
 | cumulative sum along axis 1 | 1.84 | 2.56 | 0.7 | 246 |
 | where (matrix > row) | 8.04 | 1.13 | 7.1 | 216 |
@@ -246,8 +249,10 @@ sums its result. Run `lake build numeric-bench && .venv/bin/python python/bench.
 
 The rest of the gap comes from vector instructions and threads (NumPy calls SIMD loops and BLAS;
 Lean's C targets generic x86-64), from the out-of-line `push` when a result is built entry by
-entry, and from summation: NumPy sums contiguous data pairwise with several accumulators, while
-the specification fixes a left fold, which is latency-bound.
+entry. Sums follow NumPy's pairwise order since 17 December 2026, with 8 accumulators in local
+variables and the buffer read at `USize` positions (`Storage.uget`): the sum along the last axis,
+the sum of all entries and the mean along the last axis went from 0.54, 0.53 and 0.57 ms with the
+former left fold, which was latency-bound, to 0.23, 0.18 and 0.26 ms.
 
 ### What the differential tests taught
 

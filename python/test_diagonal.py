@@ -1,8 +1,10 @@
 """Differential tests of `Numeric.NDArray.Diagonal`: diagonal, trace (with `dtype`), diag, outer and
 argwhere, on arrays of every data type.
 
-The values of `trace` on floats are small integers, so that every partial sum is exact and NumPy's
-pairwise summation gives the same result as Numeric's left fold."""
+The values of `trace` on floats are small integers, so that every partial sum is exact: NumPy sums
+the diagonals pairwise, as Numeric does, only when no other axis comes after the two axes in memory;
+otherwise its iterator adds them one by one. `test_pairwise.py` tests the traces of matrices on
+arbitrary values."""
 
 import numpy as np
 from hypothesis import assume, given

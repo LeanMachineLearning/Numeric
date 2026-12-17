@@ -60,7 +60,7 @@ order, a complex number being NaN when a part is (`LawfulNaNOrder.complex`).
 ## Mean, variance, standard deviation and cumulative operations
 
 These are specified as folds in a fixed order, which matters for floating-point numbers:
-`getElem_mean` (`meanAll` of the fiber), `getElem_var` (`varAll`), `getElem_std`,
+`getElem_mean` (`meanAll` of the fiber, in NumPy's order), `getElem_var` (`varAll`), `getElem_std`,
 `getElem_cumulative` (the fold of the prefix of the line through `j`), `getElem_cumulativeSum`,
 `getElem_cumulativeProd`, and `cumulative?_eq`, `isSome_cumulative?` for the `?` versions;
 `cumulative?_eq_atLeast1d` with `getElem_atLeast1d_of_ndim_eq_zero` cover 0-dimensional arrays,
@@ -1661,7 +1661,7 @@ end ArgMaxMin
 
 section Mean
 
-variable [FloatOps α] [Add α] [Div α] [Zero α]
+variable [FloatOps α] [Add α] [Div α] [Zero α] [PairwiseSumOps α]
 
 theorem mean_eq (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
@@ -1676,49 +1676,78 @@ theorem mean_eq (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     rw [h] at h'
     cases h'
 
-/-- `meanMask` is the reduction with `meanAll`. -/
+/-- `meanMask` is the reduction with `meanAll (runLength m a.shape)`. -/
 theorem meanMask_eq (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (keepdims : Bool) :
-    a.meanMask m hm keepdims = a.reduce meanAll m hm keepdims := by
-  apply NDArray.ext (by simp [meanMask, reduceFold_eq])
+    a.meanMask m hm keepdims = a.reduce (meanAll (runLength m a.shape)) m hm keepdims := by
+  apply NDArray.ext (by simp [meanMask, reduceRuns_eq id (B := none) (by simp)])
   intro j h1 h2
   simp only [meanMask, getElem_mapInPlace]
-  rw [getElem_of_eq (reduceFold_eq ..), getElem_reduce, getElem_reduce]
+  rw [getElem_of_eq (reduceRuns_eq id (B := none) (by simp) ..), getElem_reduce, getElem_reduce]
   unfold meanAll
-  rw [size_eq_shape_size, shape_fiber]
+  rw [size_eq_shape_size, shape_fiber, List.map_id]
+  rfl
 
 theorem shape_mean (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
     (a.mean axis keepdims).shape = reduceShape m a.shape keepdims := by
   rw [mean_eq a h, meanMask_eq, shape_reduce]
 
+/-- The entry of `mean` at `j`: the sum of the fiber of `j` in NumPy's order, as by `sum`, divided by
+its number of entries. -/
 theorem getElem_mean (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
     (hj : InBounds j (a.mean axis keepdims).shape) :
     (a.mean axis keepdims)[j] =
       (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
-        (inBounds_reduceKept (shape_mean a h keepdims ▸ hj))).meanAll := by
+        (inBounds_reduceKept (shape_mean a h keepdims ▸ hj))).meanAll (runLength m a.shape) := by
   rw [getElem_of_eq (mean_eq a h keepdims), getElem_of_eq (meanMask_eq ..), getElem_reduce]
 
 end Mean
 
 section Var
 
-variable [FloatOps α] [Add α] [Sub α] [Mul α] [Div α] [Zero α] [LT α] [DecidableLT α]
-  [BEq α]
+variable [FloatOps α] [Add α] [Sub α] [Mul α] [Div α] [Zero α] [PairwiseSumOps α] [LT α]
+  [DecidableLT α] [BEq α]
 
 omit [Sub α] [Mul α] [LT α] [DecidableLT α] [BEq α] in
-/-- The entry of `meanBlock` at `j` is the mean of the fiber of `j`. -/
+/-- The entry of `meanBlock` at `j` is the mean of the fiber of `j`, its entries added one by one
+(`meanAll 1`). -/
 theorem getElem_meanBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
     (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c)) (j : List Nat)
     (hj : InBounds j (a.meanBlock m hm keepdims p c hb).shape) :
     (a.meanBlock m hm keepdims p c hb)[j] =
-      (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept (by simpa [meanBlock] using hj))).meanAll := by
+      (a.fiber m hm (reduceKept m keepdims j)
+        (inBounds_reduceKept (by simpa [meanBlock] using hj))).meanAll 1 := by
   simp only [meanBlock, getElem_mapInPlace]
   rw [getElem_reduceBlockWith]
   unfold meanAll
-  rw [foldl_eq, Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
-    ← size_toArray, size_toArray_fiber_block hm hb]
+  simp only [sumRuns, Nat.le_refl, ↓reduceIte]
+  rw [toList, Array.foldl_toList, Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _),
+    size_eq_shape_size, ← size_toArray, size_toArray_fiber_block hm hb]
   simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
+
+omit [Sub α] [Mul α] [LT α] [DecidableLT α] [BEq α] in
+/-- The entry of `meanRunsBlock` at `j` is the mean of the fiber of `j` in NumPy's order. -/
+theorem getElem_meanRunsBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
+    (h1 : blockInner a.shape p c = 1) (j : List Nat)
+    (hj : InBounds j (a.meanRunsBlock m hm keepdims p c hb h1).shape) :
+    (a.meanRunsBlock m hm keepdims p c hb h1)[j] =
+      (a.fiber m hm (reduceKept m keepdims j)
+        (inBounds_reduceKept (by simpa [meanRunsBlock] using hj))).meanAll (runLength m a.shape) := by
+  have hl := le_length_of_eq_blockMask hb
+  have hm' : m.length = a.shape.length := hm
+  have hrun := runLength_blockMask (s := a.shape) (show p + c + (m.length - p - c) =
+    a.shape.length by lia)
+  rw [← hb, h1] at hrun
+  simp only [↓reduceIte] at hrun
+  have hsz : Shape.size (reducedShape m a.shape) = blockMid a.shape p c := by
+    rw [hb, reducedShape_blockMask (by lia)]; rfl
+  simp only [meanRunsBlock, getElem_mapInPlace]
+  rw [getElem_reduceRunsBlock id (by simp)]
+  unfold meanAll
+  rw [size_eq_shape_size, shape_fiber, hsz]
+  simp only [List.map_id, Option.getD_none]
 
 theorem var_eq (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (h : axisMask a.ndim axis = some m) (correction : α) (keepdims : Bool) :
@@ -1733,43 +1762,81 @@ theorem var_eq (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     rw [h] at h'
     cases h'
 
-/-- `varMask` is the reduction with `varAll`. -/
+/-- `varMask` is the reduction with `varAll (runLength m a.shape)`. -/
 theorem varMask_eq (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (c : α)
-    (keepdims : Bool) : a.varMask m hm c keepdims = a.reduce (varAll · c) m hm keepdims := by
+    (keepdims : Bool) :
+    a.varMask m hm c keepdims = a.reduce (varAll (runLength m a.shape) · c) m hm keepdims := by
+  have hm' : m.length = a.shape.length := hm
   unfold varMask
+  dsimp only
   split
-  · rename_i hall
-    unfold reduce
-    simp only [hall, ↓reduceIte]
-  · rename_i hall
-    dsimp only
+  · rename_i hb
+    have hl := le_length_of_eq_blockMask hb
+    have hrun := runLength_blockMask (s := a.shape) (show (maskBlock m).1 + (maskBlock m).2 +
+      (m.length - (maskBlock m).1 - (maskBlock m).2) = a.shape.length by lia)
+    rw [← hb] at hrun
     split
-    · rename_i hb
+    · rename_i h1
+      rw [h1] at hrun
+      simp only [↓reduceIte] at hrun
+      apply NDArray.ext (by simp [varRunsBlock])
+      intro j h₁ h₂
+      have hj : InBounds j (reduceShape m a.shape keepdims) := by simpa using h₂
+      have hμ := getElem_meanRunsBlock a m hm keepdims _ _ hb h1 j hj
+      rw [getElem_reduce, getElem_eq_toArray]
+      simp only [varRunsBlock, toArray, Storage.toArray_ofFn, Array.getElem_ofFn]
+      rw [Storage.sumRunsRange_eq _ _ (fun hL => by lia)]
+      have hy : Storage.get (a.meanRunsBlock m hm keepdims (maskBlock m).1 (maskBlock m).2 hb h1).buf
+          (flatIndex (reduceShape m a.shape keepdims) j) (by
+            rw [size_buf_meanRunsBlock]
+            have := flatIndex_lt_block hm hb hj
+            rw [h1, Nat.mul_one] at this
+            exact this) =
+          (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj)).meanAll
+            (runLength m a.shape) := by
+        have e := getElem_eq_toArray (a.meanRunsBlock m hm keepdims (maskBlock m).1 (maskBlock m).2
+          hb h1) j (by simpa [meanRunsBlock] using hj)
+        rw [Storage.get_eq']
+        exact e.symm.trans hμ
+      rw [hy, rangeList_eq_toList_fiber_block _ a m hm keepdims hb h1 j hj]
+      have hsz : Shape.size (reducedShape m a.shape) =
+          blockMid a.shape (maskBlock m).1 (maskBlock m).2 := by
+        conv => lhs; rw [hb]
+        rw [reducedShape_blockMask (by lia)]
+        rfl
+      unfold varAll
+      simp only [size_eq_shape_size, shape_fiber, hsz, hrun]
+    · rename_i h1
+      simp only [h1, ↓reduceIte] at hrun
       apply NDArray.ext (by simp)
-      intro j h1 h2
-      have hj : InBounds j (reduceShape m a.shape keepdims) := by simpa using h2
+      intro j h₁ h₂
+      have hj : InBounds j (reduceShape m a.shape keepdims) := by simpa using h₂
       have hμ := getElem_meanBlock a m hm keepdims _ _ hb j hj
       rw [getElem_mapInPlace, getElem_reduceBlockWith, getElem_reduce]
       unfold varAll
-      simp only [← hμ]
-      rw [foldl_eq, Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
+      simp only [hrun, ← hμ]
+      simp only [sumRuns, Nat.le_refl, ↓reduceIte]
+      rw [List.foldl_map, toList, Array.foldl_toList,
+        Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
         ← size_toArray, size_toArray_fiber_block hm hb]
       simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
       rfl
-    · unfold reduce
-      simp only [hall, Bool.false_eq_true, ↓reduceIte]
+  · rfl
 
 theorem shape_var (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (h : axisMask a.ndim axis = some m) (correction : α) (keepdims : Bool) :
     (a.var axis correction keepdims).shape = reduceShape m a.shape keepdims := by
   rw [var_eq a h, varMask_eq, shape_reduce]
 
+/-- The entry of `var` at `j`: the variance of the fiber of `j` as NumPy computes it, its sums in
+NumPy's order. -/
 theorem getElem_var (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (h : axisMask a.ndim axis = some m) (correction : α) (keepdims : Bool) (j : List Nat)
     (hj : InBounds j (a.var axis correction keepdims).shape) :
     (a.var axis correction keepdims)[j] =
       (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
-        (inBounds_reduceKept (shape_var a h correction keepdims ▸ hj))).varAll correction := by
+        (inBounds_reduceKept (shape_var a h correction keepdims ▸ hj))).varAll
+        (runLength m a.shape) correction := by
   rw [getElem_of_eq (var_eq a h correction keepdims), getElem_of_eq (varMask_eq ..), getElem_reduce]
 
 theorem shape_std (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
@@ -1782,7 +1849,8 @@ theorem getElem_std (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (hj : InBounds j (a.std axis correction keepdims).shape) :
     (a.std axis correction keepdims)[j] =
       FloatOps.sqrt ((a.fiber m (length_axisMask h) (reduceKept m keepdims j)
-        (inBounds_reduceKept (shape_std a h correction keepdims ▸ hj))).varAll correction) := by
+        (inBounds_reduceKept (shape_std a h correction keepdims ▸ hj))).varAll
+        (runLength m a.shape) correction) := by
   have hj' : InBounds j (NDArray.sqrt (a.var axis correction keepdims)).shape := hj
   show (NDArray.sqrt (a.var axis correction keepdims))[j]'hj' = _
   rw [getElem_sqrt]

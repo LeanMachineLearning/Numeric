@@ -134,6 +134,11 @@ class Storage (α : Type u) where
   /-- The entry at a position. -/
   get (b : Buf) (i : Nat) (h : i < size b) : α
   get_eq (b : Buf) (i : Nat) (h : i < size b) : get b i h = (toArray b)[i]'(size_eq b ▸ h)
+  /-- The entry at a `USize` position: `get` without converting the position to a `Nat`, for the
+  hot loops. -/
+  uget (b : Buf) (i : USize) (h : i.toNat < size b) : α := get b i.toNat h
+  uget_eq (b : Buf) (i : USize) (h : i.toNat < size b) : uget b i h = get b i.toNat h := by
+    intros; rfl
   /-- An empty buffer, with room reserved for `capacity` entries. -/
   empty (capacity : Nat) : Buf
   toArray_empty (capacity : Nat) : toArray (empty capacity) = #[]
@@ -156,6 +161,8 @@ namespace Storage
   size_eq _ := rfl
   get b i h := b[i]
   get_eq _ _ _ := rfl
+  uget b i h := b.uget i h
+  uget_eq _ _ _ := rfl
   empty c := Array.emptyWithCapacity c
   toArray_empty _ := rfl
   push := Array.push
@@ -171,6 +178,8 @@ instance : Storage Float where
   size_eq b := by cases b; rfl
   get b i h := b.get i h
   get_eq b _ _ := by cases b; rfl
+  uget b i h := b.uget i h
+  uget_eq b _ _ := by cases b; rfl
   empty c := FloatArray.emptyWithCapacity c
   toArray_empty _ := by simp [FloatArray.emptyWithCapacity]
   push := FloatArray.push

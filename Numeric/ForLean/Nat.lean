@@ -180,6 +180,16 @@ theorem div_mod_lt_of_lt_mul_mul {q outer L inner : Nat} (hq : q < outer * L * i
     q / inner % L < L :=
   mod_lt_of_lt_mul (div_lt_of_lt_mul' hq)
 
+/-- The pieces of `L` entries of a list of `n` entries start before its end: the piece `r` exists
+when `r < ⌈n / L⌉`. -/
+theorem mul_lt_of_lt_div_add_sub {r n L : Nat} (h : r < (n + L - 1) / L) : r * L < n := by
+  rcases Nat.eq_zero_or_pos L with hL | hL
+  · subst hL; simp at h
+  · have := (Nat.le_div_iff_mul_le hL).1 (Nat.succ_le_of_lt h)
+    rw [Nat.succ_mul] at this
+    generalize r * L = x at *
+    lia
+
 end Nat
 
 namespace Int
@@ -241,5 +251,23 @@ theorem toNat_add_one_of_lt {x : USize} (h : x.toNat + 1 < USize.size) :
 theorem toNat_add_of_lt {x y : USize} (h : x.toNat + y.toNat < USize.size) :
     (x + y).toNat = x.toNat + y.toNat := by
   rw [USize.toNat_add, Nat.mod_eq_of_lt h]
+
+/-- Adding two `USize` adds their values when the sum is at most a number below `USize.size`. -/
+theorem toNat_add_of_le {x y : USize} {N : Nat} (h : x.toNat + y.toNat ≤ N) (hN : N < USize.size) :
+    (x + y).toNat = x.toNat + y.toNat :=
+  toNat_add_of_lt (by lia)
+
+/-- A numeral below `2 ^ 32` is a `USize` with the same value. -/
+theorem toNat_ofNat_of_lt_two_pow {k : Nat} (h : k < 2 ^ 32) : (OfNat.ofNat k : USize).toNat = k := by
+  show (USize.ofNat k).toNat = k
+  rw [USize.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le h USize.le_size)]
+
+/-- Adding a numeral to a `USize` adds it to its value when the sum is below `USize.size`. -/
+theorem toNat_add_ofNat_of_lt {x : USize} {k : Nat} (h : x.toNat + k < USize.size) :
+    (x + OfNat.ofNat k).toNat = x.toNat + k := by
+  have hk : (OfNat.ofNat k : USize).toNat = k := by
+    show (USize.ofNat k).toNat = k
+    rw [USize.toNat_ofNat_of_lt' (by lia)]
+  rw [USize.toNat_add, hk, Nat.mod_eq_of_lt h]
 
 end USize
