@@ -1102,7 +1102,7 @@ theorem insertFeasible_moveaxesPairs {n : Nat} {src dst : List Nat} (hs : src.No
 theorem moveaxesPerm_eq (n : Nat) (src dst : List Nat) :
     moveaxesPerm n src dst =
       (moveaxesPairs src dst).foldl (fun l p => l.insertIdx p.1 p.2) (moveaxesBase n src) := by
-  rfl
+  rw [moveaxesPerm, List.mergeSortFuel_eq_mergeSort _ _ _ (Nat.le_refl _)]
 
 /-- On valid axes (distinct sources, distinct destinations, as many of each, all below `n`),
 `moveaxesPerm n src dst` is a permutation of the `n` axes. -/

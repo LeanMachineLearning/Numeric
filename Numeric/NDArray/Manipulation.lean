@@ -369,13 +369,13 @@ As NumPy does, any negative length marks the unknown axis. -/
 
 /-- Gives `a` the shape `s`, in which one axis may be `-1`, to be inferred from the number of entries.
 Returns `none` if the number of entries does not match. -/
-def reshape? (a : NDArray α) (s : List Int) : Option (NDArray α) :=
+@[expose] def reshape? (a : NDArray α) (s : List Int) : Option (NDArray α) :=
   match inferShape a.shape.size s with
   | none => none
   | some s' => if h : s'.size = a.shape.size then some (a.reshape s' h) else none
 
 /-- The 1-dimensional array of the entries of `a`, in row-major order. -/
-def flatten (a : NDArray α) : NDArray α := a.reshape [a.shape.size] (by simp)
+@[expose] def flatten (a : NDArray α) : NDArray α := a.reshape [a.shape.size] (by simp)
 
 @[simp] theorem toArray_flatten (a : NDArray α) : a.flatten.toArray = a.toArray :=
   toArray_reshape ..
@@ -529,7 +529,7 @@ is the entry of `a` at `permuteSource p a.ndim j`. This is the specification; th
   exact (getElem_gatherCert ..).symm
 
 /-- Permutes the axes of `a`, if `p` is a permutation of its axes. -/
-def permuteDims? (a : NDArray α) (p : List Nat) : Option (NDArray α) :=
+@[expose] def permuteDims? (a : NDArray α) (p : List Nat) : Option (NDArray α) :=
   if hp : IsPermutation p a.ndim then some (a.permuteDims p hp) else none
 
 theorem isPermutation_reverse_range (n : Nat) : IsPermutation (List.range n).reverse n :=
@@ -572,7 +572,7 @@ theorem isPermutation_swapLastTwo {n : Nat} (hn : 2 ≤ n) : IsPermutation (swap
   exact List.Perm.append_left _ (List.Perm.swap _ _ _)
 
 /-- Transposes the last two axes, as the array API's `matrix_transpose`. -/
-def matrixTranspose (a : NDArray α) (h : 2 ≤ a.ndim) : NDArray α :=
+@[expose] def matrixTranspose (a : NDArray α) (h : 2 ≤ a.ndim) : NDArray α :=
   a.permuteDims (swapLastTwo a.ndim) (isPermutation_swapLastTwo h)
 
 /-- The permutation of `n` axes that moves axis `src` to position `dst`. -/
@@ -581,7 +581,7 @@ def matrixTranspose (a : NDArray α) (h : 2 ≤ a.ndim) : NDArray α :=
 
 /-- Moves axis `src` of `a` to position `dst`, keeping the other axes in order. Fails unless both
 are axes of `a`, as NumPy's `moveaxis`. -/
-def moveaxis? (a : NDArray α) (src dst : Nat) : Option (NDArray α) :=
+@[expose] def moveaxis? (a : NDArray α) (src dst : Nat) : Option (NDArray α) :=
   if src < a.ndim ∧ dst < a.ndim then a.permuteDims? (moveaxisPerm a.ndim src dst) else none
 
 /-! ### Adding and removing axes of length one -/
@@ -618,11 +618,11 @@ theorem size_insertIdx_one {s : Shape} {k : Nat} (hk : k ≤ s.length) :
 
 /-- Inserts an axis of length `1` at position `k`. The entries keep their row-major order: this is a
 reshape, which copies nothing. -/
-def expandDims (a : NDArray α) (k : Nat) (hk : k ≤ a.ndim) : NDArray α :=
+@[expose] def expandDims (a : NDArray α) (k : Nat) (hk : k ≤ a.ndim) : NDArray α :=
   a.reshape (a.shape.insertIdx k 1) (size_insertIdx_one hk)
 
 /-- Inserts an axis of length `1` at position `k`, if `k ≤ a.ndim`. -/
-def expandDims? (a : NDArray α) (k : Nat) : Option (NDArray α) :=
+@[expose] def expandDims? (a : NDArray α) (k : Nat) : Option (NDArray α) :=
   if hk : k ≤ a.ndim then some (a.expandDims k hk) else none
 
 end NDArray

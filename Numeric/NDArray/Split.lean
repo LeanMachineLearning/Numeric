@@ -96,12 +96,12 @@ theorem rangeIndices_valid {start len n : Nat} (h : start + len ≤ n) :
 
 /-- The entries `start, …, start + len - 1` of `a` along the axis `k`, with the other axes whole: a
 `take` of these indices. -/
-def sliceAxis (a : NDArray α) (k : Nat) (hk : k < a.ndim) (start len : Nat)
+@[expose] def sliceAxis (a : NDArray α) (k : Nat) (hk : k < a.ndim) (start len : Nat)
     (h : start + len ≤ a.shape.getD k 0) : NDArray α :=
   a.take (rangeIndices start len) k hk (rangeIndices_valid h)
 
 /-- The pieces of `a` along the axis `k` between consecutive division points `ps`. -/
-def piecesBetween (a : NDArray α) (k : Nat) (hk : k < a.ndim) :
+@[expose] def piecesBetween (a : NDArray α) (k : Nat) (hk : k < a.ndim) :
     (ps : List Nat) → (∀ p ∈ ps, p ≤ a.shape.getD k 0) → List (NDArray α)
   | p :: q :: rest, h =>
     a.sliceAxis k hk p (q - p) (by
@@ -114,7 +114,7 @@ def piecesBetween (a : NDArray α) (k : Nat) (hk : k < a.ndim) :
 /-- NumPy's `array_split(a, sections, axis)`: `s` pieces whose lengths differ by at most one, the
 longer ones first, for `.count s` (`s > 0`), or the pieces between the clamped division points
 `0, ps…, n` for `.points ps`. `none` where NumPy raises: an invalid axis, or `.count 0`. -/
-def arraySplit? (a : NDArray α) (sections : Sections) (axis : Int := 0) :
+@[expose] def arraySplit? (a : NDArray α) (sections : Sections) (axis : Int := 0) :
     Option (List (NDArray α)) :=
   match h : normalizeAxis a.ndim axis with
   | none => none
@@ -132,7 +132,8 @@ def arraySplit! (a : NDArray α) (sections : Sections) (axis : Int := 0) : List 
 
 /-- NumPy's `split(a, sections, axis)`: `array_split`, except that a number of sections must divide
 the length of the axis. -/
-def split? (a : NDArray α) (sections : Sections) (axis : Int := 0) : Option (List (NDArray α)) :=
+@[expose] def split? (a : NDArray α) (sections : Sections) (axis : Int := 0) :
+    Option (List (NDArray α)) :=
   match sections, normalizeAxis a.ndim axis with
   | .count s, some k =>
     if 0 < s ∧ a.shape.getD k 0 % s = 0 then a.arraySplit? sections axis else none
@@ -145,15 +146,15 @@ def split! (a : NDArray α) (sections : Sections) (axis : Int := 0) : List (NDAr
 
 /-- NumPy's `hsplit`: `split` along the second axis, or along the first for 1-dimensional arrays;
 `none` for 0-dimensional ones. -/
-def hsplit? (a : NDArray α) (sections : Sections) : Option (List (NDArray α)) :=
+@[expose] def hsplit? (a : NDArray α) (sections : Sections) : Option (List (NDArray α)) :=
   if a.ndim = 0 then none else a.split? sections (if a.ndim > 1 then 1 else 0)
 
 /-- NumPy's `vsplit`: `split` along the first axis, for arrays with at least two axes. -/
-def vsplit? (a : NDArray α) (sections : Sections) : Option (List (NDArray α)) :=
+@[expose] def vsplit? (a : NDArray α) (sections : Sections) : Option (List (NDArray α)) :=
   if a.ndim < 2 then none else a.split? sections 0
 
 /-- NumPy's `dsplit`: `split` along the third axis, for arrays with at least three axes. -/
-def dsplit? (a : NDArray α) (sections : Sections) : Option (List (NDArray α)) :=
+@[expose] def dsplit? (a : NDArray α) (sections : Sections) : Option (List (NDArray α)) :=
   if a.ndim < 3 then none else a.split? sections 2
 
 end NDArray

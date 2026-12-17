@@ -69,6 +69,7 @@ position. -/
 theorem lexsortOrder_perm [SortOrder α] (n : Nat) (keys : List (Array α))
     (hk : ∀ k ∈ keys, k.size = n) : (lexsortOrder n keys).Perm (List.range n) := by
   unfold lexsortOrder
+  simp only [argsortListFuel_eq]
   suffices h : ∀ (order : List Nat), order.Perm (List.range n) →
       (keys.foldl (fun order k => (argsortList SortOrder.le (order.filterMap fun p => k[p]?)).map
         fun r => order.getD r 0) order).Perm (List.range n) from h _ (List.Perm.refl _)
@@ -208,6 +209,7 @@ theorem lexsortOrder_eq_foldl [SortOrder α] (n : Nat) (keys : List (Array α))
     lexsortOrder n keys =
       keys.foldl (fun order k => order.mergeSort (keyLe SortOrder.le k)) (List.range n) := by
   unfold lexsortOrder
+  simp only [argsortListFuel_eq]
   suffices h : ∀ order : List Nat, (∀ p ∈ order, p < n) →
       keys.foldl (fun order k => (argsortList SortOrder.le (order.filterMap fun p => k[p]?)).map
         fun r => order.getD r 0) order =

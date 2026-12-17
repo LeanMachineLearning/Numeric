@@ -443,13 +443,13 @@ theorem concatCompat_flatten {as : List (NDArray α)} (h : as ≠ []) :
     simp [flatten]
 
 /-- Concatenates the flattened arrays `as`, as the array API's `concat` with `axis=None`. -/
-def concatFlat (as : List (NDArray α)) (h : as ≠ []) : NDArray α :=
+@[expose] def concatFlat (as : List (NDArray α)) (h : as ≠ []) : NDArray α :=
   concat (as.map flatten) 0 (concatCompat_flatten h)
 
 /-- Concatenation as in the array API: along `axis`, possibly negative, or of the flattened arrays
 if `axis` is `none`. Returns `none` where NumPy raises: for an empty list, for 0-dimensional arrays
 with an axis, for an axis out of range and for shapes that disagree outside `axis`. -/
-def concat? (as : List (NDArray α)) (axis : Option Int) : Option (NDArray α) :=
+@[expose] def concat? (as : List (NDArray α)) (axis : Option Int) : Option (NDArray α) :=
   match as with
   | [] => none
   | a :: rest =>
@@ -578,7 +578,7 @@ theorem stack_axis_le {a : NDArray α} {axis : Int} {k : Nat}
 /-- Stacking as in the array API: along a new axis `axis`, possibly negative, counted in the result.
 Returns `none` where NumPy raises: for an empty list, arrays of different shapes or an axis out of
 range. -/
-def stack? (as : List (NDArray α)) (axis : Int) : Option (NDArray α) :=
+@[expose] def stack? (as : List (NDArray α)) (axis : Int) : Option (NDArray α) :=
   match as with
   | [] => none
   | a :: rest =>
@@ -657,12 +657,12 @@ def selectImpl (a : NDArray α) (axis k : Nat) (hk : k < a.shape.getD axis 0) : 
 
 /-- Splits `a` along `axis` into the list of its subarrays `a.select axis k`, as the array API's
 `unstack`. -/
-def unstack (a : NDArray α) (axis : Nat) : List (NDArray α) :=
+@[expose] def unstack (a : NDArray α) (axis : Nat) : List (NDArray α) :=
   List.ofFn fun k : Fin (a.shape.getD axis 0) => a.select axis k k.2
 
 /-- `unstack` as in the array API, with a possibly negative axis. Returns `none` for an axis out of
 range, in particular for 0-dimensional arrays, as NumPy. -/
-def unstack? (a : NDArray α) (axis : Int) : Option (List (NDArray α)) :=
+@[expose] def unstack? (a : NDArray α) (axis : Int) : Option (List (NDArray α)) :=
   (normalizeAxis a.ndim axis).map a.unstack
 
 /-- `unstack` as in the array API. Panics where NumPy raises. -/
@@ -893,7 +893,7 @@ theorem getElem_tileImpl (a : NDArray α) (reps : List Nat) (j : List Nat)
 negative repetition along an axis of nonzero length, or of an array with entries. NumPy accepts
 negative repetitions along axes of length `0` of empty arrays, which then give `0` as `0`
 repetitions do. -/
-def tile? (a : NDArray α) (reps : List Int) : Option (NDArray α) :=
+@[expose] def tile? (a : NDArray α) (reps : List Int) : Option (NDArray α) :=
   -- The axes of the padded shape, each with whether its repetition is negative.
   let axes := List.zip (padLeft a.shape reps.length)
     (List.replicate (a.shape.length - reps.length) false ++ reps.map fun k => decide (k < 0))
@@ -1091,7 +1091,8 @@ entry used for all of them; with `axis = none`, `a` is flattened first. As NumPy
 array accepts the axes `0` and `-1`, and is then flattened. Returns `none` where NumPy raises: a
 negative repetition (after broadcasting a single one), a list of repetitions of the wrong length or
 an axis out of range. -/
-def repeat? (a : NDArray α) (repeats : List Int) (axis : Option Int) : Option (NDArray α) :=
+@[expose] def repeat? (a : NDArray α) (repeats : List Int) (axis : Option Int) :
+    Option (NDArray α) :=
   let bk : Option (NDArray α × Nat) := match axis with
     | none => some (a.flatten, 0)
     | some ax =>
@@ -1145,14 +1146,14 @@ variable {α : Type u} [Storage α]
 /-- Removes the axes where the mask `m` is `true`, which must have length `1`. The entry at `j` is
 the entry of `a` at `j` with `0`s inserted at the removed axes. The entries keep their row-major
 order: this is a reshape, which copies nothing. -/
-def squeeze (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+@[expose] def squeeze (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
     (h1 : ∀ n ∈ reducedShape m a.shape, n = 1) : NDArray α :=
   a.reshape (keptShape m a.shape) (size_keptShape hm h1)
 
 /-- `squeeze` as in NumPy: removes the axes `axis`, possibly negative, or all axes of length `1` if
 `axis` is `none`. Returns `none` where NumPy raises: an axis out of range or repeated, or of length
 other than `1`. -/
-def squeeze? (a : NDArray α) (axis : Option (List Int)) : Option (NDArray α) :=
+@[expose] def squeeze? (a : NDArray α) (axis : Option (List Int)) : Option (NDArray α) :=
   let mask : Option (List Bool) := match axis with
     | none => some (a.shape.map (· == 1))
     | some axes => axisMask a.ndim (some axes)
@@ -1261,7 +1262,7 @@ def flipImpl (a : NDArray α) (m : List Bool) : NDArray α :=
 
 /-- `flip` as in the array API: reverses the axes `axis`, possibly negative, or all axes if `axis` is
 `none`. Returns `none` for an axis out of range or repeated, as NumPy. -/
-def flip? (a : NDArray α) (axis : Option (List Int)) : Option (NDArray α) :=
+@[expose] def flip? (a : NDArray α) (axis : Option (List Int)) : Option (NDArray α) :=
   (axisMask a.ndim axis).map a.flip
 
 /-- `flip` as in the array API. Panics where NumPy raises. -/
@@ -1711,7 +1712,8 @@ axis add up, as in NumPy. -/
 or one of length `1`), and shifts along the same axis add up. Returns `none` where NumPy raises:
 an axis out of range, or lengths that do not broadcast. NumPy also raises for a 0-dimensional array
 with an axis argument, even an empty one. -/
-def roll? (a : NDArray α) (shift : List Int) (axis : Option (List Int)) : Option (NDArray α) :=
+@[expose] def roll? (a : NDArray α) (shift : List Int) (axis : Option (List Int)) :
+    Option (NDArray α) :=
   match axis with
   | none => some (a.rollFlat shift.sum)
   | some axes =>
@@ -1735,16 +1737,28 @@ def roll! (a : NDArray α) (shift : List Int) (axis : Option (List Int) := none)
 
 /-- The permutation of `n` axes that moves the axes `src` to the positions `dst`, keeping the other
 axes in order, computed as NumPy does: the other axes in order, then each axis of `src` inserted at
-its destination, by increasing destination. -/
-@[expose] def moveaxesPerm (n : Nat) (src dst : List Nat) : List Nat :=
+its destination, by increasing destination. This is the specification, which sorts with
+`List.mergeSortFuel`, which the kernel evaluates; the code is `moveaxesPermImpl`
+(`moveaxesPerm_eq_moveaxesPermImpl`). -/
+@[expose] noncomputable def moveaxesPerm (n : Nat) (src dst : List Nat) : List Nat :=
+  ((dst.zip src).mergeSortFuel (fun p q => p.1 ≤ q.1) (dst.zip src).length).foldl
+    (fun order p => order.insertIdx p.1 p.2) ((List.range n).filter (· ∉ src))
+
+/-- The code of `moveaxesPerm`: the same, sorted with `List.mergeSort`. -/
+def moveaxesPermImpl (n : Nat) (src dst : List Nat) : List Nat :=
   ((dst.zip src).mergeSort fun p q => p.1 ≤ q.1).foldl (fun order p => order.insertIdx p.1 p.2)
     ((List.range n).filter (· ∉ src))
+
+/-- The code of `moveaxesPerm` computes `moveaxesPerm`. -/
+@[csimp] theorem moveaxesPerm_eq_moveaxesPermImpl : @moveaxesPerm = @moveaxesPermImpl := by
+  funext n src dst
+  rw [moveaxesPerm, moveaxesPermImpl, List.mergeSortFuel_eq_mergeSort _ _ _ (Nat.le_refl _)]
 
 /-- `moveaxis` as in the array API: moves the axes `source` to the positions `destination`, both
 possibly negative. Returns `none` where NumPy raises: an axis out of range or repeated, or lists of
 different lengths. The result is `a.permuteDims (moveaxesPerm …)`, whose entries `getElem_permuteDims`
 gives. -/
-def moveaxes? (a : NDArray α) (source destination : List Int) : Option (NDArray α) :=
+@[expose] def moveaxes? (a : NDArray α) (source destination : List Int) : Option (NDArray α) :=
   match source.mapM (normalizeAxis a.ndim), destination.mapM (normalizeAxis a.ndim) with
   | some src, some dst =>
     if src.Nodup ∧ dst.Nodup ∧ src.length = dst.length then a.permuteDims? (moveaxesPerm a.ndim src dst)
