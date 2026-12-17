@@ -27,6 +27,13 @@ def cases(draw):
     return a, draw(axes_for(a.ndim)), draw(st.booleans())
 
 
+def check_order(op, inputs, args, numpy_fn):
+    """`check` for order statistics on random arrays, with zeros compared up to sign: NumPy selects
+    the order statistics with `partition`, which is not stable, so when a fiber holds both `0.0` and
+    `-0.0`, which of them it picks depends on its algorithm (Numeric sorts stably)."""
+    check(op, inputs, args, numpy_fn, signed_zeros=False)
+
+
 def axis_kw(axes):
     return None if axes is None else tuple(axes)
 
@@ -38,21 +45,21 @@ QS = st.one_of(st.floats(0, 1), st.sampled_from([0.0, 0.25, 0.5, 1.0, 1 / 3]),
 @given(cases())
 def test_median(case):
     a, axes, keepdims = case
-    check("median", [a], [axes_arg(axes), str(keepdims).lower()],
+    check_order("median", [a], [axes_arg(axes), str(keepdims).lower()],
           lambda: numpy_call(lambda: np.median(a, axis=axis_kw(axes), keepdims=keepdims)))
 
 
 @given(cases(), QS)
 def test_quantile(case, q):
     a, axes, keepdims = case
-    check("quantile", [a], [float_arg(q), axes_arg(axes), str(keepdims).lower()],
+    check_order("quantile", [a], [float_arg(q), axes_arg(axes), str(keepdims).lower()],
           lambda: numpy_call(lambda: np.quantile(a, q, axis=axis_kw(axes), keepdims=keepdims)))
 
 
 @given(cases(), st.one_of(st.floats(0, 100), st.sampled_from([0.0, 50.0, 100.0, 33.0, -1.0, 101.0])))
 def test_percentile(case, q):
     a, axes, keepdims = case
-    check("percentile", [a], [float_arg(q), axes_arg(axes), str(keepdims).lower()],
+    check_order("percentile", [a], [float_arg(q), axes_arg(axes), str(keepdims).lower()],
           lambda: numpy_call(lambda: np.percentile(a, q, axis=axis_kw(axes), keepdims=keepdims)))
 
 
@@ -92,7 +99,7 @@ def nan_cases(draw):
 @given(nan_cases())
 def test_nanmedian(case):
     a, axes, keepdims = case
-    check("nanmedian", [a], [axes_arg(axes), str(keepdims).lower()],
+    check_order("nanmedian", [a], [axes_arg(axes), str(keepdims).lower()],
           lambda: numpy_call(lambda: np.nanmedian(a, axis=axis_kw(axes), keepdims=keepdims)))
 
 
@@ -101,7 +108,7 @@ def test_nanquantile(case, q, op):
     a, axes, keepdims = case
     qq = q * 100 if op == "nanpercentile" else q
     fn = getattr(np, op)
-    check(op, [a], [float_arg(qq), axes_arg(axes), str(keepdims).lower()],
+    check_order(op, [a], [float_arg(qq), axes_arg(axes), str(keepdims).lower()],
           lambda: numpy_call(lambda: fn(a, qq, axis=axis_kw(axes), keepdims=keepdims)))
 
 

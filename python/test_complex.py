@@ -1,20 +1,13 @@
 """Differential tests of the complex elementwise functions and of the binary functions with type
 promotion.
 
-On this machine NumPy computes the complex functions with the C library's. Results are compared
-bit for bit (any NaN matches any NaN) where Numeric reproduces them exactly, and otherwise within a
-few units in the last place (`assert_close_complex`), as `Numeric/Scalar/Complex.lean` documents:
-
-* bit for bit on both complex types: `square`, `sign`, `round`, `isnan`, `isinf`, `isfinite`,
-  `reciprocal`, `sqrt`, `log1p`, `maximum`, `minimum` and the comparisons;
-* bit for bit on `complex64`, within a few ULPs on `complex128`: `exp`, `sin`, `cos`, `tan`, `sinh`,
-  `cosh`, `tanh` (the C library computes `sin` and `cos` of the imaginary part with `sincos`, which
-  Lean does not bind and which differs from `sin` and `cos` in the last bit for about one argument
-  in a thousand);
-* within a few ULPs: `log`, `log2`, `log10`, `arctan`, `arctanh`, `arcsin`, `arccos`, `arcsinh`,
-  `arccosh`, `expm1` and `power` (they use `log1p` or `expm1`, which Numeric computes in Lean and
-  the C library with its own code, and the inverse trigonometric and hyperbolic functions use
-  another algorithm than the C library's near their branch points).
+NumPy computes most complex functions with the C library, whose last bits depend on the machine and
+on the library's version. Results are compared bit for bit (any NaN matches any NaN) where NumPy
+uses its own code (`square`, `sign`, `round`, `isnan`, `isinf`, `isfinite`, `reciprocal`, `maximum`,
+`minimum` and the comparisons), and otherwise within a few units in the last place
+(`assert_close_complex`). `Numeric/Scalar/Complex.lean` documents the differences measured against
+the C library of the machine where it was written (bit for bit for `sqrt`, `log1p`, and `exp`, `sin`,
+`cos`, `tan`, `sinh`, `cosh`, `tanh` on `complex64`; a few ULPs for the others).
 
 Lean has a single NaN, so the inputs only hold NaNs with a positive sign: a negative NaN loses its
 sign in Numeric, which changes the sign of some results copied from it.
@@ -36,8 +29,11 @@ COMPLEX = [np.complex64, np.complex128]
 def specials(width):
     big = 3e38 if width == 32 else 1e308
     tiny = 1e-45 if width == 32 else 5e-324
-    return st.sampled_from([0.0, -0.0, np.inf, -np.inf, np.nan, 1.0, -1.0, big, -big, tiny, -tiny,
-                            0.5, 2.0, 1e-3, 710.0, -745.0, 89.0, -104.0])
+    # Rounded to the width, so that each value is exactly representable (Hypothesis requires it).
+    real = np.float32 if width == 32 else np.float64
+    values = [0.0, -0.0, np.inf, -np.inf, np.nan, 1.0, -1.0, big, -big, tiny, -tiny,
+              0.5, 2.0, 1e-3, 710.0, -745.0, 89.0, -104.0]
+    return st.sampled_from([float(real(v)) for v in values])
 
 
 def part(width):
@@ -73,6 +69,8 @@ def quiet(fn):
 # the expected part, or of the larger part of the expected value. The largest differences observed
 # on samples of millions of arguments are 4 ULPs of the larger part.
 COMPLEX_ULPS = 8
+# Complex `power`: up to 9 ULPs were observed on a machine whose C library differs from this one's.
+POWER_ULPS = 32
 
 
 def ordered(x):
@@ -128,32 +126,34 @@ def assert_close_real(got, expected, ulps, scale):
     assert ok[fin].all(), (got[fin][~ok[fin]], expected[fin][~ok[fin]])
 
 
-def check_close(op, inputs, args, numpy_fn):
-    """`harness.check`, comparing complex results with `assert_close_complex`."""
+def check_close(op, inputs, args, numpy_fn, ulps=COMPLEX_ULPS):
+    """`harness.check`, comparing complex results with `assert_close_complex`, and real results of
+    transcendental functions with `assert_close_real`."""
     try:
         expected = numpy_fn()
     except (ValueError, IndexError, TypeError):
         with pytest.raises(Rejected):
             run_lean(op, inputs, args)
         return
-    assert_close_complex(run_lean(op, inputs, args), expected)
+    got = run_lean(op, inputs, args)
+    expected = np.asarray(expected)
+    if expected.dtype.kind == "f":
+        assert_close_real(got, expected, ulps, expected)
+    else:
+        assert_close_complex(got, expected, ulps)
 
 
-# Bit for bit on both complex types.
+# Bit for bit: NumPy computes them with its own code, the same on every machine.
 COMPLEX_UNARY_EXACT = {
     "square": np.square, "sign": np.sign, "round": np.round, "isnan": np.isnan,
-    "isinf": np.isinf, "isfinite": np.isfinite, "reciprocal": np.reciprocal, "sqrt": np.sqrt,
-    "log1p": np.log1p,
+    "isinf": np.isinf, "isfinite": np.isfinite, "reciprocal": np.reciprocal,
 }
 
-# Bit for bit on complex64; on complex128, within `COMPLEX_ULPS` (`sincos`, see the docstring).
-COMPLEX_UNARY_EXACT64 = {
-    "exp": np.exp, "sin": np.sin, "cos": np.cos, "tan": np.tan, "sinh": np.sinh, "cosh": np.cosh,
-    "tanh": np.tanh,
-}
-
-# Within `COMPLEX_ULPS`.
+# Within `COMPLEX_ULPS`: NumPy computes them with the C library (or its real functions), whose last
+# bits depend on the machine and the library's version.
 COMPLEX_UNARY_CLOSE = {
+    "sqrt": np.sqrt, "log1p": np.log1p, "exp": np.exp, "sin": np.sin, "cos": np.cos,
+    "tan": np.tan, "sinh": np.sinh, "cosh": np.cosh, "tanh": np.tanh,
     "expm1": np.expm1, "log": np.log, "log2": np.log2, "log10": np.log10, "arcsin": np.arcsin,
     "arccos": np.arccos, "arctan": np.arctan, "arcsinh": np.arcsinh, "arccosh": np.arccosh,
     "arctanh": np.arctanh,
@@ -164,16 +164,6 @@ COMPLEX_UNARY_CLOSE = {
 @given(complex_arrays())
 def test_complex_unary_exact(op, z):
     check(op, [z], [], lambda: quiet(lambda: COMPLEX_UNARY_EXACT[op](z)))
-
-
-@pytest.mark.parametrize("op", sorted(COMPLEX_UNARY_EXACT64))
-@given(complex_arrays())
-def test_complex_unary_exact64(op, z):
-    fn = COMPLEX_UNARY_EXACT64[op]
-    if z.dtype == np.complex64:
-        check(op, [z], [], lambda: quiet(lambda: fn(z)))
-    else:
-        check_close(op, [z], [], lambda: quiet(lambda: fn(z)))
 
 
 @pytest.mark.parametrize("op", sorted(COMPLEX_UNARY_CLOSE))
@@ -215,8 +205,9 @@ def test_complex_binary(op, zw):
         # Parts below a thousandth of the largest float also keep `w * log z` from overflowing into
         # such NaNs (`|log z|` stays below 710).
         assume(no_overflow(z) and no_overflow(w))
-        # `power` uses `log` and `exp`: compared within `COMPLEX_ULPS`.
-        check_close(op, [z, w], [], lambda: quiet(lambda: COMPLEX_BINARY[op](z, w)))
+        # `power` is `exp (w log z)`, whose error grows with `|w log z|`: compared within
+        # `POWER_ULPS`.
+        check_close(op, [z, w], [], lambda: quiet(lambda: COMPLEX_BINARY[op](z, w)), POWER_ULPS)
         return
     check(op, [z, w], [], lambda: quiet(lambda: COMPLEX_BINARY[op](z, w)))
 
@@ -288,7 +279,13 @@ def test_promote(op, ab):
         # As in `test_complex_binary`: complex powers on finite parts (see `Complex.pow`), compared
         # within `COMPLEX_ULPS`.
         assume(no_overflow(a) and no_overflow(b))
-        check_close(f"{op}_promote", [a, b], [], lambda: quiet(lambda: fn(a, b)))
+        check_close(f"{op}_promote", [a, b], [], lambda: quiet(lambda: fn(a, b)), POWER_ULPS)
+        return
+    if op in ("arctan2", "hypot", "power") and expected is not None and \
+            np.asarray(expected).dtype.kind == "f":
+        # Transcendental: compared within a few ULPs, as in `test_elementwise.py`.
+        ulps = 8 if np.asarray(expected).dtype == np.float32 else 4
+        check_close(f"{op}_promote", [a, b], [], lambda: quiet(lambda: fn(a, b)), ulps)
         return
     if op == "logaddexp" and expected is not None:
         # `logaddexp` uses `log1p`, which Numeric computes in Lean: as in `test_elementwise.py`,

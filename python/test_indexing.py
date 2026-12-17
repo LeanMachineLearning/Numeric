@@ -304,6 +304,9 @@ def test_multi_index_examples():
         ([slice(None), Arr(0), Arr(1)], [np.array([0, 1]), np.array([[1], [2]])]),
         ([Arr(0)], [np.ones((5, 3), bool)]),
         ([Arr(0), slice(None, None, -1)], [np.array([[4, -5], [0, 2]])]),
+        # NumPy accepts a boolean axis of length 0 against an axis of any length.
+        ([Ellipsis, Arr(0)], [np.zeros(0, bool)]),
+        ([Arr(0), slice(None), Arr(1)], [np.zeros(0, bool), np.ones(4, bool)]),
     ]
     for items, arrs in cases:
         np_index, cli = multi_index_args(items, arrs)

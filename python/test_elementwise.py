@@ -2,11 +2,12 @@
 
 Functions whose result is exactly defined (comparisons, rounding, `abs`, `sqrt`, `copysign`,
 `nextafter`, `floor_divide`, `remainder`, integer and bitwise operations, …) are compared bit for
-bit, and so is `hypot`, which Numeric computes as the C library does. The other transcendental
-functions are compared within a few units in the last place (ULPs), with NaNs and infinities at the
-same places: NumPy computes some of them with its own SIMD code (float32 `sin`, `exp`, `log`,
-float64 `tanh`, …) rather than the C library, and Numeric computes `expm1` and `log1p` in Lean, so
-the last bits can differ. `logaddexp` adds `log1p` of a small number to one of its arguments; when
+bit. The transcendental functions are compared within a few units in the last place (ULPs), with
+NaNs and infinities at the same places: depending on the processor, NumPy computes them with the C
+library or with its own SIMD code (float32 `sin`, `exp`, `log`, and on processors with AVX-512 also
+float64 `power`, `arctan2`, `hypot`, …), and Numeric computes `expm1` and `log1p` in Lean, so the
+last bits can differ. (`hypot`, which Numeric computes as the C library does, is bit for bit with
+NumPy where NumPy uses the C library.) `logaddexp` adds `log1p` of a small number to one of its arguments; when
 the result is much smaller than the arguments, this cancellation turns a difference in the last bit
 of `log1p` into a difference of many ULPs of the result, so it is compared within a few ULPs of its
 larger argument.
@@ -336,13 +337,3 @@ def test_clip_scalar_bounds(xs):
     # With 0-dimensional bounds, NumPy keeps `x` on ties, as the array API specifies.
     x, lo, hi = xs
     check("clip", [x, lo, hi], [], lambda: np.clip(x, lo, hi))
-
-
-@given(st.data())
-def test_hypot_exact(data):
-    """`hypot`: compared bit for bit."""
-    dt = data.draw(st.sampled_from(FLOAT_DTYPES))
-    s, t = data.draw(shape_pairs())
-    x = positive_nans(data.draw(arrays(dt, s)))
-    y = positive_nans(data.draw(arrays(dt, t)))
-    check("hypot", [x, y], [], lambda: np.hypot(x, y))

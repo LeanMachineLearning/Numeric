@@ -324,18 +324,41 @@ SPACE_FLOATS = st.one_of(st.floats(-50, 50), st.sampled_from([0.0, -0.0, 1.0, -1
                          st.floats(allow_nan=True, allow_infinity=True))
 
 
+def check_space(op, args, numpy_fn):
+    """`check` for `logspace` and `geomspace`, which call `power` (and `log10`): within 4 ULPs, with
+    NaNs and infinities at the same places, as the transcendental functions in
+    `test_elementwise.py` (depending on the processor, NumPy computes them with the C library, as
+    Numeric does, or with its own SIMD code)."""
+    try:
+        expected = numpy_fn()
+    except (ValueError, IndexError, TypeError):
+        with pytest.raises(Rejected):
+            run_lean(op, [], args)
+        return
+    got = run_lean(op, [], args)
+    assert got.dtype == expected.dtype and got.shape == expected.shape, (got, expected)
+    nan = np.isnan(expected)
+    assert np.array_equal(np.isnan(got), nan), (got, expected)
+    inf = np.isinf(expected)
+    assert np.array_equal(got[inf], expected[inf]), (got, expected)
+    fin = ~nan & ~inf
+    ok = np.abs(got[fin] - expected[fin]) <= 4 * np.spacing(np.abs(expected[fin]))
+    assert ok.all(), (got[fin][~ok], expected[fin][~ok])
+
+
 @given(SPACE_FLOATS, SPACE_FLOATS, st.integers(0, 12), st.booleans(),
        st.sampled_from([10.0, 2.0, 0.5, 3.7, -2.0]))
 def test_logspace(start, stop, num, endpoint, base):
-    check("logspace", [], [scalar_arg(start), scalar_arg(stop), num, str(endpoint).lower(),
-                           scalar_arg(base)],
-          lambda: numpy_call(lambda: np.logspace(start, stop, num, endpoint=endpoint, base=base)))
+    check_space("logspace", [scalar_arg(start), scalar_arg(stop), num, str(endpoint).lower(),
+                             scalar_arg(base)],
+                lambda: numpy_call(lambda: np.logspace(start, stop, num, endpoint=endpoint,
+                                                       base=base)))
 
 
 @given(SPACE_FLOATS, SPACE_FLOATS, st.integers(0, 12), st.booleans())
 def test_geomspace(start, stop, num, endpoint):
-    check("geomspace", [], [scalar_arg(start), scalar_arg(stop), num, str(endpoint).lower()],
-          lambda: numpy_call(lambda: np.geomspace(start, stop, num, endpoint=endpoint)))
+    check_space("geomspace", [scalar_arg(start), scalar_arg(stop), num, str(endpoint).lower()],
+                lambda: numpy_call(lambda: np.geomspace(start, stop, num, endpoint=endpoint)))
 
 
 @given(st.integers(0, 6))

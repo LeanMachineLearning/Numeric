@@ -319,7 +319,8 @@ of `basicItems`, from axis `k` on. -/
   | _ :: ps, k => intAxes ps (k + 1)
 
 /-- The axes indexed by the axes of boolean arrays, in the result of the basic index of `basicItems`
-from axis `k` on, with the lengths that the boolean arrays require. -/
+from axis `k` on, with the lengths of the boolean arrays: each must be the length of its axis, or
+`0` (NumPy accepts an axis of length `0` against any axis, as `maskCompatible`). -/
 @[expose] def maskAxes : List PItem → Nat → List (Nat × Nat)
   | [], _ => []
   | .sep :: ps, k => maskAxes ps k
@@ -381,7 +382,7 @@ def indexArraysCore? (a : NDArray α) (items : List AdvItem) : Except String (ND
   | .ok ops =>
     -- No copy when the basic part selects every entry in place (as in `a[i, j]` or `a[:, j]`).
     let c := if AxisSel.isIdentity ops a.shape then a else a.index ops (resolveIndex_valid h)
-    if !(maskAxes ps 0).all fun (k, n) => c.shape.getD k 0 == n then
+    if !(maskAxes ps 0).all fun (k, n) => c.shape.getD k 0 == n || n == 0 then
       .error "boolean index did not match indexed array"
     else if !(intAxes ps 0).all fun (i, k) => (normalizeIndex (c.shape.getD k 0) i).isSome then
       .error "index out of bounds"

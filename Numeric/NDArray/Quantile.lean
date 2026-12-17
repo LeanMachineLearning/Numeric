@@ -30,6 +30,10 @@ The results are in `float64` for integer and boolean entries, and in the type of
 floats. On integers, `lerp` computes the difference of the two entries in their type, which wraps
 around as in NumPy (whose `quantile` of the `int8` entries `-100` and `100` at `0.5` is `128.0`).
 NumPy's `quantile` rejects booleans; its `median` accepts them.
+
+Departure: NumPy selects the entries with `partition`, which is not stable; when a fiber holds both
+`0.0` and `-0.0`, the zero it picks, and so the sign of a zero result, depends on its algorithm.
+Numeric sorts stably.
 -/
 
 public section
