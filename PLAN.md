@@ -64,11 +64,16 @@ are exact in any order).
    - an equivalence between arrays of a fixed shape and functions on the multi-indices of
      that shape;
    - the special cases `Fin n → α` for one dimension and `Matrix (Fin m) (Fin n) α` for two;
-   - `sum` equal to `Finset.sum` over a commutative monoid;
-   - `matmul` equal to `Matrix.mul` over a semiring;
-   - `tensordot` and `vecdot` equal to the corresponding finite sums;
-   - algebraic instances transported along the equivalence, with `@[simp, grind]` transfer
-     lemmas.
+   - `sum` and `prod`, along any axes, equal to `Finset.sum` and `Finset.prod` over a commutative
+     monoid, and cumulative sums equal to partial sums;
+   - `matmul` equal to `Matrix.mul`, and `tensordot` to the corresponding finite sums;
+   - `dot`, `inner`, `vdot` and `vecdot` equal to `dotProduct`, products with vectors to `mulVec`
+     and `vecMul`, and `trace`, `diagonal`, `diag`, `identity`, `outer`, `kron` equal to their
+     `Matrix` counterparts;
+   - the arrays of a shape as an `AddCommGroup` and a `Module` whose operations are Numeric's own,
+     and the square ones as a `Ring` with `matmul`, equivalent to `Matrix`, with `@[simp]`
+     transfer lemmas: Mathlib's laws (associativity of `matmul`, `trace (a b) = trace (b a)`, …)
+     then hold for the arrays.
 4. **Agreement with NumPy, tested.** This part cannot be proved. A Python harness in Numeric
    uses `hypothesis` to generate shapes, indices and data. It runs each operation in NumPy and
    in a Lean executable, and compares the two results through `.npy` files. Comparisons are
