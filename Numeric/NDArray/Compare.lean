@@ -22,6 +22,8 @@ import all Numeric.NDArray.Broadcast
   each other with `equal_nan` (`HasNaN`).
 * `arrayEquiv` is NumPy's `array_equiv(a, b)`: the shapes broadcast together and the broadcast
   entries are equal.
+
+They are compositions of `zipWith?` and of lists, exposed so that the kernel evaluates them.
 -/
 
 public section
@@ -90,24 +92,24 @@ variable {α β : Type} [Storage α]
 
 /-- NumPy's `isclose(a, b, rtol, atol, equal_nan)`, for arrays of the same data type. `none` if the
 shapes do not broadcast together. -/
-def isclose? [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β] [LE β]
+@[expose] def isclose? [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β] [LE β]
     [DecidableLE β] [BEq β] (a b : NDArray α) (rtol : Float := 1e-5) (atol : Float := 1e-8)
     (equalNan : Bool := false) : Option (NDArray Bool) :=
   zipWith? (fun x y => closeEntry rtol atol equalNan (IscloseType.toClose x : β)
     (IscloseType.toClose y)) a b
 
 /-- NumPy's `allclose`: whether all the entries of `isclose?` are true. -/
-def allclose? [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β] [LE β]
+@[expose] def allclose? [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β] [LE β]
     [DecidableLE β] [BEq β] (a b : NDArray α) (rtol : Float := 1e-5) (atol : Float := 1e-8)
     (equalNan : Bool := false) : Option Bool :=
   (isclose? a b rtol atol equalNan).map fun r => r.toList.all id
 
 /-- NumPy's `array_equal(a, b, equal_nan)`: the same shape and equal entries (`arrayEqual_iff`). -/
-def arrayEqual [BEq α] [HasNaN α] (a b : NDArray α) (equalNan : Bool := false) : Bool :=
+@[expose] def arrayEqual [BEq α] [HasNaN α] (a b : NDArray α) (equalNan : Bool := false) : Bool :=
   a.shape == b.shape && (a.toList.zip b.toList).all fun p => equalEntry equalNan p.1 p.2
 
 /-- NumPy's `array_equiv(a, b)`: the shapes broadcast together and the broadcast entries are equal. -/
-def arrayEquiv [BEq α] (a b : NDArray α) : Bool :=
+@[expose] def arrayEquiv [BEq α] (a b : NDArray α) : Bool :=
   match zipWith? (fun x y => x == y) a b with
   | some r => r.toList.all id
   | none => false

@@ -39,7 +39,9 @@ NaN is nonzero and `-0.0` is zero.
 `searchsortedBy`, `searchsortedSorterBy?` and `nonzeroBy` are specifications, which the kernel
 evaluates: the bisection and NumPy's search are written with fuel (`bisectFuel`,
 `searchLoopFuel?`), and `nonzeroBy` reads the coordinates of `nonzeroIndicesBy`. Their code is in
-`*Impl` twins, which read the buffers in place.
+`*Impl` twins, which read the buffers in place. The operations of the array API (`searchsorted`,
+`nonzero`, `countNonzero?`, …) are compositions of them, exposed so that the kernel evaluates them
+too.
 -/
 
 public section
@@ -167,12 +169,12 @@ is `searchsortedByImpl` (`searchsortedBy_eq_searchsortedByImpl`). -/
 variable (le : α → α → Bool) (x1 x2 : NDArray α) (right : Bool)
 
 /-- `searchsorted` in NumPy's ascending order, in which NaNs come last. -/
-@[specialize]
+@[expose, specialize]
 def searchsorted [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : NDArray Nat :=
   searchsortedBy SortOrder.le x1 x2 right
 
 /-- `searchsorted` as in the array API: `x1` must be 1-dimensional, as NumPy requires. -/
-@[specialize]
+@[expose, specialize]
 def searchsorted? [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : Option (NDArray Nat) :=
   if x1.ndim = 1 then some (searchsorted x1 x2 right) else none
 
@@ -432,7 +434,7 @@ theorem searchsortedSorterByImpl?_eq (le : α → α → Bool) (x1 x2 : NDArray 
 /-- NumPy's `searchsorted(x1, x2, side, sorter)` in NumPy's ascending order, in which NaNs come last
 (`searchsortedSorterBy?`). Returns `none` where NumPy raises: unless `x1` and `sorter` are
 1-dimensional with the same length, or if the search reads an index of `sorter` out of range. -/
-@[specialize] def searchsortedSorter? [SortOrder α] (x1 x2 : NDArray α) (sorter : NDArray Nat)
+@[expose, specialize] def searchsortedSorter? [SortOrder α] (x1 x2 : NDArray α) (sorter : NDArray Nat)
     (right : Bool := false) : Option (NDArray Nat) :=
   if x1.ndim = 1 ∧ sorter.ndim = 1 then searchsortedSorterBy? SortOrder.le x1 x2 sorter right
   else none
@@ -506,7 +508,7 @@ theorem mem_nonzeroIndicesBy (p : α → Bool) (a : NDArray α) {i : List Nat} :
     · simpa [toList, getElem_eq_toArray] using hp
 
 /-- `ofArray s xs h`, which builds the array with a loop over `xs` (`ofArrayLoop_eq`). -/
-@[inline] def ofArrayLoop (s : Shape) (xs : Array α) (h : xs.size = s.size) : NDArray α :=
+@[expose, inline] def ofArrayLoop (s : Shape) (xs : Array α) (h : xs.size = s.size) : NDArray α :=
   ofArray s xs h
 
 /-- The 1-dimensional array `xs.map f`. This is the specification; the code is `ofArrayMapImpl`,
@@ -616,22 +618,22 @@ theorem getElem_nonzeroByImpl (p : α → Bool) (a : NDArray α) (d : Nat)
   simp only [nonzeroBy, List.getElem_map, List.getElem_range]
 
 /-- The coordinates of the nonzero entries of `a`, for each axis, as the array API's `nonzero`. -/
-@[specialize] def nonzero [Truthy α] (a : NDArray α) : List (NDArray Nat) :=
+@[expose, specialize] def nonzero [Truthy α] (a : NDArray α) : List (NDArray Nat) :=
   nonzeroBy Truthy.isNonzero a
 
 /-- `nonzero` as in NumPy, which rejects 0-dimensional arrays. -/
-@[specialize] def nonzero? [Truthy α] (a : NDArray α) : Option (List (NDArray Nat)) :=
+@[expose, specialize] def nonzero? [Truthy α] (a : NDArray α) : Option (List (NDArray Nat)) :=
   if a.ndim = 0 then none else some a.nonzero
 
 /-- The number of entries for which `p` holds along the axes where the mask `m` is `true`. -/
-@[specialize]
+@[expose, specialize]
 def countNonzeroBy (p : α → Bool) (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
     (keepdims : Bool := false) : NDArray Nat :=
   a.reduceFold (fun c x => if p x then c + 1 else c) 0 m hm keepdims
 
 /-- `count_nonzero` as in the array API: the number of nonzero entries along the axes `axis` (all of
 them if `none`). Returns `none` for an axis out of range or repeated. -/
-@[specialize] def countNonzero? [Truthy α] (a : NDArray α) (axis : Option (List Int) := none)
+@[expose, specialize] def countNonzero? [Truthy α] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : Option (NDArray Nat) :=
   match h : axisMask a.ndim axis with
   | some m => some (a.countNonzeroBy Truthy.isNonzero m (length_axisMask h) keepdims)

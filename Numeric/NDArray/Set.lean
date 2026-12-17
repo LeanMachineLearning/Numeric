@@ -52,7 +52,8 @@ The list-level definitions and kernels are in `Numeric.Storage.Unique`. The spec
 
 `uniqueValuesBy`, `uniqueIndicesBy`, `uniqueCountsBy`, `uniqueInverseBy`, `uniqueCounts`, `uniqueAll`
 and `isinBy` are specifications, which the kernel evaluates: the arrays of the lists above, and
-`List.any` for `isin`. Their code is in `*Impl` twins, which compute on buffers.
+`List.any` for `isin`. Their code is in `*Impl` twins, which compute on buffers. `uniqueValues`,
+`uniqueInverse` and `isin` are compositions of them, exposed so that the kernel evaluates them too.
 -/
 
 public section
@@ -232,7 +233,7 @@ which sorts the entries once for the four results (`uniqueAll_eq_uniqueAllImpl`)
     uniqueIndicesByImpl_eq, uniqueInverseBy_eq_uniqueInverseByImpl]
 
 /-- `unique_values`, with NumPy's sort order. NumPy does not sort them. -/
-@[specialize] def uniqueValues [SortOrder α] : NDArray α := a.uniqueValuesBy SortOrder.le
+@[expose, specialize] def uniqueValues [SortOrder α] : NDArray α := a.uniqueValuesBy SortOrder.le
 
 /-- `unique_counts`, with NumPy's sort order: the unique values and their numbers of occurrences,
 those of `uniqueValuesBy` and `uniqueCountsBy`. This is the specification; the code is
@@ -254,7 +255,7 @@ those of `uniqueValuesBy` and `uniqueCountsBy`. This is the specification; the c
 
 /-- `unique_inverse`, with NumPy's sort order: the unique values and the number of the unique value
 of each entry, those of `uniqueValuesBy` and `uniqueInverseBy`. -/
-@[specialize] def uniqueInverse [SortOrder α] : NDArray α × NDArray Nat :=
+@[expose, specialize] def uniqueInverse [SortOrder α] : NDArray α × NDArray Nat :=
   let u := a.uniqueAll
   (u.values, u.inverseIndices)
 
@@ -309,7 +310,7 @@ This is the specification; the code is `isinByImpl`, which reads the buffer of `
 
 /-- `isin` as in the array API, with `==`: for floats, NaN is in no array, and `0.0` is in an array
 containing `-0.0`, as in NumPy. -/
-@[specialize] def isin [BEq α] (x1 x2 : NDArray α) (invert : Bool := false) : NDArray Bool :=
+@[expose, specialize] def isin [BEq α] (x1 x2 : NDArray α) (invert : Bool := false) : NDArray Bool :=
   isinBy (· == ·) x1 x2 invert
 
 end NDArray
