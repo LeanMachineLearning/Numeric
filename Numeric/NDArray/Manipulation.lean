@@ -91,6 +91,71 @@ theorem InBounds.reverse {i : List Nat} {s : Shape} (h : InBounds i s) :
   simp only [hl] at this ⊢
   exact this
 
+/-- The parts of a multi-index of `s₁ ++ (s₂ ++ s₃)`. -/
+theorem InBounds.parts {s₁ s₂ s₃ : Shape} {j : List Nat} (hj : InBounds j (s₁ ++ (s₂ ++ s₃))) :
+    InBounds (j.take s₁.length) s₁ ∧ InBounds ((j.drop s₁.length).take s₂.length) s₂ ∧
+      InBounds (j.drop (s₁.length + s₂.length)) s₃ ∧
+      j = j.take s₁.length ++ ((j.drop s₁.length).take s₂.length ++
+        j.drop (s₁.length + s₂.length)) := by
+  have hl := hj.length_eq
+  simp only [List.length_append] at hl
+  have e : j = j.take s₁.length ++ ((j.drop s₁.length).take s₂.length ++
+      j.drop (s₁.length + s₂.length)) := by
+    rw [← List.drop_drop, List.take_append_drop, List.take_append_drop]
+  have hj' := hj
+  rw [e] at hj'
+  have h1 : (j.take s₁.length).length = s₁.length := by simp; lia
+  have h2 : ((j.drop s₁.length).take s₂.length).length = s₂.length := by simp; lia
+  have hr := hj'.append_right h1
+  exact ⟨hj'.append_left h1, hr.append_left h2, hr.append_right h2, e⟩
+
+/-- The row-major position of a multi-index of `s₁ ++ (s₂ ++ s₃)`, from those of its parts. -/
+theorem flatIndex_parts {s₁ s₂ s₃ : Shape} {j₁ j₂ j₃ : List Nat} (h₁ : j₁.length = s₁.length)
+    (h₂ : j₂.length = s₂.length) :
+    flatIndex (s₁ ++ (s₂ ++ s₃)) (j₁ ++ (j₂ ++ j₃)) =
+      (flatIndex s₁ j₁ * Shape.size s₂ + flatIndex s₂ j₂) * Shape.size s₃ + flatIndex s₃ j₃ := by
+  rw [flatIndex_append h₁, flatIndex_append h₂, size_append, Nat.add_mul, Nat.mul_assoc,
+    Nat.add_assoc]
+
+/-- The row-major position of `j₁ ++ x :: j₃` in `s`, with `j₁` of length `k`. -/
+theorem flatIndex_take_cons_drop {s : Shape} {k : Nat} (hk : k < s.length) {j₁ j₃ : List Nat}
+    (h₁ : j₁.length = k) {x : Nat} :
+    flatIndex s (j₁ ++ x :: j₃) = flatIndex (s.take k) j₁ * (s[k] * size (s.drop (k + 1))) +
+      x * size (s.drop (k + 1)) + flatIndex (s.drop (k + 1)) j₃ := by
+  have hl : (s.take k).length = k := by simp; lia
+  conv => lhs; rw [← List.take_append_getElem_cons_drop s hk]
+  rw [flatIndex_append (by rw [h₁, hl]), flatIndex_cons_cons, size_cons, Nat.add_assoc]
+
+theorem gatherAxis_mid_lt {s mid t : Shape} {k : Nat} (ht : t = s.take k ++ (mid ++ s.drop (k + 1)))
+    (hk : k < s.length) {j : List Nat} (hj : InBounds j t) :
+    flatIndex mid ((j.drop k).take mid.length) < mid.size := by
+  rw [ht] at hj
+  have hk' : (s.take k).length = k := by simp; lia
+  have := hj.parts.2.1
+  rw [hk'] at this
+  exact flatIndex_lt this
+
+theorem gatherAxis_inBounds {s mid t : Shape} {k : Nat} (ht : t = s.take k ++ (mid ++ s.drop (k + 1)))
+    (hk : k < s.length) {j : List Nat} (hj : InBounds j t) {x : Nat} (hx : x < s[k]) :
+    InBounds (j.take k ++ x :: j.drop (k + mid.length)) s := by
+  rw [ht] at hj
+  have hk' : (s.take k).length = k := by simp; lia
+  obtain ⟨h1, -, h3, -⟩ := hj.parts
+  rw [hk'] at h1 h3
+  conv => rhs; rw [← List.take_append_getElem_cons_drop s hk]
+  exact inBounds_append h1 ⟨hx, h3⟩
+
+/-- The row-major position of entry `k < P * (M * B)` of `gatherMid` in its source: `p * S + off i + b`
+for `k = (p * M + i) * B + b`. -/
+theorem gatherMid_pos_lt {P M B S n : Nat} (hS : P * S ≤ n)
+    (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) {k : Nat} (hk : k < P * (M * B)) :
+    k / (M * B) * S + (off (k % (M * B) / B) (Nat.div_lt_of_lt_mul' (Nat.mod_lt_of_lt_mul hk))).1 +
+      k % (M * B) % B < n := by
+  have := Nat.mul_add_add_le_of_mul_le hS (Nat.div_lt_of_lt_mul' hk)
+    (off (k % (M * B) / B) (Nat.div_lt_of_lt_mul' (Nat.mod_lt_of_lt_mul hk))).2
+  have := Nat.mod_lt_of_lt_mul (Nat.mod_lt_of_lt_mul hk)
+  lia
+
 namespace NDArray
 
 variable {α : Type u} [Storage α]
@@ -105,14 +170,65 @@ operations that move entries use it, so it is exposed: the kernel evaluates it. 
 
 /-! ### Gathers along an axis -/
 
-/-- The array of shape `t` whose entries, in row-major order, are entries of `a` read by
-`Storage.gather3`: entry `(p * M + i) * B + b` is the entry of `a` at the row-major position
-`p * S + off i + b`. Each row of `B` entries is copied from a contiguous block of `a`. -/
-@[specialize] def gatherMid (a : NDArray α) (t : Shape) (P M B S : Nat) (ht : t.size = P * (M * B))
-    (hS : P * S ≤ a.shape.size) (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) : NDArray α where
+/-- The array of shape `t` whose entries, in row-major order, are entries of `a`: entry
+`(p * M + i) * B + b` is the entry of `a` at the row-major position `p * S + off i + b`. This is the
+specification; the code is `gatherMidImpl` (`gatherMid_eq_gatherMidImpl`). -/
+@[expose] noncomputable def gatherMid (a : NDArray α) (t : Shape) (P M B S : Nat)
+    (ht : t.size = P * (M * B)) (hS : P * S ≤ a.shape.size)
+    (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) : NDArray α :=
+  ofFn t fun j hj =>
+    a.toArray[flatIndex t j / (M * B) * S + (off (flatIndex t j % (M * B) / B)
+      (Nat.div_lt_of_lt_mul' (Nat.mod_lt_of_lt_mul (ht ▸ flatIndex_lt hj)))).1 +
+      flatIndex t j % (M * B) % B]'(by
+        rw [size_toArray]; exact gatherMid_pos_lt hS off (ht ▸ flatIndex_lt hj))
+
+/-- The code of `gatherMid`: `Storage.gather3`, which copies each row of `B` entries from a
+contiguous block of `a`. -/
+@[specialize] def gatherMidImpl (a : NDArray α) (t : Shape) (P M B S : Nat)
+    (ht : t.size = P * (M * B)) (hS : P * S ≤ a.shape.size)
+    (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) : NDArray α where
   shape := t
   buf := Storage.gather3 a.buf P M B S (by rw [a.size_buf]; exact hS) off
   size_buf := by rw [Storage.size_gather3, ht]
+
+theorem shape_gatherMidImpl (a : NDArray α) (t : Shape) (P M B S : Nat)
+    (ht : t.size = P * (M * B)) (hS : P * S ≤ a.shape.size)
+    (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) :
+    (a.gatherMidImpl t P M B S ht hS off).shape = t := by
+  rfl
+
+theorem getElem_gatherMidImpl (a : NDArray α) (t : Shape) (P M B S : Nat)
+    (ht : t.size = P * (M * B)) (hS : P * S ≤ a.shape.size)
+    (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) (j : List Nat)
+    (hj : InBounds j (a.gatherMidImpl t P M B S ht hS off).shape) :
+    (a.gatherMidImpl t P M B S ht hS off)[j] =
+      a.toArray[flatIndex t j / (M * B) * S + (off (flatIndex t j % (M * B) / B)
+        (Nat.div_lt_of_lt_mul' (Nat.mod_lt_of_lt_mul (ht ▸ flatIndex_lt (by rwa [shape_gatherMidImpl] at hj))))).1 +
+        flatIndex t j % (M * B) % B]'(by
+          rw [size_toArray]; exact gatherMid_pos_lt hS off (ht ▸ flatIndex_lt (by rwa [shape_gatherMidImpl] at hj))) := by
+  rw [getElem_eq_toArray]
+  simp only [toArray, gatherMidImpl, Storage.toArray_gather3, Array.getElem_ofFn]
+
+/-- The code of `gatherMid` computes `gatherMid`. -/
+@[csimp] theorem gatherMid_eq_gatherMidImpl : @gatherMid = @gatherMidImpl := by
+  funext α _ a t P M B S ht hS off
+  refine NDArray.ext (shape_gatherMidImpl a t P M B S ht hS off).symm fun j hj _ => ?_
+  rw [getElem_gatherMidImpl]
+  simp only [gatherMid, getElem_ofFn]
+
+/-- Entry `(p * M + i) * B + b` of `gatherMid` is the entry of `a` at `p * S + off i + b`. -/
+theorem getElem_toArray_gatherMid (a : NDArray α) (t : Shape) (P M B S : Nat)
+    (ht : t.size = P * (M * B)) (hS : P * S ≤ a.shape.size)
+    (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) {p i b : Nat} (hp : p < P) (hi : i < M)
+    (hb : b < B) (h : (p * M + i) * B + b < (a.gatherMid t P M B S ht hS off).toArray.size) :
+    (a.gatherMid t P M B S ht hS off).toArray[(p * M + i) * B + b] =
+      a.toArray[p * S + (off i hi).1 + b]'(by
+        rw [size_toArray]; have := Nat.mul_add_add_le_of_mul_le hS hp (off i hi).2; lia) := by
+  have e : (a.gatherMid t P M B S ht hS off).toArray =
+      (a.gatherMidImpl t P M B S ht hS off).toArray := by
+    rw [gatherMid_eq_gatherMidImpl]
+  simp only [e]
+  exact Storage.getElem_toArray_gather3 a.buf P M B S (by rw [a.size_buf]; exact hS) off hp hi hb _
 
 end NDArray
 
@@ -151,13 +267,67 @@ variable {α : Type u} [Storage α]
 
 /-- Replaces the axis `k` of `a` by the axes `mid`, along which the entries are those of `a` at the
 positions `σ i` of the axis `k`: the entry at `j₁ ++ j₂ ++ j₃` (`j₁` of length `k`, `j₂` of length
-`mid.length`) is the entry of `a` at `j₁ ++ σ (flatIndex mid j₂) :: j₃`. The axes before and after
-`k` are read as two merged axes, so that each output row of the axes after `k` is a contiguous
-copy. -/
-@[specialize] def gatherAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (mid t : Shape)
+`mid.length`) is the entry of `a` at `j₁ ++ σ (flatIndex mid j₂) :: j₃`. This is the specification;
+the code is `gatherAxisImpl` (`gatherAxis_eq_gatherAxisImpl`). -/
+@[expose] noncomputable def gatherAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length)
+    (mid t : Shape) (ht : t = a.shape.take k ++ (mid ++ a.shape.drop (k + 1)))
+    (σ : (i : Nat) → i < mid.size → {x : Nat // x < a.shape[k]'hk}) : NDArray α :=
+  ofFn t fun j hj => a[j.take k ++ (σ (flatIndex mid ((j.drop k).take mid.length))
+    (gatherAxis_mid_lt ht hk hj)).1 :: j.drop (k + mid.length)]'(
+    gatherAxis_inBounds ht hk hj (σ _ _).2)
+
+/-- The code of `gatherAxis`: the axes before and after `k` are read as two merged axes, so that
+each output row of the axes after `k` is a contiguous copy (`gatherMid`). -/
+@[specialize] def gatherAxisImpl (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (mid t : Shape)
     (ht : t = a.shape.take k ++ (mid ++ a.shape.drop (k + 1)))
     (σ : (i : Nat) → i < mid.size → {x : Nat // x < a.shape[k]'hk}) : NDArray α :=
   a.gatherAxisAux k hk mid t ht _ rfl σ
+
+theorem shape_gatherAxisImpl (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (mid t : Shape)
+    (ht : t = a.shape.take k ++ (mid ++ a.shape.drop (k + 1)))
+    (σ : (i : Nat) → i < mid.size → {x : Nat // x < a.shape[k]'hk}) :
+    (a.gatherAxisImpl k hk mid t ht σ).shape = t := by
+  unfold gatherAxisImpl gatherAxisAux
+  split <;> rfl
+
+theorem getElem_gatherAxisImpl (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (mid t : Shape)
+    (ht : t = a.shape.take k ++ (mid ++ a.shape.drop (k + 1)))
+    (σ : (i : Nat) → i < mid.size → {x : Nat // x < a.shape[k]'hk}) (j : List Nat)
+    (hj : InBounds j (a.gatherAxisImpl k hk mid t ht σ).shape) :
+    (a.gatherAxisImpl k hk mid t ht σ)[j] =
+      a[j.take k ++ (σ (flatIndex mid ((j.drop k).take mid.length))
+        (gatherAxis_mid_lt ht hk (by simpa [shape_gatherAxisImpl] using hj))).1 ::
+        j.drop (k + mid.length)]'(gatherAxis_inBounds ht hk
+          (by simpa [shape_gatherAxisImpl] using hj) (σ _ _).2) := by
+  have hj' : InBounds j t := by simpa [shape_gatherAxisImpl] using hj
+  have hk' : (a.shape.take k).length = k := by
+    simp only [List.length_take]; exact Nat.min_eq_left (Nat.le_of_lt hk)
+  have hjt := hj'
+  rw [ht] at hjt
+  obtain ⟨h1, h2, h3, e⟩ := hjt.parts
+  rw [hk'] at h1 h2 h3 e
+  rw [getElem_eq_toArray, getElem_eq_toArray]
+  have hflat : flatIndex (a.gatherAxisImpl k hk mid t ht σ).shape j =
+      (flatIndex (a.shape.take k) (j.take k) * mid.size + flatIndex mid ((j.drop k).take mid.length))
+        * Shape.size (a.shape.drop (k + 1)) + flatIndex (a.shape.drop (k + 1)) (j.drop (k + mid.length)) := by
+    rw [shape_gatherAxisImpl, ht]
+    conv => lhs; rw [e]
+    exact flatIndex_parts (by rw [h1.length_eq]) h2.length_eq
+  simp only [hflat, flatIndex_take_cons_drop hk (h1.length_eq.trans hk')]
+  unfold gatherAxisImpl gatherAxisAux
+  split
+  · rw [getElem_toArray_gatherMid _ _ _ _ _ _ _ _ _ (flatIndex_lt h1) (gatherAxis_mid_lt ht hk hj')
+      (flatIndex_lt h3)]
+  · rw [getElem_toArray_gatherMid _ _ _ _ _ _ _ _ _ (flatIndex_lt h1) (gatherAxis_mid_lt ht hk hj')
+      (flatIndex_lt h3)]
+    simp only [Array.getElem_ofFn]
+
+/-- The code of `gatherAxis` computes `gatherAxis`. -/
+@[csimp] theorem gatherAxis_eq_gatherAxisImpl : @gatherAxis = @gatherAxisImpl := by
+  funext α _ a k hk mid t ht σ
+  refine NDArray.ext (shape_gatherAxisImpl a k hk mid t ht σ).symm fun j hj _ => ?_
+  rw [getElem_gatherAxisImpl]
+  simp only [gatherAxis, getElem_ofFn]
 
 /-! ### Reshape -/
 

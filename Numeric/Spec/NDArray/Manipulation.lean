@@ -48,60 +48,6 @@ open Shape
 theorem normalizeAxis_of_lt {n k : Nat} (h : k < n) : normalizeAxis n (k : Int) = some k := by
   simp [normalizeAxis, h]
 
-/-- The parts of a multi-index of `s₁ ++ (s₂ ++ s₃)`. -/
-theorem InBounds.parts {s₁ s₂ s₃ : Shape} {j : List Nat} (hj : InBounds j (s₁ ++ (s₂ ++ s₃))) :
-    InBounds (j.take s₁.length) s₁ ∧ InBounds ((j.drop s₁.length).take s₂.length) s₂ ∧
-      InBounds (j.drop (s₁.length + s₂.length)) s₃ ∧
-      j = j.take s₁.length ++ ((j.drop s₁.length).take s₂.length ++
-        j.drop (s₁.length + s₂.length)) := by
-  have hl := hj.length_eq
-  simp only [List.length_append] at hl
-  have e : j = j.take s₁.length ++ ((j.drop s₁.length).take s₂.length ++
-      j.drop (s₁.length + s₂.length)) := by
-    rw [← List.drop_drop, List.take_append_drop, List.take_append_drop]
-  have hj' := hj
-  rw [e] at hj'
-  have h1 : (j.take s₁.length).length = s₁.length := by simp; lia
-  have h2 : ((j.drop s₁.length).take s₂.length).length = s₂.length := by simp; lia
-  have hr := hj'.append_right h1
-  exact ⟨hj'.append_left h1, hr.append_left h2, hr.append_right h2, e⟩
-
-/-- The row-major position of a multi-index of `s₁ ++ (s₂ ++ s₃)`, from those of its parts. -/
-theorem flatIndex_parts {s₁ s₂ s₃ : Shape} {j₁ j₂ j₃ : List Nat} (h₁ : j₁.length = s₁.length)
-    (h₂ : j₂.length = s₂.length) :
-    flatIndex (s₁ ++ (s₂ ++ s₃)) (j₁ ++ (j₂ ++ j₃)) =
-      (flatIndex s₁ j₁ * Shape.size s₂ + flatIndex s₂ j₂) * Shape.size s₃ + flatIndex s₃ j₃ := by
-  rw [flatIndex_append h₁, flatIndex_append h₂, size_append, Nat.add_mul, Nat.mul_assoc,
-    Nat.add_assoc]
-
-/-- The row-major position of `j₁ ++ x :: j₃` in `s`, with `j₁` of length `k`. -/
-theorem flatIndex_take_cons_drop {s : Shape} {k : Nat} (hk : k < s.length) {j₁ j₃ : List Nat}
-    (h₁ : j₁.length = k) {x : Nat} :
-    flatIndex s (j₁ ++ x :: j₃) = flatIndex (s.take k) j₁ * (s[k] * size (s.drop (k + 1))) +
-      x * size (s.drop (k + 1)) + flatIndex (s.drop (k + 1)) j₃ := by
-  have hl : (s.take k).length = k := by simp; lia
-  conv => lhs; rw [← List.take_append_getElem_cons_drop s hk]
-  rw [flatIndex_append (by rw [h₁, hl]), flatIndex_cons_cons, size_cons, Nat.add_assoc]
-
-theorem gatherAxis_mid_lt {s mid t : Shape} {k : Nat} (ht : t = s.take k ++ (mid ++ s.drop (k + 1)))
-    (hk : k < s.length) {j : List Nat} (hj : InBounds j t) :
-    flatIndex mid ((j.drop k).take mid.length) < mid.size := by
-  rw [ht] at hj
-  have hk' : (s.take k).length = k := by simp; lia
-  have := hj.parts.2.1
-  rw [hk'] at this
-  exact flatIndex_lt this
-
-theorem gatherAxis_inBounds {s mid t : Shape} {k : Nat} (ht : t = s.take k ++ (mid ++ s.drop (k + 1)))
-    (hk : k < s.length) {j : List Nat} (hj : InBounds j t) {x : Nat} (hx : x < s[k]) :
-    InBounds (j.take k ++ x :: j.drop (k + mid.length)) s := by
-  rw [ht] at hj
-  have hk' : (s.take k).length = k := by simp; lia
-  obtain ⟨h1, -, h3, -⟩ := hj.parts
-  rw [hk'] at h1 h3
-  conv => rhs; rw [← List.take_append_getElem_cons_drop s hk]
-  exact inBounds_append h1 ⟨hx, h3⟩
-
 namespace NDArray
 
 variable {α : Type u} [Storage α]
@@ -119,22 +65,11 @@ variable {α : Type u} [Storage α]
     (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) :
     (a.gatherMid t P M B S ht hS off).shape = t := by rfl
 
-/-- Entry `(p * M + i) * B + b` of `gatherMid` is the entry of `a` at `p * S + off i + b`. -/
-theorem getElem_toArray_gatherMid (a : NDArray α) (t : Shape) (P M B S : Nat)
-    (ht : t.size = P * (M * B)) (hS : P * S ≤ a.shape.size)
-    (off : (i : Nat) → i < M → {o : Nat // o + B ≤ S}) {p i b : Nat} (hp : p < P) (hi : i < M)
-    (hb : b < B) (h : (p * M + i) * B + b < (a.gatherMid t P M B S ht hS off).toArray.size) :
-    (a.gatherMid t P M B S ht hS off).toArray[(p * M + i) * B + b] =
-      a.toArray[p * S + (off i hi).1 + b]'(by
-        rw [size_toArray]; have := Nat.mul_add_add_le_of_mul_le hS hp (off i hi).2; lia) :=
-  Storage.getElem_toArray_gather3 a.buf P M B S (by rw [a.size_buf]; exact hS) off hp hi hb h
-
 @[simp] theorem shape_gatherAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (mid t : Shape)
     (ht : t = a.shape.take k ++ (mid ++ a.shape.drop (k + 1)))
     (σ : (i : Nat) → i < mid.size → {x : Nat // x < a.shape[k]'hk}) :
     (a.gatherAxis k hk mid t ht σ).shape = t := by
-  unfold gatherAxis gatherAxisAux
-  split <;> rfl
+  rfl
 
 /-- The entry of `gatherAxis` at `j₁ ++ j₂ ++ j₃` is the entry of `a` at
 `j₁ ++ σ (flatIndex mid j₂) :: j₃`. -/
@@ -146,27 +81,7 @@ theorem getElem_gatherAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length) 
       a[j.take k ++ (σ (flatIndex mid ((j.drop k).take mid.length))
         (gatherAxis_mid_lt ht hk (by simpa using hj))).1 :: j.drop (k + mid.length)]'(
         gatherAxis_inBounds ht hk (by simpa using hj) (σ _ _).2) := by
-  have hj' : InBounds j t := by simpa using hj
-  have hk' : (a.shape.take k).length = k := by simp only [List.length_take]; exact Nat.min_eq_left (Nat.le_of_lt hk)
-  have hjt := hj'
-  rw [ht] at hjt
-  obtain ⟨h1, h2, h3, e⟩ := hjt.parts
-  rw [hk'] at h1 h2 h3 e
-  rw [getElem_eq_toArray, getElem_eq_toArray]
-  have hflat : flatIndex (a.gatherAxis k hk mid t ht σ).shape j =
-      (flatIndex (a.shape.take k) (j.take k) * mid.size + flatIndex mid ((j.drop k).take mid.length))
-        * Shape.size (a.shape.drop (k + 1)) + flatIndex (a.shape.drop (k + 1)) (j.drop (k + mid.length)) := by
-    rw [shape_gatherAxis, ht]
-    conv => lhs; rw [e]
-    exact flatIndex_parts (by rw [h1.length_eq]) h2.length_eq
-  simp only [hflat, flatIndex_take_cons_drop hk (h1.length_eq.trans hk')]
-  unfold gatherAxis gatherAxisAux
-  split
-  · rw [getElem_toArray_gatherMid _ _ _ _ _ _ _ _ _ (flatIndex_lt h1) (gatherAxis_mid_lt ht hk hj')
-      (flatIndex_lt h3)]
-  · rw [getElem_toArray_gatherMid _ _ _ _ _ _ _ _ _ (flatIndex_lt h1) (gatherAxis_mid_lt ht hk hj')
-      (flatIndex_lt h3)]
-    simp only [Array.getElem_ofFn]
+  simp only [gatherAxis, getElem_ofFn]
 
 @[simp] theorem shape_reshape (a : NDArray α) (s : Shape) (h : s.size = a.shape.size) :
     (a.reshape s h).shape = s := by rfl
