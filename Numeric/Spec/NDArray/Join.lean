@@ -29,7 +29,7 @@ their code needs, are in `Numeric.NDArray.Join`.
   `getElem_concatFlat` gives the concatenation of the flattened arrays (`axis = none`).
 * `getElem_stack`, `isSome_stack?`, `getElem_of_stack?_eq_some`: stacking along a new axis;
   `stack_unstack`: stacking the subarrays of `unstack` gives the array back.
-* `getElem_select`, `getElem_unstack`, `isSome_unstack?`.
+* `getElem_select`, `getElem_unstack`, `getElem_getElem_unstack`, `isSome_unstack?`.
 * `getElem_tile`, `isSome_tile?`, `tile?_eq_of_isSome`.
 * `getElem_repeat`, `getElem_repeat_replicate` (a single repetition `r`: position `i` comes from
   `i / r`), `repeat?_eq`, `repeat?_single`, `repeat?_none_eq`, `repeat?_none_single`.
@@ -598,6 +598,14 @@ theorem stack!_eq {as : List (NDArray α)} {axis : Int} {b : NDArray α} (h : st
 theorem unstack?_eq {a : NDArray α} {axis : Int} {k : Nat} (hk : normalizeAxis a.ndim axis = some k) :
     a.unstack? axis = some (a.unstack k) := by
   simp [unstack?, hk]
+
+/-- The array `k` of `unstack a axis` has at `j` the entry of `a` at `j` with `k` inserted at
+position `axis`. -/
+theorem getElem_getElem_unstack (a : NDArray α) (axis k : Nat) (hk : k < (a.unstack axis).length)
+    (j : List Nat) (hj : InBounds j ((a.unstack axis)[k]).shape) :
+    (a.unstack axis)[k][j] = a[j.insertIdx axis k]'(select_inBounds (by simpa using hk)
+      (by simpa using hj)) := by
+  rw [getElem_of_eq (getElem_unstack a axis k hk), getElem_select]
 
 /-- `unstack?` succeeds exactly on an axis of `a`. -/
 theorem isSome_unstack? (a : NDArray α) (axis : Int) :

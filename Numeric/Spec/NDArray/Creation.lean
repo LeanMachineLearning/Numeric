@@ -24,7 +24,8 @@ their code needs, are in `Numeric.NDArray.Creation`.
   `arangeFloat?`): the length `arangeLengthInt?` and the entries `arangeValue`;
   `arangeCeil?_eq_none_iff`, `arangeCeil?_eq_some`, `arangeLengthInt?_eq`: how the length is
   computed.
-* `getElem_linspace`: the entries are NumPy's floating-point expressions `linspaceAt`.
+* `getElem_linspace`: the entries are NumPy's floating-point expressions `linspaceAt`;
+  `getElem_linspace_last`: with the endpoint, the last entry is `stop`.
 * `getElem_logspace`; `isSome_geomspace?`, `geomspace?_eq`, `getElem_of_geomspace?_eq_some`
   (entries `geomspaceAt`), `getElem_zero_of_geomspace?_eq_some` and
   `getElem_last_of_geomspace?_eq_some` (the endpoints NumPy forces).
@@ -350,6 +351,14 @@ theorem getElem_linspaceBuild (start stop : γ) (num last : Nat) (f : Nat → γ
   · refine key (fun i => castIdx i * (stop - start)) (by simp only [linspace, hdiv, ↓reduceIte]) ?_
     intro i _ hl
     simp only [linspaceAt, hl, hdiv, ↓reduceIte]
+
+/-- With the endpoint and at least two entries, the last entry of `linspace` is `stop` exactly, as
+NumPy forces it. -/
+theorem getElem_linspace_last (start stop : γ) {num : Nat} (hn : 1 < num) :
+    (linspace start stop num true)[[num - 1]]'(by rw [shape_linspace]; exact ⟨by lia, trivial⟩) =
+      stop := by
+  rw [getElem_linspace]
+  simp [linspaceAt, hn, show num - 1 + 1 = num by lia]
 
 end Linspace
 
@@ -691,6 +700,14 @@ theorem getElem_logspace (start stop : Float) (num : Nat) (endpoint : Bool) (bas
       Float.pow base (linspaceAt start stop num endpoint (j.headD 0)) := by
   unfold logspace
   exact (getElem_map _ _ _ _).trans (congrArg _ (getElem_linspace _ _ _ _ _ _))
+
+/-- With the endpoint and at least two entries, the last entry of `logspace` is `base` to the power
+`stop`. -/
+theorem getElem_logspace_last (start stop base : Float) {num : Nat} (hn : 1 < num) :
+    (logspace start stop num true base)[[num - 1]]'(by
+      rw [shape_logspace]; exact ⟨by lia, trivial⟩) = Float.pow base stop := by
+  rw [getElem_logspace]
+  simp [linspaceAt, hn, show num - 1 + 1 = num by lia]
 
 /-- `geomspace?` fails when `start` or `stop` is zero, as NumPy raises. -/
 theorem geomspace?_eq_none (start stop : Float) (num : Nat) (endpoint : Bool)
