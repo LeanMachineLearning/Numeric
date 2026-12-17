@@ -65,4 +65,30 @@ example : a23.gatherAxis 1 (by decide) [2] [2, 2] (by decide)
     (fun i _ => if i = 0 then ⟨2, by decide⟩ else ⟨0, by decide⟩) =
     NDArray.ofArray [2, 2] #[3, 1, 6, 4] rfl := by decide +kernel
 
+/-! ### Diagonals, outer products and `argwhere` -/
+
+/-- `[1, 2]`. -/
+def v2 : NDArray Int := NDArray.ofArray [2] #[1, 2] rfl
+
+-- The diagonal of `a23` at offset `1`.
+example : a23.diagLast [] 2 3 rfl 1 = NDArray.ofArray [2] #[2, 6] rfl := by decide +kernel
+
+example : a23.diagonal? (-1) = some (NDArray.ofArray [1] #[4] rfl) := by decide +kernel
+
+-- The diagonal of the axes `2` and `0` of an array of shape `[2, 1, 3]`.
+example : (NDArray.ofArray [2, 1, 3] #[0, 1, 2, 3, 4, 5] rfl : NDArray Int).diagonal? 0 2 0 =
+    some (NDArray.ofArray [1, 2] #[0, 4] rfl) := by decide +kernel
+
+example : a23.diagonal? 0 1 1 = none := by decide +kernel
+
+-- `v2` on the diagonal at offset `1` of a `3 × 3` matrix.
+example : v2.diagMatrixAux 2 rfl 0 1 (by decide) =
+    NDArray.ofArray [3, 3] #[0, 1, 0, 0, 0, 2, 0, 0, 0] rfl := by decide +kernel
+
+example : NDArray.outerWith (· * ·) v2 a23 =
+    NDArray.ofArray [2, 6] #[1, 2, 3, 4, 5, 6, 2, 4, 6, 8, 10, 12] rfl := by decide +kernel
+
+example : a23.argwhereBy (· > 2) = NDArray.ofArray [4, 2] #[0, 2, 1, 0, 1, 1, 1, 2] rfl := by
+  decide +kernel
+
 end NumericTests.DecideGathers
