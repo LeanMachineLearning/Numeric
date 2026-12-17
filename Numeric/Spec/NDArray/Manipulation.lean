@@ -44,23 +44,9 @@ namespace Numeric
 
 open Shape
 
-theorem IsPermutation.lt_of_mem {p : List Nat} {n : Nat} (h : IsPermutation p n) {m : Nat}
-    (hm : m ∈ p) : m < n :=
-  List.mem_range.1 ((List.Perm.mem_iff h).1 hm)
-
 /-- A natural number below `n` is an axis of an array with `n` axes. -/
 theorem normalizeAxis_of_lt {n k : Nat} (h : k < n) : normalizeAxis n (k : Int) = some k := by
   simp [normalizeAxis, h]
-
-/-- The reversed multi-index is a valid multi-index of the reversed shape. -/
-theorem InBounds.reverse {i : List Nat} {s : Shape} (h : InBounds i s) :
-    InBounds i.reverse s.reverse := by
-  obtain ⟨hl, hlt⟩ := inBounds_iff.1 h
-  refine inBounds_iff.2 ⟨by simp [hl], fun k hk => ?_⟩
-  simp only [List.getElem_reverse]
-  have := hlt (i.length - 1 - k) (by simp at hk; lia)
-  simp only [hl] at this ⊢
-  exact this
 
 /-- The parts of a multi-index of `s₁ ++ (s₂ ++ s₃)`. -/
 theorem InBounds.parts {s₁ s₂ s₃ : Shape} {j : List Nat} (hj : InBounds j (s₁ ++ (s₂ ++ s₃))) :
@@ -375,19 +361,13 @@ theorem getElem_of_reshape?_eq_some {a b : NDArray α} {s : List Int} (h : a.res
 
 @[simp] theorem shape_permuteDims (a : NDArray α) (p : List Nat) (hp : IsPermutation p a.ndim) :
     (a.permuteDims p hp).shape = permuteShape a.shape p := by
-  unfold permuteDims
-  exact shape_gatherCert ..
+  rfl
 
 @[simp] theorem getElem_permuteDims (a : NDArray α) (p : List Nat) (hp : IsPermutation p a.ndim)
     (j : List Nat) (hj : InBounds j (a.permuteDims p hp).shape) :
     (a.permuteDims p hp)[j] =
       a[permuteSource p a.ndim j]'(inBounds_permuteSource hp (by simpa using hj)) :=
-  getElem_gatherCert ..
-
-/-- `transpose` reverses the order of the axes. -/
-theorem transpose_eq (a : NDArray α) :
-    a.transpose = a.permuteDims (List.range a.ndim).reverse (isPermutation_reverse_range _) := by
-  rfl
+  getElem_gather ..
 
 /-- `matrixTranspose` swaps the last two axes. -/
 theorem matrixTranspose_eq (a : NDArray α) (h : 2 ≤ a.ndim) :
@@ -395,48 +375,6 @@ theorem matrixTranspose_eq (a : NDArray α) (h : 2 ≤ a.ndim) :
   rfl
 
 /-! ### Permutations of the axes -/
-
-/-- The source multi-index of `permuteDims` has one coordinate per axis of the input. -/
-@[simp] theorem length_permuteSource (p : List Nat) (n : Nat) (j : List Nat) :
-    (permuteSource p n j).length = n := by
-  simp [permuteSource]
-
-/-- `permuteShape s p` has one axis per entry of `p`. -/
-@[simp] theorem length_permuteShape (s : Shape) (p : List Nat) :
-    (permuteShape s p).length = p.length := by
-  simp [permuteShape]
-
-/-- Axis `k` of the result of `permuteDims` is axis `p[k]` of the input: the coordinate `p[k]` of
-`permuteSource p n j` is `j[k]`. -/
-theorem getElem_permuteSource {p : List Nat} {n : Nat} (hp : IsPermutation p n) {j : List Nat}
-    (hj : j.length = n) {k : Nat} (hk : k < p.length) :
-    (permuteSource p n j)[p[k]]'(by
-      rw [length_permuteSource]; exact hp.lt_of_mem (List.getElem_mem hk)) =
-      j[k]'(by rw [hj, ← hp.length_eq]; exact hk) := by
-  have hm : p[k] < n := hp.lt_of_mem (List.getElem_mem hk)
-  simp only [permuteSource, List.getElem_map, List.getElem_range,
-    hp.nodup.idxOf_getElem k hk, List.getD_eq_getElem?_getD,
-    List.getElem?_eq_getElem (show k < j.length by rw [hj, ← hp.length_eq]; exact hk),
-    Option.getD_some]
-
-/-- `permuteSource p n j` is the multi-index `i` of length `n` whose coordinate `p[k]` is `j[k]` for
-each `k`. -/
-theorem permuteSource_eq_of {p : List Nat} {n : Nat} (hp : IsPermutation p n) {j i : List Nat}
-    (hj : j.length = n) (hi : i.length = n)
-    (h : ∀ k (hk : k < p.length), i[p[k]]'(by rw [hi]; exact hp.lt_of_mem (List.getElem_mem hk)) =
-      j[k]'(by rw [hj, ← hp.length_eq]; exact hk)) :
-    permuteSource p n j = i := by
-  apply List.ext_getElem (by simp [hi])
-  intro m h₁ h₂
-  have hm : m < n := by simpa using h₁
-  obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem (hp.mem hm)
-  rw [getElem_permuteSource hp hj hk, h k hk]
-
-/-- The axes of `permuteShape s p` are the axes `p[k]` of `s`. -/
-theorem getElem_permuteShape (s : Shape) (p : List Nat) (k : Nat)
-    (hk : k < (permuteShape s p).length) :
-    (permuteShape s p)[k] = s.getD (p[k]'(by simpa using hk)) 0 := by
-  simp [permuteShape]
 
 /-- `permuteDims?` on a permutation of the axes is `permuteDims`. -/
 theorem permuteDims?_eq {a : NDArray α} {p : List Nat} (hp : IsPermutation p a.ndim) :
@@ -451,33 +389,16 @@ theorem isSome_permuteDims? (a : NDArray α) (p : List Nat) :
 
 /-! ### `transpose` and `matrixTranspose` -/
 
-/-- The source multi-index of `transpose`: the reversed multi-index. -/
-theorem permuteSource_reverse_range {n : Nat} {j : List Nat} (hj : j.length = n) :
-    permuteSource (List.range n).reverse n j = j.reverse :=
-  permuteSource_eq_of (isPermutation_reverse_range n) hj (by simp [hj]) fun k hk => by
-    simp only [List.getElem_reverse, List.getElem_range, List.length_range]
-    congr 1
-    simp at hk
-    lia
-
 /-- `transpose` reverses the shape. -/
 @[simp] theorem shape_transpose (a : NDArray α) : a.transpose.shape = a.shape.reverse := by
-  rw [transpose_eq, shape_permuteDims]
-  apply List.ext_getElem (by simp [ndim])
-  intro k h₁ h₂
-  have hk : k < a.shape.length := by simpa using h₂
-  rw [getElem_permuteShape, List.getElem_reverse]
-  simp only [List.getElem_reverse, List.getElem_range, List.length_range, ndim]
-  rw [← List.getElem_eq_getD (h := by lia) _]
+  rfl
 
 /-- The entry of `transpose` at `j` is the entry of `a` at the reversed multi-index. -/
 @[simp] theorem getElem_transpose (a : NDArray α) (j : List Nat) (hj : InBounds j a.transpose.shape) :
     a.transpose[j] = a[j.reverse]'(by
       rw [shape_transpose] at hj
       simpa using hj.reverse) := by
-  have hl : j.length = a.ndim := by rw [hj.length_eq, shape_transpose, List.length_reverse]; rfl
-  rw [getElem_of_eq (transpose_eq a), getElem_permuteDims]
-  exact getElem_congr (permuteSource_reverse_range hl) _
+  simp [transpose]
 
 /-- `swapLastTwo n` lists `n` axes. -/
 theorem length_swapLastTwo {n : Nat} (hn : 2 ≤ n) : (swapLastTwo n).length = n := by

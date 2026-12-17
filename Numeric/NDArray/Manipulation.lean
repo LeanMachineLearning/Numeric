@@ -67,6 +67,10 @@ theorem IsPermutation.mem {p : List Nat} {n : Nat} (h : IsPermutation p n) {m : 
 theorem IsPermutation.nodup {p : List Nat} {n : Nat} (h : IsPermutation p n) : p.Nodup :=
   List.nodup_range.perm h.symm
 
+theorem IsPermutation.lt_of_mem {p : List Nat} {n : Nat} (h : IsPermutation p n) {m : Nat}
+    (hm : m ∈ p) : m < n :=
+  List.mem_range.1 ((List.Perm.mem_iff h).1 hm)
+
 /-- `dot` as a sum over positions. -/
 theorem dot_eq_sum : ∀ (j : List Nat) (cs : List Int), j.length = cs.length →
     dot j cs = ((List.range j.length).map fun m => (j.getD m 0 : Int) * cs.getD m 0).sum
@@ -77,14 +81,25 @@ theorem dot_eq_sum : ∀ (j : List Nat) (cs : List Int), j.length = cs.length �
   | [], _ :: _, h => by simp at h
   | _ :: _, [], h => by simp at h
 
+/-- The reversed multi-index is a valid multi-index of the reversed shape. -/
+theorem InBounds.reverse {i : List Nat} {s : Shape} (h : InBounds i s) :
+    InBounds i.reverse s.reverse := by
+  obtain ⟨hl, hlt⟩ := inBounds_iff.1 h
+  refine inBounds_iff.2 ⟨by simp [hl], fun k hk => ?_⟩
+  simp only [List.getElem_reverse]
+  have := hlt (i.length - 1 - k) (by simp at hk; lia)
+  simp only [hl] at this ⊢
+  exact this
+
 namespace NDArray
 
 variable {α : Type u} [Storage α]
 
 /-! ### Gather -/
 
-/-- The array of shape `t` whose entry at `j` is the entry of `a` at `g j`. -/
-@[specialize] def gather (a : NDArray α) (t : Shape) (g : List Nat → List Nat)
+/-- The array of shape `t` whose entry at `j` is the entry of `a` at `g j`. Specifications of
+operations that move entries use it, so it is exposed: the kernel evaluates it. -/
+@[expose, specialize] def gather (a : NDArray α) (t : Shape) (g : List Nat → List Nat)
     (hg : ∀ j, InBounds j t → InBounds (g j) a.shape) : NDArray α :=
   ofFn t fun j hj => a[g j]'(hg j hj)
 
@@ -241,9 +256,76 @@ theorem length_permStrides {s : Shape} {p : List Nat} :
     (p.map fun k => (cstrides s).getD k 0).length = (permuteShape s p).length := by
   simp [permuteShape]
 
-/-- Permutes the axes of `a`: axis `k` of the result is axis `p[k]` of `a`. This is an affine gather,
-computed row by row. -/
-@[specialize] def permuteDims (a : NDArray α) (p : List Nat) (hp : IsPermutation p a.ndim) :
+/-- The source multi-index of `permuteDims` has one coordinate per axis of the input. -/
+@[simp] theorem length_permuteSource (p : List Nat) (n : Nat) (j : List Nat) :
+    (permuteSource p n j).length = n := by
+  simp [permuteSource]
+
+/-- `permuteShape s p` has one axis per entry of `p`. -/
+@[simp] theorem length_permuteShape (s : Shape) (p : List Nat) :
+    (permuteShape s p).length = p.length := by
+  simp [permuteShape]
+
+/-- Axis `k` of the result of `permuteDims` is axis `p[k]` of the input: the coordinate `p[k]` of
+`permuteSource p n j` is `j[k]`. -/
+theorem getElem_permuteSource {p : List Nat} {n : Nat} (hp : IsPermutation p n) {j : List Nat}
+    (hj : j.length = n) {k : Nat} (hk : k < p.length) :
+    (permuteSource p n j)[p[k]]'(by
+      rw [length_permuteSource]; exact hp.lt_of_mem (List.getElem_mem hk)) =
+      j[k]'(by rw [hj, ← hp.length_eq]; exact hk) := by
+  have hm : p[k] < n := hp.lt_of_mem (List.getElem_mem hk)
+  simp only [permuteSource, List.getElem_map, List.getElem_range,
+    hp.nodup.idxOf_getElem k hk, List.getD_eq_getElem?_getD,
+    List.getElem?_eq_getElem (show k < j.length by rw [hj, ← hp.length_eq]; exact hk),
+    Option.getD_some]
+
+/-- `permuteSource p n j` is the multi-index `i` of length `n` whose coordinate `p[k]` is `j[k]` for
+each `k`. -/
+theorem permuteSource_eq_of {p : List Nat} {n : Nat} (hp : IsPermutation p n) {j i : List Nat}
+    (hj : j.length = n) (hi : i.length = n)
+    (h : ∀ k (hk : k < p.length), i[p[k]]'(by rw [hi]; exact hp.lt_of_mem (List.getElem_mem hk)) =
+      j[k]'(by rw [hj, ← hp.length_eq]; exact hk)) :
+    permuteSource p n j = i := by
+  apply List.ext_getElem (by simp [hi])
+  intro m h₁ h₂
+  have hm : m < n := by simpa using h₁
+  obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem (hp.mem hm)
+  rw [getElem_permuteSource hp hj hk, h k hk]
+
+/-- The axes of `permuteShape s p` are the axes `p[k]` of `s`. -/
+theorem getElem_permuteShape (s : Shape) (p : List Nat) (k : Nat)
+    (hk : k < (permuteShape s p).length) :
+    (permuteShape s p)[k] = s.getD (p[k]'(by simpa using hk)) 0 := by
+  simp [permuteShape]
+
+/-- The source multi-index of `transpose`: the reversed multi-index. -/
+theorem permuteSource_reverse_range {n : Nat} {j : List Nat} (hj : j.length = n) :
+    permuteSource (List.range n).reverse n j = j.reverse :=
+  permuteSource_eq_of (List.reverse_perm _) hj (by simp [hj]) fun k hk => by
+    simp only [List.getElem_reverse, List.getElem_range, List.length_range]
+    congr 1
+    simp at hk
+    lia
+
+/-- The shape of `transpose`: the reversed shape. -/
+theorem permuteShape_reverse_range (s : Shape) :
+    permuteShape s (List.range s.length).reverse = s.reverse := by
+  apply List.ext_getElem (by simp)
+  intro k h₁ h₂
+  have hk : k < s.length := by simpa using h₂
+  rw [getElem_permuteShape, List.getElem_reverse]
+  simp only [List.getElem_reverse, List.getElem_range, List.length_range]
+  rw [← List.getElem_eq_getD (h := by lia) _]
+
+/-- Permutes the axes of `a`: axis `k` of the result is axis `p[k]` of `a`, so that the entry at `j`
+is the entry of `a` at `permuteSource p a.ndim j`. This is the specification; the code is
+`permuteDimsImpl` (`permuteDims_eq_permuteDimsImpl`). -/
+@[expose] noncomputable def permuteDims (a : NDArray α) (p : List Nat)
+    (hp : IsPermutation p a.ndim) : NDArray α :=
+  a.gather (permuteShape a.shape p) (permuteSource p a.ndim) fun _ hj => inBounds_permuteSource hp hj
+
+/-- `permuteDims` as an affine gather, computed row by row. -/
+@[specialize] def permuteDimsImpl (a : NDArray α) (p : List Nat) (hp : IsPermutation p a.ndim) :
     NDArray α :=
   a.gatherCert (permuteShape a.shape p) (permuteSource p a.ndim)
     (fun _ hj => inBounds_permuteSource hp hj) 0 (p.map fun k => (cstrides a.shape).getD k 0)
@@ -253,6 +335,14 @@ computed row by row. -/
       rw [flatIndex_eq_dot, Int.zero_add,
         dot_permuteSource hp hjl _ (by simp [ndim])]
 
+/-- The code of `permuteDims` computes `permuteDims`. -/
+@[csimp] theorem permuteDims_eq_permuteDimsImpl : @permuteDims = @permuteDimsImpl := by
+  funext α _ a p hp
+  apply NDArray.ext (by simp only [permuteDims, permuteDimsImpl, gather, shape_ofFn]; exact (shape_gatherCert ..).symm)
+  intro j _ _
+  simp only [permuteDims, permuteDimsImpl, gather, getElem_ofFn]
+  exact (getElem_gatherCert ..).symm
+
 /-- Permutes the axes of `a`, if `p` is a permutation of its axes. -/
 def permuteDims? (a : NDArray α) (p : List Nat) : Option (NDArray α) :=
   if hp : IsPermutation p a.ndim then some (a.permuteDims p hp) else none
@@ -260,9 +350,31 @@ def permuteDims? (a : NDArray α) (p : List Nat) : Option (NDArray α) :=
 theorem isPermutation_reverse_range (n : Nat) : IsPermutation (List.range n).reverse n :=
   List.reverse_perm _
 
-/-- Reverses the order of the axes, as NumPy's `a.T`. -/
-def transpose (a : NDArray α) : NDArray α :=
-  a.permuteDims (List.range a.ndim).reverse (isPermutation_reverse_range _)
+/-- Reverses the order of the axes, as NumPy's `a.T`: the entry at `j` is the entry of `a` at
+`j.reverse`. This is the specification; the code is `transposeImpl`
+(`transpose_eq_transposeImpl`). -/
+@[expose] noncomputable def transpose (a : NDArray α) : NDArray α :=
+  a.gather a.shape.reverse List.reverse fun _ hj => by simpa using hj.reverse
+
+/-- `transpose` as `permuteDimsImpl` with the axes in reverse order. -/
+def transposeImpl (a : NDArray α) : NDArray α :=
+  a.permuteDimsImpl (List.range a.ndim).reverse (isPermutation_reverse_range _)
+
+/-- `transpose` reverses the order of the axes. -/
+theorem transpose_eq (a : NDArray α) :
+    a.transpose = a.permuteDims (List.range a.ndim).reverse (isPermutation_reverse_range _) := by
+  apply NDArray.ext (by simp [transpose, permuteDims, gather, ndim, permuteShape_reverse_range])
+  intro j hj _
+  have hl : j.length = a.ndim := by
+    simp only [transpose, gather, shape_ofFn] at hj
+    rw [hj.length_eq, List.length_reverse]; rfl
+  simp only [transpose, permuteDims, gather, getElem_ofFn]
+  exact getElem_congr (permuteSource_reverse_range hl).symm _
+
+/-- The code of `transpose` computes `transpose`. -/
+@[csimp] theorem transpose_eq_transposeImpl : @transpose = @transposeImpl := by
+  funext α _ a
+  rw [transposeImpl, ← permuteDims_eq_permuteDimsImpl, transpose_eq]
 
 /-- The permutation that swaps the last two of `n` axes. -/
 @[expose] def swapLastTwo (n : Nat) : List Nat := List.range (n - 2) ++ [n - 1, n - 2]
