@@ -186,7 +186,7 @@ variable (le : α → α → Bool) (l : List α)
 theorem mem_sortedEntries {p : α × Nat} (hp : p ∈ sortedEntries le l) :
     ∃ h : p.2 < l.length, l[p.2] = p.1 := by
   rw [sortedEntries, List.mem_mergeSort] at hp
-  exact getElem_snd_of_mem_zipIdx hp
+  exact ⟨(List.mem_zipIdx' hp).1, (List.mem_zipIdx' hp).2.symm⟩
 
 /-- The positions after the sort are a permutation of the positions of `l`. -/
 theorem map_snd_sortedEntries_perm :
@@ -391,7 +391,7 @@ theorem getElem_uniqueCountsList [LawfulBEq α] (trans : ∀ a b c : α, le a b 
   generalize hv : (uniqueValuesList le l)[k]'(by simpa [uniqueValuesList, uniqueCountsList] using hk) = v
   have hvk : ((uniqueRuns le l)[k]).1.1 = v := by
     rw [← hv]; simp [uniqueValuesList]
-  rw [← (List.mergeSort_perm l le).count_eq, ← map_fst_mergeSort_zipIdx]
+  rw [← (List.mergeSort_perm l le).count_eq, ← List.map_fst_mergeSort_zipIdx]
   change _ = ((sortedEntries le l).map (·.1)).count v
   rw [← flatMap_uniqueRuns, List.map_flatMap, List.count_flatMap]
   -- the runs other than run `k` have no entry equal to `v`
@@ -488,14 +488,14 @@ variable {α : Type u} [BEq α] (le : α → α → Bool) (l : List α)
 /-- The unique values are the first entries of the runs of the sorted entries. -/
 theorem uniqueValuesList_eq_runs :
     uniqueValuesList le l = (runs (· == ·) (l.mergeSort le)).map (·.1) := by
-  rw [← map_fst_mergeSort_zipIdx, runs_map (fun p q : α × Nat => p.1 == q.1) (· == ·) (·.1)
+  rw [← List.map_fst_mergeSort_zipIdx, runs_map (fun p q : α × Nat => p.1 == q.1) (· == ·) (·.1)
     (fun _ _ => rfl), List.map_map]
   rfl
 
 /-- The numbers of occurrences are the lengths of the runs of the sorted entries. -/
 theorem uniqueCountsList_eq_runs :
     uniqueCountsList le l = (runs (· == ·) (l.mergeSort le)).map (·.2.length + 1) := by
-  rw [← map_fst_mergeSort_zipIdx, runs_map (fun p q : α × Nat => p.1 == q.1) (· == ·) (·.1)
+  rw [← List.map_fst_mergeSort_zipIdx, runs_map (fun p q : α × Nat => p.1 == q.1) (· == ·) (·.1)
     (fun _ _ => rfl), List.map_map]
   simp [uniqueCountsList, uniqueRuns, sortedEntries, Function.comp_def]
 
@@ -627,14 +627,14 @@ theorem walkInv_runStep (le : α → α → Bool) (b : Buf α) (x0 : α) (perm :
       rw [runs_cons_of_rel hrs hR]
       simp only [↓reduceIte]
       refine ⟨?_, ?_, ?_, ?_⟩
-      · rw [toArray_setD, Array.toList_setIfInBounds, hv, set_concat_of_eq (by simp [hcs])]
+      · rw [toArray_setD, Array.toList_setIfInBounds, hv, List.set_append_singleton_of_eq_length (by simp [hcs])]
         simp
-      · rw [Array.toList_setIfInBounds, hi, set_concat_of_eq (by simp [hcs])]
+      · rw [Array.toList_setIfInBounds, hi, List.set_append_singleton_of_eq_length (by simp [hcs])]
         simp [hpm k hk]
       · have hlast : cnts[cnts.size - 1]?.getD 0 = g.length + 1 := by
           rw [← Array.getElem?_toList, hc, hcs]
           simp
-        rw [Array.toList_setIfInBounds, hlast, hc, set_concat_of_eq (by simp [hcs])]
+        rw [Array.toList_setIfInBounds, hlast, hc, List.set_append_singleton_of_eq_length (by simp [hcs])]
         simp
       · refine inv_step perm inv k _ _ _ hk hlt hne hm ?_ (fun m hkm hm' => ?_)
         · simp [runNumbers_cons_cons, hcs]
@@ -707,16 +707,16 @@ theorem uniqueBuf_finish (le : α → α → Bool) (l : List α) (x0 : α) (perm
     intro L i h; rw [List.getElem?_eq_getElem h]; rfl
   refine ⟨?_, ?_, ?_, ?_⟩
   · rw [toArray_ofFn, Array.toList_ofFn, uniqueValuesList]
-    refine ofFn_rev ((uniqueRuns le l).map (·.1.1)) st.cnts.size (by simp [hr])
+    refine List.ofFn_sub_one_sub_eq ((uniqueRuns le l).map (·.1.1)) st.cnts.size (by simp [hr])
       (fun i => getD st.vals i x0) (fun i hi' => ?_)
     rw [getD_eq, ← Array.getElem?_toList, hv, List.getElem?_eq_getElem (by simp; lia)]
     rfl
   · rw [Array.toList_ofFn, uniqueIndicesList]
-    refine ofFn_rev ((uniqueRuns le l).map (·.1.2)) st.cnts.size (by simp [hr])
+    refine List.ofFn_sub_one_sub_eq ((uniqueRuns le l).map (·.1.2)) st.cnts.size (by simp [hr])
       (fun i => st.idxs[i]?.getD 0) (fun i hi' => ?_)
     rw [← Array.getElem?_toList, hi, getD_list _ _ (by simp; lia)]
   · rw [Array.toList_ofFn, uniqueCountsList]
-    refine ofFn_rev ((uniqueRuns le l).map (·.2.length + 1)) st.cnts.size (by simp [hr])
+    refine List.ofFn_sub_one_sub_eq ((uniqueRuns le l).map (·.2.length + 1)) st.cnts.size (by simp [hr])
       (fun i => st.cnts[i]?.getD 0) (fun i hi' => ?_)
     rw [← Array.getElem?_toList, hc, getD_list _ _ (by simp; lia)]
   · apply List.ext_getElem
@@ -823,12 +823,12 @@ theorem valInv_valStep (s : Buf α) (x0 : α) (k : Nat) (hk : k < size s) (st : 
     · rw [runs_cons_of_rel hrs hR]
       simp only [↓reduceIte]
       refine ⟨?_, ?_⟩
-      · rw [toArray_setD, Array.toList_setIfInBounds, hv, set_concat_of_eq (by simp [hcs])]
+      · rw [toArray_setD, Array.toList_setIfInBounds, hv, List.set_append_singleton_of_eq_length (by simp [hcs])]
         simp
       · have hlast : cnts[cnts.size - 1]?.getD 0 = g.length + 1 := by
           rw [← Array.getElem?_toList, hc, hcs]
           simp
-        rw [Array.toList_setIfInBounds, hlast, hc, set_concat_of_eq (by simp [hcs])]
+        rw [Array.toList_setIfInBounds, hlast, hc, List.set_append_singleton_of_eq_length (by simp [hcs])]
         simp
   · have hdrop1 : (toArray s).toList.drop (k + 1) = [] := List.drop_eq_nil_of_le (by lia)
     rw [hdrop1] at hv hc ⊢
@@ -884,12 +884,12 @@ theorem uniqueValuesBuf_spec (le : α → α → Bool) (b : Buf α) :
       simpa using congrArg List.length hc
     refine ⟨?_, ?_⟩
     · rw [toArray_ofFn, Array.toList_ofFn, uniqueValuesList_eq_runs]
-      refine ofFn_rev _ st.cnts.size (by simp [hr]) (fun i => getD st.vals i (get b 0 (by lia)))
+      refine List.ofFn_sub_one_sub_eq _ st.cnts.size (by simp [hr]) (fun i => getD st.vals i (get b 0 (by lia)))
         (fun i hi' => ?_)
       rw [getD_eq, ← Array.getElem?_toList, hv, List.getElem?_eq_getElem (by simp; lia)]
       rfl
     · rw [Array.toList_ofFn, uniqueCountsList_eq_runs]
-      refine ofFn_rev _ st.cnts.size (by simp [hr]) (fun i => st.cnts[i]?.getD 0) (fun i hi' => ?_)
+      refine List.ofFn_sub_one_sub_eq _ st.cnts.size (by simp [hr]) (fun i => st.cnts[i]?.getD 0) (fun i hi' => ?_)
       rw [← Array.getElem?_toList, hc, List.getElem?_eq_getElem (by simp; lia)]
       rfl
 

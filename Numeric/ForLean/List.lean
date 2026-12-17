@@ -15,8 +15,8 @@ Facts about `List`: insertion and erasure at an index, `take`/`drop`, `getD`, fi
 `mergeSort`, `zipIdx`.
 
 These results are about Lean core's definitions only: they mention none of Numeric's definitions,
-and this file imports only Lean core and the other files of `Numeric/ForLean`. They keep the names
-they had in Numeric's other files.
+and this file imports only Lean core and the other files of `Numeric/ForLean`. They are named in
+core's namespace `List`, as candidates for Lean core.
 -/
 
 @[expose] public section
@@ -25,32 +25,34 @@ universe u v w
 
 variable {α : Type u} {β : Type v} {γ : Type w}
 
+namespace List
 
-namespace List.Perm
-
-theorem sum_int {l₁ l₂ : List Int} (h : l₁.Perm l₂) : l₁.sum = l₂.sum := by
+/-- Permuting a list of integers keeps its sum: the `Int` counterpart of core's
+`List.Perm.sum_nat`. -/
+theorem Perm.sum_int {l₁ l₂ : List Int} (h : l₁.Perm l₂) : l₁.sum = l₂.sum := by
   induction h with
   | nil => rfl
   | cons x _ ih => simp [ih]
   | swap x y l => simp; lia
   | trans _ _ ih₁ ih₂ => rw [ih₁, ih₂]
 
-end List.Perm
-
-namespace Numeric
-
+/-- A list is its entries before position `k`, its entry `k`, and its entries after `k`. -/
 theorem take_append_getElem_cons_drop {β : Type u} (s : List β) {k : Nat} (hk : k < s.length) :
     s.take k ++ s[k] :: s.drop (k + 1) = s := by
   rw [← List.drop_eq_getElem_cons hk, List.take_append_drop]
 
-theorem insertIdx_eq_take_cons_drop {β : Type u} {x : β} :
+/-- Inserting `x` at a position `k ≤ l.length` puts it between the first `k` entries and the
+others. -/
+theorem insertIdx_eq_take_append_cons_drop {β : Type u} {x : β} :
     ∀ {l : List β} {k : Nat}, k ≤ l.length → l.insertIdx k x = l.take k ++ x :: l.drop k
   | l, 0, _ => by simp [List.insertIdx_zero]
   | a :: l, k + 1, h => by
-    rw [List.insertIdx_succ_cons, insertIdx_eq_take_cons_drop (by simp at h; lia)]
+    rw [List.insertIdx_succ_cons, insertIdx_eq_take_append_cons_drop (by simp at h; lia)]
     simp
   | [], _ + 1, h => by simp at h
 
+/-- Keeping the values of `f` on `0, …, n - 1` gives `List.ofFn g` when `f k = some (g k)` for
+every `k < n`. -/
 theorem filterMap_range_eq_ofFn {β : Type v} {n : Nat} (f : Nat → Option β) (g : Fin n → β)
     (h : ∀ k : Fin n, f k = some (g k)) : (List.range n).filterMap f = List.ofFn g := by
   induction n with
@@ -62,20 +64,15 @@ theorem filterMap_range_eq_ofFn {β : Type v} {n : Nat} (f : Nat → Option β) 
     simp only [Fin.val_last] at this
     simp [this]
 
-end Numeric
-
-namespace Numeric.NDArray
-
-theorem all_zip_self (m : List Nat) :
+/-- Every pair of `List.zip m m` has equal components, so it satisfies `x.1 == x.2 || x.2 == 0`. -/
+theorem all_zip_self_beq_or_beq_zero (m : List Nat) :
     (List.zip m m).all (fun (x : Nat × Nat) => x.1 == x.2 || x.2 == 0) = true := by
   induction m with
   | nil => rfl
   | cons k m ih => simp [ih]
 
-end Numeric.NDArray
-
-namespace Numeric
-
+/-- `l.mapM f` is `some l'` exactly when `l'` has the length of `l` and `f` sends each entry of `l`
+to `some` of the entry of `l'` at the same position. -/
 theorem mapM_eq_some_iff {β γ : Type u} {f : β → Option γ} : {l : List β} → {l' : List γ} →
     (l.mapM f = some l' ↔ ∃ h : l'.length = l.length, ∀ (i : Nat) (hi : i < l.length),
       f l[i] = some (l'[i]'(h ▸ hi)))
@@ -98,6 +95,7 @@ theorem mapM_eq_some_iff {β γ : Type u} {f : β → Option γ} : {l : List β}
         refine ⟨y, hall 0 (by simp), ys, ?_, rfl⟩
         exact mapM_eq_some_iff.2 ⟨by simpa using hl, fun i hi => hall (i + 1) (by simpa using hi)⟩
 
+/-- `l.mapM f` succeeds exactly when `f` succeeds on every entry of `l`. -/
 theorem isSome_mapM_iff {β γ : Type u} {f : β → Option γ} : {l : List β} →
     ((l.mapM f).isSome ↔ ∀ x ∈ l, (f x).isSome)
   | [] => by simp
@@ -107,13 +105,10 @@ theorem isSome_mapM_iff {β γ : Type u} {f : β → Option γ} : {l : List β} 
     simp only [List.forall_mem_cons]
     cases hfx : f x <;> cases hl : l.mapM f <;> simp_all
 
-end Numeric
-
-namespace Numeric.NDArray
-
 /-- In the positions `p < n` where `P` holds, the position `p` comes after the positions below it
 where `P` holds. -/
-theorem getElem_filter_range_count {P : Nat → Bool} {n p : Nat} (hp : p < n) (hP : P p = true) :
+theorem getElem_filter_range_length_filter_range {P : Nat → Bool} {n p : Nat} (hp : p < n)
+    (hP : P p = true) :
     ∃ h : ((List.range p).filter P).length < ((List.range n).filter P).length,
       ((List.range n).filter P)[((List.range p).filter P).length] = p := by
   have e : (List.range n).filter P = ((List.range p).filter P ++ [p]) ++
@@ -128,14 +123,14 @@ theorem getElem_filter_range_count {P : Nat → Bool} {n p : Nat} (hp : p < n) (
   rw [List.getElem_append_left (by simp)]
   simp
 
-end Numeric.NDArray
-
-namespace Numeric
-
-theorem getLast?_getD_eq_getD (j : List Nat) : j.getLast?.getD 0 = j.getD (j.length - 1) 0 := by
+/-- The last entry of a list of numbers, `0` for the empty list, is its entry at
+`j.length - 1`. -/
+theorem getD_getLast? (j : List Nat) : j.getLast?.getD 0 = j.getD (j.length - 1) 0 := by
   rw [List.getLast?_eq_getElem?, List.getD_eq_getElem?_getD]
 
-theorem dropLast_getLast?_getD_eq_getD {j : List Nat} (hj : 2 ≤ j.length) :
+/-- The last entry of `j.dropLast`, for a list `j` of at least two numbers, is the entry of `j` at
+`j.length - 2`. -/
+theorem getD_getLast?_dropLast {j : List Nat} (hj : 2 ≤ j.length) :
     j.dropLast.getLast?.getD 0 = j.getD (j.length - 2) 0 := by
   rw [List.getLast?_eq_getElem?, List.getD_eq_getElem?_getD, List.getElem?_dropLast]
   simp only [List.length_dropLast]
@@ -143,16 +138,14 @@ theorem dropLast_getLast?_getD_eq_getD {j : List Nat} (hj : 2 ≤ j.length) :
   simp only [h2, ↓reduceIte]
   congr 2
 
+/-- The position of `k < n` in `0, …, n - 1` is `k`. -/
 theorem idxOf_range {n k : Nat} (hk : k < n) : (List.range n).idxOf k = k := by
   have h := List.nodup_range.idxOf_getElem k (by simpa using hk)
   simpa using h
 
-theorem getD_eq_getElem_of_lt {β : Type u} {l : List β} {i : Nat} {d : β} (h : i < l.length) :
-    l.getD i d = l[i] := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h, Option.getD_some]
-
-theorem idxOf_lt_of_pair_sublist {x y : Nat} : {l : List Nat} → l.Nodup → [x, y].Sublist l →
-    l.idxOf x < l.idxOf y
+/-- In a list without duplicates, `x` comes before `y` when `[x, y]` is a sublist. -/
+theorem idxOf_lt_idxOf_of_pair_sublist {x y : Nat} : {l : List Nat} → l.Nodup →
+    [x, y].Sublist l → l.idxOf x < l.idxOf y
   | [], _, h => by simp at h
   | a :: l, hnd, h => by
     have ha : a ∉ l := (List.nodup_cons.1 hnd).1
@@ -163,7 +156,7 @@ theorem idxOf_lt_of_pair_sublist {x y : Nat} : {l : List Nat} → l.Nodup → [x
       have hxa : a ≠ x := fun e => ha (e ▸ hx)
       have hya : a ≠ y := fun e => ha (e ▸ hy)
       simp only [List.idxOf_cons, beq_iff_eq, hxa, hya, ↓reduceIte]
-      have := idxOf_lt_of_pair_sublist (List.nodup_cons.1 hnd).2 h
+      have := idxOf_lt_idxOf_of_pair_sublist (List.nodup_cons.1 hnd).2 h
       lia
     | cons_cons _ h =>
       have hy : y ∈ l := h.subset (by simp)
@@ -171,7 +164,8 @@ theorem idxOf_lt_of_pair_sublist {x y : Nat} : {l : List Nat} → l.Nodup → [x
       simp only [List.idxOf_cons, beq_iff_eq, hya, ↓reduceIte, BEq.rfl]
       lia
 
-theorem take_idxOf_eq_filter : {l : List Nat} → l.Nodup → (c : Nat) →
+/-- The first `c` entries of a list without duplicates are its entries at a position below `c`. -/
+theorem take_eq_filter_idxOf_lt : {l : List Nat} → l.Nodup → (c : Nat) →
     l.take c = l.filter fun x => l.idxOf x < c
   | [], _, _ => by simp
   | a :: l, hnd, 0 => by
@@ -184,7 +178,7 @@ theorem take_idxOf_eq_filter : {l : List Nat} → l.Nodup → (c : Nat) →
     have ha : a ∉ l := (List.nodup_cons.1 hnd).1
     simp only [List.take_succ_cons, List.filter_cons, List.idxOf_cons_self, Nat.zero_lt_succ,
       decide_true, ↓reduceIte, List.cons.injEq, true_and]
-    rw [take_idxOf_eq_filter (List.nodup_cons.1 hnd).2 c]
+    rw [take_eq_filter_idxOf_lt (List.nodup_cons.1 hnd).2 c]
     apply List.filter_congr
     intro x hx
     have hxa : a ≠ x := fun e => ha (e ▸ hx)
@@ -218,8 +212,9 @@ theorem length_filter_range_not_mem_lt {N p : Nat} {pos : List Nat} (hnd : pos.N
 
 /-- When the distinct positions all lie below `p`, the positions below `p` that are not among them
 number `p` minus their number. -/
-theorem length_filter_range_not_mem_eq {p : Nat} {pos : List Nat} (hnd : pos.Nodup)
-    (hpos : ∀ q ∈ pos, q < p) : ((List.range p).filter fun q => q ∉ pos).length = p - pos.length := by
+theorem length_filter_range_not_mem_of_forall_lt {p : Nat} {pos : List Nat} (hnd : pos.Nodup)
+    (hpos : ∀ q ∈ pos, q < p) :
+    ((List.range p).filter fun q => q ∉ pos).length = p - pos.length := by
   have hperm : ((List.range p).filter fun q => q ∈ pos).Perm pos := by
     apply (List.perm_ext_iff_of_nodup (List.nodup_range.filter _) hnd).2
     intro q
@@ -231,55 +226,46 @@ theorem length_filter_range_not_mem_eq {p : Nat} {pos : List Nat} (hnd : pos.Nod
   simp only [decide_not, decide_eq_true_eq] at htot ⊢
   lia
 
-theorem mem_map_range_add {idx m p : Nat} :
+/-- The numbers `idx, …, idx + m - 1` are those in `[idx, idx + m)`. -/
+theorem mem_map_add_range {idx m p : Nat} :
     p ∈ (List.range m).map (idx + ·) ↔ idx ≤ p ∧ p < idx + m := by
   simp only [List.mem_map, List.mem_range]
   constructor
   · rintro ⟨q, hq, rfl⟩; lia
   · rintro ⟨h1, h2⟩; exact ⟨p - idx, by lia, by lia⟩
 
-theorem nodup_map_range_add (idx m : Nat) : ((List.range m).map (idx + ·)).Nodup :=
+/-- The numbers `idx, …, idx + m - 1` are distinct. -/
+theorem nodup_map_add_range (idx m : Nat) : ((List.range m).map (idx + ·)).Nodup :=
   List.pairwise_map.2 (List.nodup_range.imp fun h e => h (Nat.add_left_cancel e))
 
-theorem getD_eq_getElem' {j : List Nat} {k : Nat} (h : k < j.length) : j.getD k 0 = j[k] := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h, Option.getD_some]
-
-end Numeric
-
-namespace Numeric.NDArray
-
+/-- Writing at position `k` the entry already there, `0` past the end, does not change a list of
+numbers. -/
 theorem set_getD_self (j : List Nat) (k : Nat) : j.set k (j.getD k 0) = j := by
   by_cases hk : k < j.length
-  · rw [getD_eq_getElem' hk, List.set_getElem_self]
+  · rw [← List.getElem_eq_getD (h := hk) 0, List.set_getElem_self]
   · exact List.set_eq_of_length_le (by lia)
 
+/-- The entry at position `k < j.length` of `j.set k x` is `x`. -/
 theorem getD_set_self {j : List Nat} {k : Nat} (hk : k < j.length) (x : Nat) :
     (j.set k x).getD k 0 = x := by
-  rw [getD_eq_getElem' (by simpa using hk), List.getElem_set_self]
-
-end Numeric.NDArray
-
-namespace Numeric
+  rw [← List.getElem_eq_getD (h := by simpa using hk) 0, List.getElem_set_self]
 
 /-- A value of `xs`, or a value below `init`, is below the fold of `max m (v + 1)`. -/
-theorem lt_foldl_max_succ {v : Nat} : ∀ (xs : List Nat) (init : Nat), v ∈ xs ∨ v < init →
+theorem lt_foldl_max_add_one {v : Nat} : ∀ (xs : List Nat) (init : Nat), v ∈ xs ∨ v < init →
     v < xs.foldl (fun m v => max m (v + 1)) init
   | [], init, h => by simpa using h
   | u :: xs, init, h => by
     simp only [List.foldl_cons]
-    apply lt_foldl_max_succ
+    apply lt_foldl_max_add_one
     simp only [List.mem_cons] at h
     rcases h with (rfl | h) | h
     · right; lia
     · left; exact h
     · right; lia
 
-end Numeric
-
-namespace Numeric.NDArray
-
-/-- The fold of `histOuterInt` that computes the minimum. -/
-theorem foldl_minInt_spec (rest : List Int) : ∀ v : Int,
+/-- The fold of `fun a b => if b < a then b else a` from `v` over `rest` is one of `v :: rest` and
+at most all of them: it is their minimum. -/
+theorem foldl_ite_lt_mem_and_le (rest : List Int) : ∀ v : Int,
     rest.foldl (fun a b => if b < a then b else a) v ∈ v :: rest ∧
       ∀ w ∈ v :: rest, rest.foldl (fun a b => if b < a then b else a) v ≤ w := by
   induction rest with
@@ -306,8 +292,9 @@ theorem foldl_minInt_spec (rest : List Int) : ∀ v : Int,
       · have := h2 _ List.mem_cons_self; split at this <;> lia
       · exact h2 w (List.mem_cons_of_mem _ hw)
 
-/-- The fold of `histOuterInt` that computes the maximum. -/
-theorem foldl_maxInt_spec (rest : List Int) : ∀ v : Int,
+/-- The fold of `fun a b => if a < b then b else a` from `v` over `rest` is one of `v :: rest` and
+at least all of them: it is their maximum. -/
+theorem foldl_ite_gt_mem_and_le (rest : List Int) : ∀ v : Int,
     rest.foldl (fun a b => if a < b then b else a) v ∈ v :: rest ∧
       ∀ w ∈ v :: rest, w ≤ rest.foldl (fun a b => if a < b then b else a) v := by
   induction rest with
@@ -334,13 +321,9 @@ theorem foldl_maxInt_spec (rest : List Int) : ∀ v : Int,
       · have := h2 _ List.mem_cons_self; split at this <;> lia
       · exact h2 w (List.mem_cons_of_mem _ hw)
 
-end Numeric.NDArray
-
-namespace Numeric
-
-/-- Replacing a coordinate is removing it and inserting the new one. -/
-theorem eraseIdx_insertIdx_eq_set {β : Type u} {j : List β} {axis : Nat} (h : axis < j.length) (x : β) :
-    (j.eraseIdx axis).insertIdx axis x = j.set axis x := by
+/-- Erasing the entry at a position and inserting `x` there writes `x` at that position. -/
+theorem insertIdx_eraseIdx_eq_set {β : Type u} {j : List β} {axis : Nat} (h : axis < j.length)
+    (x : β) : (j.eraseIdx axis).insertIdx axis x = j.set axis x := by
   apply List.ext_getElem
   · simp [List.length_insertIdx, List.length_eraseIdx_of_lt h]; lia
   · intro k h1 h2
@@ -357,33 +340,30 @@ theorem eraseIdx_insertIdx_eq_set {β : Type u} {j : List β} {axis : Nat} (h : 
           · lia
           · congr 1; lia
 
+/-- The remainders of the entries of a list of numbers by `1` are all `0`. -/
 theorem zipWith_mod_replicate_one : (j : List Nat) →
     List.zipWith (· % ·) j (List.replicate j.length 1) = List.replicate j.length 0
   | [] => rfl
   | x :: j => by simp [List.replicate_succ, zipWith_mod_replicate_one j, Nat.mod_one]
 
 /-- Inserting an entry that the filter rejects does not change the filtered list. -/
-theorem filter_insertIdx_of_not {q : β → Bool} {x : β} (hx : q x = false) (l : List β) (i : Nat) :
+theorem filter_insertIdx_of_neg {q : β → Bool} {x : β} (hx : q x = false) (l : List β) (i : Nat) :
     (l.insertIdx i x).filter q = l.filter q := by
   by_cases hi : i ≤ l.length
-  · rw [insertIdx_eq_take_cons_drop hi, List.filter_append, List.filter_cons, hx]
+  · rw [insertIdx_eq_take_append_cons_drop hi, List.filter_append, List.filter_cons, hx]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [← List.filter_append, List.take_append_drop]
   · rw [List.insertIdx_of_length_lt (by lia)]
 
 /-- Inserting entries that the filter rejects does not change the filtered list. -/
-theorem filter_foldl_insertIdx {q : β → Bool} : ∀ (ps : List (Nat × β)) (base : List β),
+theorem filter_foldl_insertIdx_of_neg {q : β → Bool} : ∀ (ps : List (Nat × β)) (base : List β),
     (∀ p ∈ ps, q p.2 = false) →
     (ps.foldl (fun l p => l.insertIdx p.1 p.2) base).filter q = base.filter q
   | [], _, _ => rfl
   | p :: ps, base, h => by
     simp only [List.foldl_cons]
-    rw [filter_foldl_insertIdx ps _ (fun r hr => h r (List.mem_cons_of_mem _ hr)),
-      filter_insertIdx_of_not (h p List.mem_cons_self)]
-
-end Numeric
-
-namespace Numeric.NDArray
+    rw [filter_foldl_insertIdx_of_neg ps _ (fun r hr => h r (List.mem_cons_of_mem _ hr)),
+      filter_insertIdx_of_neg (h p List.mem_cons_self)]
 
 /-- In a strictly increasing list of numbers below `n`, the entry `k` leaves room for the
 `length - k` entries from it on. -/
@@ -405,14 +385,14 @@ theorem getElem_add_le_of_pairwise_lt {l : List Nat} {n : Nat} (hl : l.Pairwise 
   have h2 := hn _ (List.getElem_mem (show k + (l.length - 1 - k) < l.length by lia))
   lia
 
-end Numeric.NDArray
-
-namespace Numeric
-
-theorem length_erase_range {n p : Nat} (hp : p < n) : ((List.range n).erase p).length = n - 1 := by
+/-- Erasing `p < n` from `0, …, n - 1` leaves `n - 1` numbers. -/
+theorem length_erase_range {n p : Nat} (hp : p < n) :
+    ((List.range n).erase p).length = n - 1 := by
   rw [List.erase_range]; simp; lia
 
-theorem getElem_erase_range {n p k : Nat} (hp : p < n) (hk : k < ((List.range n).erase p).length) :
+/-- The entry `k` of `0, …, n - 1` with `p < n` erased is `k` below `p` and `k + 1` from `p` on. -/
+theorem getElem_erase_range {n p k : Nat} (hp : p < n)
+    (hk : k < ((List.range n).erase p).length) :
     ((List.range n).erase p)[k] = if k < p then k else k + 1 := by
   have hk' : k < n - 1 := by rwa [length_erase_range hp] at hk
   simp only [List.erase_range, Nat.min_eq_right (Nat.le_of_lt hp)]
@@ -426,32 +406,32 @@ theorem getElem_erase_range {n p k : Nat} (hp : p < n) (hk : k < ((List.range n)
     simp only [List.getElem_range', List.length_range, Nat.one_mul, h, ↓reduceIte]
     lia
 
-theorem insertIdx_eq_append {i : List Nat} {m : Nat} (h : i.length = m) (x : Nat) :
+/-- Inserting `x` at the position `i.length` appends it. -/
+theorem insertIdx_eq_append_singleton {i : List Nat} {m : Nat} (h : i.length = m) (x : Nat) :
     i.insertIdx m x = i ++ [x] := by
   subst h; exact List.insertIdx_length_self
 
-theorem erase_range_append_last {n : Nat} (hn : n ≠ 0) :
+/-- Erasing `n - 1` from `0, …, n - 1` and appending it gives `0, …, n - 1` back. -/
+theorem erase_range_sub_one_append_singleton {n : Nat} (hn : n ≠ 0) :
     (List.range n).erase (n - 1) ++ [n - 1] = List.range n := by
   obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by lia⟩
   rw [List.erase_range, Nat.add_sub_cancel, Nat.min_eq_right (by lia),
     show m + 1 - (m + 1) = 0 by lia, List.range'_zero, List.append_nil, List.range_succ]
 
-theorem insertIdx_append_singleton (l : List Nat) (x y : Nat) :
+/-- Inserting `y` before the last entry `x` of `l ++ [x]` gives `l ++ [y, x]`. -/
+theorem insertIdx_length_append_singleton (l : List Nat) (x y : Nat) :
     (l ++ [x]).insertIdx l.length y = l ++ [y, x] := by
   induction l with
   | nil => rfl
   | cons z l ih => simp [ih]
 
-theorem map_getD_range (p : List Nat) : (List.range p.length).map (fun k => p.getD k 0) = p := by
+/-- Reading a list of numbers at each of its positions gives the list. -/
+theorem map_getD_range_length (l : List Nat) : (List.range l.length).map (l.getD · 0) = l := by
   apply List.ext_getElem (by simp)
-  intro i h₁ h₂
-  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h₂]
+  intro i h1 h2
+  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2]
 
-end Numeric
-
-namespace Numeric.NDArray
-
-/-- A list with its last two entries exchanged. -/
+/-- The entries of a list with its last two entries exchanged. -/
 theorem getElem_take_append_swap {l : List Nat} (hl : 2 ≤ l.length) {m : Nat}
     (hm : m < (l.take (l.length - 2) ++ [l[l.length - 1], l[l.length - 2]]).length) :
     (l.take (l.length - 2) ++ [l[l.length - 1], l[l.length - 2]])[m] =
@@ -460,10 +440,12 @@ theorem getElem_take_append_swap {l : List Nat} (hl : 2 ≤ l.length) {m : Nat}
   rw [List.getElem_append]
   split
   · rename_i h
-    have h' : m < l.length - 2 := by simpa [show min (l.length - 2) l.length = l.length - 2 by lia] using h
+    have h' : m < l.length - 2 := by
+      simpa [show min (l.length - 2) l.length = l.length - 2 by lia] using h
     simp [h']
   · rename_i h
-    have h' : ¬ m < l.length - 2 := by simpa [show min (l.length - 2) l.length = l.length - 2 by lia] using h
+    have h' : ¬ m < l.length - 2 := by
+      simpa [show min (l.length - 2) l.length = l.length - 2 by lia] using h
     simp only [List.length_take, show min (l.length - 2) l.length = l.length - 2 by lia] at hm h ⊢
     by_cases h2 : m = l.length - 2
     · subst h2; simp
@@ -482,21 +464,28 @@ theorem erase_range_eq_eraseIdx {n src : Nat} (hs : src < n) :
     have := List.nodup_range.idxOf_getElem (xs := List.range n) src (by simpa using hs)
     simpa using this)
 
-theorem take_pad_index {d : Nat} {j : List Nat} (hj : d < j.length) :
+/-- A list of numbers is its entries before position `d`, its entry `d`, and its entries after
+`d`. -/
+theorem eq_take_append_getD_cons_drop {d : Nat} {j : List Nat} (hj : d < j.length) :
     j = j.take d ++ j.getD d 0 :: j.drop (d + 1) := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj, Option.getD_some,
     ← List.drop_eq_getElem_cons hj, List.take_append_drop]
 
-theorem take_pad_drop {d : Nat} {j : List Nat} (hj : d < j.length) :
+/-- The entries of a list of numbers from position `d` on are its entry `d` followed by its entries
+after `d`. -/
+theorem drop_eq_getD_cons {d : Nat} {j : List Nat} (hj : d < j.length) :
     j.drop d = j.getD d 0 :: j.drop (d + 1) := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj, Option.getD_some]
   exact List.drop_eq_getElem_cons hj
 
-theorem take_pad_take {d : Nat} {j : List Nat} (hj : d < j.length) :
+/-- The first `d + 1` entries of a list of numbers are its first `d` entries followed by its entry
+`d`. -/
+theorem take_succ_eq_append_getD {d : Nat} {j : List Nat} (hj : d < j.length) :
     j.take (d + 1) = j.take d ++ [j.getD d 0] := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj, Option.getD_some]
   exact List.take_succ_eq_append_getElem hj
 
+/-- The first `d + 1` entries of `L ++ x :: R`, with `L` of length `d`, are `L ++ [x]`. -/
 theorem take_succ_append_cons : ∀ {L R : List Nat} {x d : Nat}, L.length = d →
     (L ++ x :: R).take (d + 1) = L ++ [x]
   | [], _, _, _, h => by subst h; rfl
@@ -506,6 +495,7 @@ theorem take_succ_append_cons : ∀ {L R : List Nat} {x d : Nat}, L.length = d �
       take_succ_append_cons (L := L) (R := R) rfl]
     rfl
 
+/-- The entries of `L ++ x :: R` after position `d = L.length` are `R`. -/
 theorem drop_succ_append_cons : ∀ {L R : List Nat} {x d : Nat}, L.length = d →
     (L ++ x :: R).drop (d + 1) = R
   | [], _, _, _, h => by subst h; rfl
@@ -514,25 +504,22 @@ theorem drop_succ_append_cons : ∀ {L R : List Nat} {x d : Nat}, L.length = d �
     rw [List.cons_append, List.length_cons, List.drop_succ_cons,
       drop_succ_append_cons (L := L) (R := R) rfl]
 
+/-- The entry at position `d = L.length` of `L ++ x :: R` is `x`. -/
 theorem getD_append_cons {L R : List Nat} {x d : Nat} (h : L.length = d) :
     (L ++ x :: R).getD d 0 = x := by
   subst h
   rw [List.getD_eq_getElem?_getD, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
   rfl
 
-theorem take_succ_append_parts {j R : List Nat} {d : Nat} (hj : d < j.length) :
+/-- In `j.take (d + 1) ++ R`, with `d < j.length`, the first `d` entries are those of `j`, the entry
+`d` is that of `j`, and the entries after `d` are `R`. -/
+theorem take_getD_drop_take_succ_append {j R : List Nat} {d : Nat} (hj : d < j.length) :
     (j.take (d + 1) ++ R).take d = j.take d ∧ (j.take (d + 1) ++ R).getD d 0 = j.getD d 0 ∧
       (j.take (d + 1) ++ R).drop (d + 1) = R := by
-  rw [take_pad_take hj, List.append_assoc, List.singleton_append]
+  rw [take_succ_eq_append_getD hj, List.append_assoc, List.singleton_append]
   have hl : (j.take d).length = d := by simp; lia
   refine ⟨?_, getD_append_cons hl, drop_succ_append_cons hl⟩
   rw [List.take_append_of_le_length (by lia), List.take_of_length_le (by lia)]
-
-/-- Reading a list at each of its positions gives the list. -/
-theorem map_getD_range (l : List Nat) : (List.range l.length).map (l.getD · 0) = l := by
-  apply List.ext_getElem (by simp)
-  intro i h1 h2
-  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2]
 
 /-- Sorting a list sorted for `r` with a stable sort for the total preorder `c`: in the result, `p`
 comes before `q` when `c p q`, and, if also `c q p`, when `r p q`. -/
@@ -559,7 +546,8 @@ theorem pairwise_mergeSort_of_pairwise {β : Type v} {c : β → β → Bool}
 
 /-- When `f` succeeds on every entry of `order`, the entry `i` of `order.filterMap f` is `f` of the
 entry `i` of `order`. -/
-theorem getD_filterMap {f : Nat → Option α} : ∀ {order : List Nat}, (∀ p ∈ order, (f p).isSome) →
+theorem apply_getD_eq_some_getElem_filterMap {f : Nat → Option α} :
+    ∀ {order : List Nat}, (∀ p ∈ order, (f p).isSome) →
     ∀ i (hi : i < (order.filterMap f).length), f (order.getD i 0) = some (order.filterMap f)[i]
   | [], _, i, hi => by simp at hi
   | p :: ps, h, i, hi => by
@@ -569,10 +557,10 @@ theorem getD_filterMap {f : Nat → Option α} : ∀ {order : List Nat}, (∀ p 
     rw [List.getElem_of_eq e]
     cases i with
     | zero => simpa using hx
-    | succ i => simpa using getD_filterMap h' i (by simpa [e] using hi)
+    | succ i => simpa using apply_getD_eq_some_getElem_filterMap h' i (by simpa [e] using hi)
 
 /-- `xs.foldl min init` is at most `init` and the entries of `xs`, and is one of them. -/
-theorem foldl_min_spec (xs : List Nat) : ∀ init : Nat, xs.foldl min init ≤ init ∧
+theorem foldl_min_le_and_mem (xs : List Nat) : ∀ init : Nat, xs.foldl min init ≤ init ∧
     (∀ x ∈ xs, xs.foldl min init ≤ x) ∧ (xs.foldl min init = init ∨ xs.foldl min init ∈ xs) := by
   induction xs with
   | nil => intro init; simp
@@ -589,7 +577,7 @@ theorem foldl_min_spec (xs : List Nat) : ∀ init : Nat, xs.foldl min init ≤ i
     · right; right; exact h
 
 /-- `xs.foldl max init` is at least `init` and the entries of `xs`, and is one of them. -/
-theorem foldl_max_spec (xs : List Nat) : ∀ init : Nat, init ≤ xs.foldl max init ∧
+theorem le_foldl_max_and_mem (xs : List Nat) : ∀ init : Nat, init ≤ xs.foldl max init ∧
     (∀ x ∈ xs, x ≤ xs.foldl max init) ∧ (xs.foldl max init = init ∨ xs.foldl max init ∈ xs) := by
   induction xs with
   | nil => intro init; simp
@@ -605,27 +593,26 @@ theorem foldl_max_spec (xs : List Nat) : ∀ init : Nat, init ≤ xs.foldl max i
       · left; lia
     · right; right; exact h
 
-/-- Folding with `&&` tests whether all the entries are true. -/
-theorem foldl_and_eq_all (l : List Bool) (b : Bool) : l.foldl (· && ·) b = (b && l.all id) := by
+/-- Folding with `&&` from `b` tests whether `b` and all the entries are true. -/
+theorem foldl_and_eq_and_all (l : List Bool) (b : Bool) :
+    l.foldl (· && ·) b = (b && l.all id) := by
   induction l generalizing b with
   | nil => simp
   | cons x l ih => simp [ih, Bool.and_assoc]
 
-/-- Folding with `||` tests whether some entry is true. -/
-theorem foldl_or_eq_any (l : List Bool) (b : Bool) : l.foldl (· || ·) b = (b || l.any id) := by
+/-- Folding with `||` from `b` tests whether `b` or some entry is true. -/
+theorem foldl_or_eq_or_any (l : List Bool) (b : Bool) : l.foldl (· || ·) b = (b || l.any id) := by
   induction l generalizing b with
   | nil => simp
   | cons x l ih => simp [ih, Bool.or_assoc]
 
-end Numeric.NDArray
-
-namespace Numeric
-
 /-- When `q` holds exactly on the first `r` entries, it holds on `r` entries. -/
-theorem countP_eq_of_prefix {xs : List α} {q : α → Bool} {r : Nat} (hr : r ≤ xs.length)
-    (h1 : ∀ k (hk : k < xs.length), k < r → q xs[k]) (h2 : ∀ k (hk : k < xs.length), r ≤ k → q xs[k] = false) :
+theorem countP_eq_of_forall_lt_of_forall_ge {xs : List α} {q : α → Bool} {r : Nat}
+    (hr : r ≤ xs.length) (h1 : ∀ k (hk : k < xs.length), k < r → q xs[k])
+    (h2 : ∀ k (hk : k < xs.length), r ≤ k → q xs[k] = false) :
     xs.countP q = r := by
-  rw [← List.take_append_drop r xs, List.countP_append, List.countP_eq_length.2, List.countP_eq_zero.2]
+  rw [← List.take_append_drop r xs, List.countP_append, List.countP_eq_length.2,
+    List.countP_eq_zero.2]
   · simp; lia
   · intro x hx
     obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hx
@@ -638,12 +625,8 @@ theorem countP_eq_of_prefix {xs : List α} {q : α → Bool} {r : Nat} (hr : r �
     simp only [List.length_take] at hk
     exact h1 k (by lia) (by lia)
 
-end Numeric
-
-namespace Numeric.NDArray
-
 /-- Counting with a fold from `n` adds the number of entries for which `p` holds. -/
-theorem foldl_count_eq {β : Type u} (p : β → Bool) (l : List β) (n : Nat) :
+theorem foldl_ite_add_one_eq_add_countP {β : Type u} (p : β → Bool) (l : List β) (n : Nat) :
     l.foldl (fun c x => if p x then c + 1 else c) n = n + l.countP p := by
   induction l generalizing n with
   | nil => simp
@@ -651,22 +634,16 @@ theorem foldl_count_eq {β : Type u} (p : β → Bool) (l : List β) (n : Nat) :
     simp only [List.foldl_cons, ih, List.countP_cons]
     split <;> lia
 
-end Numeric.NDArray
-
-namespace Numeric
-
-theorem set_concat_of_eq {γ : Type v} {L : List γ} {i : Nat} (h : i = L.length) (a x : γ) :
-    (L ++ [a]).set i x = L ++ [x] := by
+/-- Writing `x` at the last position of `L ++ [a]` gives `L ++ [x]`. -/
+theorem set_append_singleton_of_eq_length {γ : Type v} {L : List γ} {i : Nat} (h : i = L.length)
+    (a x : γ) : (L ++ [a]).set i x = L ++ [x] := by
   subst h
   induction L with
   | nil => rfl
   | cons y L ih => simp [ih]
 
-end Numeric
-
-namespace Numeric.Storage
-
-theorem ofFn_rev {γ : Type v} (M : List γ) (r : Nat) (hr : r = M.length) (g : Nat → γ)
+/-- The list of `g (r - 1 - j)` for `j < r` is `M` when `g` reads `M` backwards. -/
+theorem ofFn_sub_one_sub_eq {γ : Type v} (M : List γ) (r : Nat) (hr : r = M.length) (g : Nat → γ)
     (hg : ∀ i (hi : i < r), g i = M.reverse[i]'(by simp; lia)) :
     List.ofFn (fun j : Fin r => g (r - 1 - j)) = M := by
   apply List.ext_getElem (by simp [hr])
@@ -676,22 +653,15 @@ theorem ofFn_rev {γ : Type v} (M : List γ) (r : Nat) (hr : r = M.length) (g : 
   congr 1
   simp at h1; lia
 
-end Numeric.Storage
-
-namespace Numeric
-
+/-- Sorting the entries with their positions by the entries, then dropping the positions, sorts
+the entries. -/
 theorem map_fst_mergeSort_zipIdx (le : α → α → Bool) (l : List α) :
     (l.zipIdx.mergeSort fun p q => le p.1 q.1).map (·.1) = l.mergeSort le := by
   rw [List.map_mergeSort (s := le) (fun _ _ _ _ => rfl), List.zipIdx_map_fst]
 
-theorem getElem_snd_of_mem_zipIdx {l : List α} {p : α × Nat} (h : p ∈ l.zipIdx) :
-    ∃ hp : p.2 < l.length, l[p.2] = p.1 := by
-  obtain ⟨x, i⟩ := p
-  exact ⟨(List.mem_zipIdx' h).1, (List.mem_zipIdx' h).2.symm⟩
-
 /-- Two entries of a list, in order, form a sublist. -/
-theorem pair_sublist {β : Type v} (l : List β) {p q : Nat} (hpq : p < q) (hq : q < l.length) :
-    [l[p], l[q]].Sublist l := by
+theorem pair_getElem_sublist {β : Type v} (l : List β) {p q : Nat} (hpq : p < q)
+    (hq : q < l.length) : [l[p], l[q]].Sublist l := by
   have hp : l[p] ∈ l.take q := List.mem_take_iff_getElem.2 ⟨p, by grind, rfl⟩
   have h2 : [l[q]].Sublist (l.drop q) := by
     rw [List.drop_eq_getElem_cons hq]; exact (List.nil_sublist _).cons_cons _
@@ -705,14 +675,18 @@ theorem mergeSort_eq_merge_take_drop {α : Type u} (le : α → α → Bool) (l 
   conv => lhs; rw [← List.take_append_drop ((l.length + 1) / 2) l]
   exact List.mergeSort_append _ _ (by simp; lia) (by simp; lia)
 
-theorem mergeSort_three {α : Type u} (le : α → α → Bool) (x y z : α) : [x, y, z].mergeSort le =
+/-- `List.mergeSort` of three entries, by cases on their comparisons: the counterpart of core's
+`List.mergeSort_pair`. -/
+theorem mergeSort_triple {α : Type u} (le : α → α → Bool) (x y z : α) : [x, y, z].mergeSort le =
     if le x y then (if le x z then (if le y z then [x, y, z] else [x, z, y]) else [z, x, y])
     else (if le y z then (if le x z then [y, x, z] else [y, z, x]) else [z, y, x]) := by
   rw [show [x, y, z] = [x, y] ++ [z] from rfl, List.mergeSort_append _ _ (by simp) (by simp),
     List.mergeSort_pair, List.mergeSort_singleton]
   cases hxy : le x y <;> cases hxz : le x z <;> cases hyz : le y z <;> simp [hxz, hyz]
 
-theorem filterMap_congr' {α : Type u} {β : Type v} {f g : α → Option β} {l : List α}
+/-- `List.filterMap` depends only on the values of the function on the entries of the list: the
+counterpart of core's `List.map_congr_left`. -/
+theorem filterMap_congr_left {α : Type u} {β : Type v} {f g : α → Option β} {l : List α}
     (h : ∀ x ∈ l, f x = g x) : l.filterMap f = l.filterMap g := by
   induction l with
   | nil => rfl
@@ -720,12 +694,8 @@ theorem filterMap_congr' {α : Type u} {β : Type v} {f g : α → Option β} {l
     rw [List.filterMap_cons, List.filterMap_cons, h x List.mem_cons_self,
       ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
 
-end Numeric
-
-namespace Numeric.Storage
-
 /-- Merging after a prefix of the first run that comes before the head `y` of the second run. -/
-theorem merge_append_of_le {le : α → α → Bool} {P Q ys : List α} {y : α}
+theorem merge_append_cons_of_forall_le {le : α → α → Bool} {P Q ys : List α} {y : α}
     (h : ∀ x ∈ P, le x y = true) :
     List.merge (P ++ Q) (y :: ys) le = P ++ List.merge Q (y :: ys) le := by
   induction P with
@@ -735,26 +705,15 @@ theorem merge_append_of_le {le : α → α → Bool} {P Q ys : List α} {y : α}
       ih (fun z hz => h z (List.mem_cons_of_mem _ hz))]
     rfl
 
-end Numeric.Storage
-
-namespace Numeric
-
-theorem insertIdx_getD {i : List Nat} {axis : Nat} (x : Nat) (h : axis ≤ i.length) :
+/-- The entry at position `axis ≤ i.length` of `i.insertIdx axis x` is `x`. -/
+theorem getD_insertIdx_self {i : List Nat} {axis : Nat} (x : Nat) (h : axis ≤ i.length) :
     (i.insertIdx axis x).getD axis 0 = x := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [List.length_insertIdx, h]; lia)]
+  rw [List.getD_eq_getElem?_getD,
+    List.getElem?_eq_getElem (by simp [List.length_insertIdx, h]; lia)]
   simp
 
-theorem insertIdx_eq_take_drop {β : Type u} {l : List β} {i : Nat} (x : β) (h : i ≤ l.length) :
-    l.insertIdx i x = l.take i ++ x :: l.drop i := by
-  induction l generalizing i with
-  | nil => cases i <;> simp_all
-  | cons y l ih =>
-    cases i with
-    | zero => simp
-    | succ i => simp [List.insertIdx_succ_cons, ih (by simpa using h)]
-
 /-- A fold with a function that returns one of its arguments returns an element of the list. -/
-theorem foldl_mem_of_select (f : α → α → α) (hf : ∀ a b, f a b = a ∨ f a b = b) (x : α)
+theorem foldl_mem_cons_of_eq_or_eq (f : α → α → α) (hf : ∀ a b, f a b = a ∨ f a b = b) (x : α)
     (xs : List α) : xs.foldl f x ∈ x :: xs := by
   induction xs generalizing x with
   | nil => simp
@@ -764,13 +723,11 @@ theorem foldl_mem_of_select (f : α → α → α) (hf : ∀ a b, f a b = a ∨ 
     simp only [List.mem_cons] at this ⊢
     rcases hf x y with h | h <;> rw [h] at this ⊢ <;> rcases this with h' | h' <;> simp [h']
 
-end Numeric
-
-namespace Numeric.NDArray
-
-theorem set_eq_take_append_drop {l : List Nat} {k : Nat} (hk : k < l.length) (x : Nat) :
-    l.set k x = l.take k ++ [x] ++ l.drop (k + 1) := by
+/-- Writing `x` at a position `k < l.length` puts it between the first `k` entries and the entries
+after `k`. -/
+theorem set_eq_take_append_singleton_append_drop {l : List Nat} {k : Nat} (hk : k < l.length)
+    (x : Nat) : l.set k x = l.take k ++ [x] ++ l.drop (k + 1) := by
   rw [List.set_eq_take_append_cons_drop]
   simp [hk]
 
-end Numeric.NDArray
+end List

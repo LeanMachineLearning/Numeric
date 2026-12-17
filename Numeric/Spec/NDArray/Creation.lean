@@ -52,7 +52,7 @@ theorem InBounds.eq_singleton {j : List Nat} {n : Nat} (h : InBounds j [n]) :
 
 theorem getLast_dropLast_eq_getD {s : Shape} (hs : 2 ≤ s.length) (h : s.dropLast ≠ []) :
     s.dropLast.getLast h = s.getD (s.length - 2) 0 := by
-  have := dropLast_getLast?_getD_eq_getD hs
+  have := List.getD_getLast?_dropLast hs
   rwa [List.getLast?_eq_some_getLast h, Option.getD_some] at this
 
 namespace NDArray
@@ -486,8 +486,8 @@ theorem flatIndex_row_col {s : Shape} (h : 2 ≤ s.length) {j : List Nat} (hj : 
   obtain ⟨hq, hl⟩ := flatIndex_div_mod_getLast hr hj
   obtain ⟨hjdl, -, -⟩ := inBounds_dropLast_append hr hj
   obtain ⟨-, hrow⟩ := flatIndex_div_mod_getLast hdl hjdl
-  rw [getLast_dropLast_eq_getD h, dropLast_getLast?_getD_eq_getD (by lia)] at hrow
-  rw [getLast?_getD_eq_getD] at hl
+  rw [getLast_dropLast_eq_getD h, List.getD_getLast?_dropLast (by lia)] at hrow
+  rw [List.getD_getLast?] at hl
   rw [hq, hrow, hl, hjl]
   exact ⟨rfl, rfl⟩
 

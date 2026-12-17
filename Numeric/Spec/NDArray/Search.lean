@@ -83,7 +83,7 @@ for which `q` holds. -/
 theorem bisect_eq_countP {xs : Array α} {q : α → Bool} (hq : IsPrefixPred xs q) :
     bisect xs q 0 xs.size (Nat.le_refl _) = xs.toList.countP q := by
   obtain ⟨-, h2, h3, h4⟩ := bisect_spec hq 0 xs.size (Nat.le_refl _) (Nat.zero_le _)
-  refine (countP_eq_of_prefix (by simpa using h2) (fun k hk hkr => ?_) (fun k hk hrk => ?_)).symm
+  refine (List.countP_eq_of_forall_lt_of_forall_ge (by simpa using h2) (fun k hk hkr => ?_) (fun k hk hrk => ?_)).symm
   · have := h3 k (by simpa using hk) (Nat.zero_le _) hkr
     simpa using this
   · have := h4 k (by simpa using hk) hrk (by simpa using hk)
@@ -309,7 +309,7 @@ theorem numpySearch?_eq_countP {n : Nat} {get : Nat → Option α} (g : Nat → 
     obtain ⟨h1, h2, h3⟩ := searchLoop_spec g q n hq n 0 (by lia) (by lia) (by simp)
       (fun i hi hin => by lia)
     congr 1
-    refine (countP_eq_of_prefix (by simpa using h1) (fun k hk hkr => ?_)
+    refine (List.countP_eq_of_forall_lt_of_forall_ge (by simpa using h1) (fun k hk hkr => ?_)
       (fun k hk hrk => ?_)).symm
     · simpa using h2 k hkr
     · simpa using h3 k hrk (by simpa using hk)
@@ -734,7 +734,7 @@ theorem getElem_countNonzeroBy (p : α → Bool) (a : NDArray α) (m : List Bool
     rw [countNonzeroBy, reduceFold_eq]
   rw [getElem_congr_coll e]
   refine (getElem_reduce _ a m hm keepdims j _).trans ?_
-  rw [foldl_eq, ← Array.foldl_toList, foldl_count_eq, Nat.zero_add]
+  rw [foldl_eq, ← Array.foldl_toList, List.foldl_ite_add_one_eq_add_countP, Nat.zero_add]
   rfl
 
 /-- `countNonzero?` succeeds exactly on valid axes: in range and not repeated (`axisMask`). -/

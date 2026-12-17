@@ -68,7 +68,7 @@ theorem permuteSource_range {n : Nat} {x : List Nat} (hx : x.length = n) :
   apply List.ext_getElem (by simp [NDArray.permuteSource, hx])
   intro k h1 h2
   have hk : k < n := by simpa [NDArray.permuteSource] using h1
-  simp [NDArray.permuteSource, idxOf_range hk, List.getD_eq_getElem?_getD,
+  simp [NDArray.permuteSource, List.idxOf_range hk, List.getD_eq_getElem?_getD,
     List.getElem?_eq_getElem h2]
 
 theorem diagOtherShape_last {s : Shape} {i : Nat} (hs : s.length = i + 2) :

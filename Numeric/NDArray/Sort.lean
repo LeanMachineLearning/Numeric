@@ -496,7 +496,7 @@ theorem lane_eq_ofFn (a : NDArray α) (axis : Nat) {i : List Nat}
     (hi : InBounds i (a.shape.eraseIdx axis)) :
     a.lane axis i =
       List.ofFn fun k : Fin (a.shape.getD axis 0) => a[i.insertIdx axis k]'(select_inBounds k.2 hi) :=
-  filterMap_range_eq_ofFn _ _ fun _ => getElem?_pos a _ _
+  List.filterMap_range_eq_ofFn _ _ fun _ => getElem?_pos a _ _
 
 theorem length_lane (a : NDArray α) (axis : Nat) {i : List Nat}
     (hi : InBounds i (a.shape.eraseIdx axis)) : (a.lane axis i).length = a.shape.getD axis 0 := by

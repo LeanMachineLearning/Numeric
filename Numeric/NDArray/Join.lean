@@ -308,7 +308,7 @@ theorem stack_size {as : List (NDArray α)} {s : Shape} (hs : ∀ a ∈ as, a.sh
     Shape.size (s.take axis) *
       ((rowSrcs _ (fun _ => Shape.size (s.drop axis)) as (stack_le hs axis)).map (·.len)).sum =
         Shape.size (s.insertIdx axis as.length) := by
-  rw [map_len_rowSrcs, sum_map_const, insertIdx_eq_take_cons_drop hax, size_append, size_cons]
+  rw [map_len_rowSrcs, sum_map_const, List.insertIdx_eq_take_append_cons_drop hax, size_append, size_cons]
 
 /-- Stacks the arrays `as`, all of shape `s`, along a new axis at position `axis`: the result at `j`
 is the entry of the array `j[axis]` at `j` without its coordinate `axis`. Each array is read as rows
@@ -370,8 +370,8 @@ theorem dot_insertIdx {j : List Nat} {cs : List Int} {axis k : Nat} (hax : axis 
     (hj : j.length + 1 = cs.length) :
     dot (j.insertIdx axis k) cs = (k : Int) * cs[axis] + dot j (cs.eraseIdx axis) := by
   have hl : (j.take axis).length = (cs.take axis).length := by simp; lia
-  rw [insertIdx_eq_take_cons_drop (by lia), List.eraseIdx_eq_take_drop_succ]
-  conv => lhs; rw [← take_append_getElem_cons_drop cs hax]
+  rw [List.insertIdx_eq_take_append_cons_drop (by lia), List.eraseIdx_eq_take_drop_succ]
+  conv => lhs; rw [← List.take_append_getElem_cons_drop cs hax]
   conv => rhs; rw [← List.take_append_drop axis j]
   rw [dot_append hl, dot_append hl, dot_cons_cons]
   lia

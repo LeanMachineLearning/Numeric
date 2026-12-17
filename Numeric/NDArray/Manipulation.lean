@@ -103,7 +103,7 @@ end NDArray
 
 theorem size_take_mul_drop {s : Shape} {k : Nat} (hk : k < s.length) :
     size (s.take k) * (s[k] * size (s.drop (k + 1))) = size s := by
-  conv => rhs; rw [← take_append_getElem_cons_drop s hk]
+  conv => rhs; rw [← List.take_append_getElem_cons_drop s hk]
   rw [size_append, size_cons]
 
 theorem size_gatherAxis {s mid t : Shape} {k : Nat} (ht : t = s.take k ++ (mid ++ s.drop (k + 1))) :
@@ -316,7 +316,7 @@ theorem dot_eraseIdx : ∀ (k : Nat) (j : List Nat) (cs : List Int), k ≤ cs.le
 
 theorem size_insertIdx_one {s : Shape} {k : Nat} (hk : k ≤ s.length) :
     Shape.size (s.insertIdx k 1) = s.size := by
-  rw [insertIdx_eq_take_cons_drop hk, size_append, size_cons, Nat.one_mul, ← size_append,
+  rw [List.insertIdx_eq_take_append_cons_drop hk, size_append, size_cons, Nat.one_mul, ← size_append,
     List.take_append_drop]
 
 /-- Inserts an axis of length `1` at position `k`. The entries keep their row-major order: this is a

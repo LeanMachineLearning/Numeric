@@ -1299,9 +1299,9 @@ theorem permuteSource_erase_range_append {n p : Nat} (hp : p < n) {i : List Nat}
   refine permuteSource_eq_of (isPermutation_erase_range_append hp) (by simp; lia) hl ?_
   intro k hk
   by_cases hk' : k < n - 1
-  · have hkl : k < ((List.range n).erase p).length := by rw [length_erase_range hp]; exact hk'
+  · have hkl : k < ((List.range n).erase p).length := by rw [List.length_erase_range hp]; exact hk'
     simp only [List.getElem_append_left hkl, List.getElem_append_left (show k < i.length by lia)]
-    rw [getElem_congr_idx (getElem_erase_range hp hkl)]
+    rw [getElem_congr_idx (List.getElem_erase_range hp hkl)]
     split
     · rename_i h
       exact List.getElem_insertIdx_of_lt h _
@@ -1310,9 +1310,9 @@ theorem permuteSource_erase_range_append {n p : Nat} (hp : p < n) {i : List Nat}
       simp
   · have e : k = n - 1 := by lia
     subst e
-    have hP : ((List.range n).erase p ++ [p])[n - 1]'(by simp [length_erase_range hp]) = p := by
-      rw [List.getElem_append_right (by rw [length_erase_range hp]; exact Nat.le_refl _)]
-      simp [length_erase_range hp]
+    have hP : ((List.range n).erase p ++ [p])[n - 1]'(by simp [List.length_erase_range hp]) = p := by
+      rw [List.getElem_append_right (by rw [List.length_erase_range hp]; exact Nat.le_refl _)]
+      simp [List.length_erase_range hp]
     have hx : (i ++ [t])[n - 1]'(by simp; lia) = t := by
       rw [List.getElem_append_right (by lia)]; simp [hi]
     rw [getElem_congr_idx hP, hx]
@@ -1329,9 +1329,9 @@ theorem permuteSource_cons_erase_range {n p : Nat} (hp : p < n) {j : List Nat}
   cases k with
   | zero => exact List.getElem_insertIdx_self _
   | succ k =>
-    have hkl : k < ((List.range n).erase p).length := by rw [length_erase_range hp]; lia
+    have hkl : k < ((List.range n).erase p).length := by rw [List.length_erase_range hp]; lia
     simp only [List.getElem_cons_succ]
-    rw [getElem_congr_idx (getElem_erase_range hp hkl)]
+    rw [getElem_congr_idx (List.getElem_erase_range hp hkl)]
     split
     · rename_i h
       exact List.getElem_insertIdx_of_lt h _
@@ -1342,10 +1342,10 @@ theorem permuteSource_cons_erase_range {n p : Nat} (hp : p < n) {j : List Nat}
 /-- The lengths of the axes other than `p`. -/
 theorem map_erase_range {s : Shape} {p : Nat} (hp : p < s.length) :
     ((List.range s.length).erase p).map (s.getD · 0) = s.eraseIdx p := by
-  apply List.ext_getElem (by simp [length_erase_range hp, List.length_eraseIdx, hp])
+  apply List.ext_getElem (by simp [List.length_erase_range hp, List.length_eraseIdx, hp])
   intro k h1 h2
-  rw [List.getElem_map, getElem_erase_range hp (by simpa using h1), List.getElem_eraseIdx]
-  have hk : k < s.length - 1 := by simpa [length_erase_range hp] using h1
+  rw [List.getElem_map, List.getElem_erase_range hp (by simpa using h1), List.getElem_eraseIdx]
+  have hk : k < s.length - 1 := by simpa [List.length_erase_range hp] using h1
   split
   · simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (show k < s.length by lia)]
   · simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (show k + 1 < s.length by lia)]
@@ -1473,7 +1473,7 @@ variable {α : Type u} [Storage α]
 theorem moveaxisPerm_last {n k : Nat} (hk : k < n) :
     moveaxisPerm n k (n - 1) = (List.range n).erase k ++ [k] := by
   unfold moveaxisPerm
-  exact insertIdx_eq_append (length_erase_range hk) k
+  exact List.insertIdx_eq_append_singleton (List.length_erase_range hk) k
 
 theorem permuteDims_congr (a : NDArray α) {p q : List Nat} (h : p = q) (hp : IsPermutation p a.ndim) :
     a.permuteDims p hp = a.permuteDims q (h ▸ hp) := by
@@ -1487,7 +1487,7 @@ theorem moveaxisLast?_eq (a : NDArray α) {k : Nat} (hk : k < a.ndim) :
   split
   · rename_i h
     have e : (List.range a.ndim).erase k ++ [k] = List.range a.ndim := by
-      rw [show k = a.ndim - 1 by lia]; exact erase_range_append_last (by lia)
+      rw [show k = a.ndim - 1 by lia]; exact List.erase_range_sub_one_append_singleton (by lia)
     rw [permuteDims_congr a e, permuteDims_range]
   · simp only [moveaxis?, permuteDims?, moveaxisPerm_last hk, isPermutation_erase_range_append hk,
       hk, show a.ndim - 1 < a.ndim by lia, and_self, ↓reduceIte, ↓reduceDIte]
@@ -1723,7 +1723,7 @@ theorem vecdotCore?_eq_ofFn [Add α] [Mul α] [Zero α] (a b : NDArray α) {axis
           rw [sa, size_append, size_append]; simp)) := by
       have e : a'.shape.insertIdx (a'.ndim - 1) 1 = a.shape.eraseIdx ka ++ [1, a.shape.getD ka 0] := by
         rw [show a'.ndim - 1 = (a.shape.eraseIdx ka).length by simp [ndim, sa], sa,
-          insertIdx_append_singleton]
+          List.insertIdx_length_append_singleton]
       rw [e, reshape?_map_ofNat]
     have e2 : b'.reshape? ((b'.shape ++ [1]).map Int.ofNat) =
         some (b'.reshape (b.shape.eraseIdx kb ++ [a.shape.getD ka 0, 1]) (by
@@ -1828,7 +1828,7 @@ theorem vecdotCore?_eq_none [Add α] [Mul α] [Zero α] (a b : NDArray α) {axis
       have e : a'.shape.insertIdx (a'.ndim - 1) 1 =
           a.shape.eraseIdx ka ++ [1, a.shape.getD ka 0] := by
         rw [show a'.ndim - 1 = (a.shape.eraseIdx ka).length by simp [ndim, sa], sa,
-          insertIdx_append_singleton]
+          List.insertIdx_length_append_singleton]
       rw [e, reshape?_map_ofNat]
     have e2 : b'.reshape? ((b'.shape ++ [1]).map Int.ofNat) =
         some (b'.reshape (b.shape.eraseIdx kb ++ [b.shape.getD kb 0, 1]) (by

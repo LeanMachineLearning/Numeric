@@ -431,7 +431,7 @@ theorem foldFirstList_mem (f : α → α → α) (hf : ∀ a b, f a b = a ∨ f 
     {l : List α} (hl : l ≠ []) : foldFirstList f init l ∈ l := by
   cases l with
   | nil => contradiction
-  | cons x xs => exact foldl_mem_of_select f hf x xs
+  | cons x xs => exact List.foldl_mem_cons_of_eq_or_eq f hf x xs
 
 end Lists
 
@@ -1818,7 +1818,7 @@ theorem inBounds_set_parts {s : Shape} {k x : Nat} (hk : k < s.length) {j : List
   have hjk := lt_length_of_inBounds_set hk hj
   have hl := hj.length_eq
   rw [List.length_set] at hl
-  rw [set_eq_take_append_drop hk, eq_take_append_getElem_drop hjk] at hj
+  rw [List.set_eq_take_append_singleton_append_drop hk, eq_take_append_getElem_drop hjk] at hj
   exact ⟨(hj.append_left (by simp; lia)).append_left (by simp; lia), hj.append_right (by simp; lia)⟩
 
 /-- The position of a multi-index of `s.set k x`: its coordinates before `k`, at `k` and after `k`
@@ -1831,7 +1831,7 @@ theorem flatIndex_set_block {s : Shape} {k : Nat} (hk : k < s.length) (x : Nat) 
   have hjk := lt_length_of_inBounds_set hk hj
   have hl := hj.length_eq
   rw [List.length_set] at hl
-  conv => lhs; rw [set_eq_take_append_drop hk, eq_take_append_getElem_drop hjk]
+  conv => lhs; rw [List.set_eq_take_append_singleton_append_drop hk, eq_take_append_getElem_drop hjk]
   rw [flatIndex_append (by simp; lia), flatIndex_append (by simp; lia)]
   simp [blockInner]
 

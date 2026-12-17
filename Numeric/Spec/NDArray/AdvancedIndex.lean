@@ -614,8 +614,8 @@ theorem flatIndex_axis_split {s : Shape} {axis : Nat} (hax : axis < s.length) {i
     flatIndex s i = (flatIndex (s.take axis) (i.take axis) * s.getD axis 0 + i.getD axis 0) *
       Shape.size (s.drop (axis + 1)) + flatIndex (s.drop (axis + 1)) (i.drop (axis + 1)) := by
   have hl : axis < i.length := by rw [hi.length_eq]; exact hax
-  have hs := take_append_getElem_cons_drop s hax
-  have hi' := take_append_getElem_cons_drop i hl
+  have hs := List.take_append_getElem_cons_drop s hax
+  have hi' := List.take_append_getElem_cons_drop i hl
   have hlen : (i.take axis).length = (s.take axis).length := by simp; lia
   conv => lhs; rw [← hs, ← hi']
   rw [flatIndex_append hlen, flatIndex_cons_cons, size_cons,
@@ -1143,7 +1143,7 @@ theorem isSome_maskIndex?_iff {a : NDArray α} {mask : NDArray Bool} :
       have := congrArg List.length h; simp [ndim] at this; lia
     refine ⟨hl, ?_⟩
     rw [show mask.shape.length = mask.ndim from rfl, h]
-    exact all_zip_self _
+    exact List.all_zip_self_beq_or_beq_zero _
   · split
     · rename_i hc
       simp only [Option.isSome_some, true_iff, maskCompatible, Bool.and_eq_true, decide_eq_true_eq]

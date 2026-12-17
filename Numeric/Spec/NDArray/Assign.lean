@@ -214,7 +214,7 @@ theorem ixOne_bool {x : NDArray Bool} (h1 : x.ndim = 1) (m k : Nat) :
 theorem isSome_ix?_iff (args : List AnyNDArray) :
     (ix? args).isSome ↔ ∀ a ∈ args, a.arr.ndim = 1 := by
   unfold ix?
-  rw [isSome_mapM_iff]
+  rw [List.isSome_mapM_iff]
   constructor
   · intro h a ha
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
@@ -231,7 +231,7 @@ theorem ix?_eq_some_iff {args outs : List AnyNDArray} :
     ix? args = some outs ↔ ∃ h : outs.length = args.length, ∀ (k : Nat) (hk : k < args.length),
       ixOne args.length k args[k] = some (outs[k]'(h ▸ hk)) := by
   unfold ix?
-  rw [mapM_eq_some_iff]
+  rw [List.mapM_eq_some_iff]
   simp
 
 end AnyNDArray
@@ -326,7 +326,7 @@ theorem putPosition_of_mapM {mode : PutMode} {n : Nat} {ind : List Int} {ps : Li
     (hps : ind.mapM (putPosition mode n) = some ps) :
     ∃ h : ps.length = ind.length, ∀ (r : Nat) (hr : r < ind.length),
       putPosition mode n ind[r] = some (ps[r]'(h ▸ hr)) :=
-  mapM_eq_some_iff.1 hps
+  List.mapM_eq_some_iff.1 hps
 
 /-- `putPosition` fails only in the mode `raise`, on a position outside `[-n, n)`. -/
 theorem isSome_putPosition_iff {mode : PutMode} {n : Nat} {i : Int} :
@@ -366,7 +366,7 @@ theorem isSome_put?_iff {a v : NDArray α} {ind : List Int} {mode : PutMode} :
       by_cases hv : v.shape.size = 0
       · simp [hv]
       · simp only [hv, ↓reduceIte, false_or]
-        have := isSome_mapM_iff (f := putPosition mode a.shape.size) (l := ind)
+        have := List.isSome_mapM_iff (f := putPosition mode a.shape.size) (l := ind)
         simp only [isSome_putPosition_iff] at this
         rw [← this]
         split <;> simp_all
@@ -522,7 +522,7 @@ theorem getElem_of_place? {a b : NDArray α} {mask : NDArray Bool} {vals : NDArr
       split
       · rename_i hm
         have hp := lt_of_getD_eq_true hm
-        obtain ⟨hl, he⟩ := getElem_filter_range_count (P := fun q => mask.toArray.getD q false) hp hm
+        obtain ⟨hl, he⟩ := List.getElem_filter_range_length_filter_range (P := fun q => mask.toArray.getD q false) hp hm
         have hnd : ((List.range mask.toArray.size).filter fun q => mask.toArray.getD q false).Nodup :=
           List.nodup_range.filter _
         refine (_root_.getElem_congr_idx he.symm).trans ?_

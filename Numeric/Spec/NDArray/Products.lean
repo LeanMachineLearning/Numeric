@@ -407,7 +407,7 @@ theorem getElem_dot? [Add α] [Mul α] [Zero α] {a b c : NDArray α} (h : a.dot
   congr 1
   funext acc k
   congr 2
-  exact getElem_congr (insertIdx_eq_append hil _) _
+  exact getElem_congr (List.insertIdx_eq_append_singleton hil _) _
 
 /-- The shape of `dot?` of an array `a` with at least one axis and a vector: the axes of `a` but
 the last. -/
@@ -566,8 +566,8 @@ theorem getElem_inner? [Add α] [Mul α] [Zero α] {a b c : NDArray α} (h : a.i
   congr 1
   funext acc k
   congr 2
-  · exact getElem_congr (insertIdx_eq_append hil _) _
-  · exact getElem_congr (insertIdx_eq_append hjl _) _
+  · exact getElem_congr (List.insertIdx_eq_append_singleton hil _) _
+  · exact getElem_congr (List.insertIdx_eq_append_singleton hjl _) _
 
 /-! #### `vdot` -/
 

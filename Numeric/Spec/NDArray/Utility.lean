@@ -60,7 +60,7 @@ theorem diffStep_inBounds {a : NDArray α} {ax : Nat} (hax : ax < a.shape.length
   have hjl : j.length = a.shape.length := by rw [hj.length_eq, List.length_set]
   have := hj.set_set (k := ax) (x := j.getD ax 0) (n := a.shape[ax]'hax)
     (by have := diffStep_getD_lt hax hj; lia)
-  simpa only [List.set_getElem_self, getD_eq_getElem' (show ax < j.length by rw [hjl]; exact hax)]
+  simpa only [List.set_getElem_self, ← List.getElem_eq_getD (h := show ax < j.length by rw [hjl]; exact hax) 0]
     using this
 
 /-- The entry of `diffStep f a ax` at `j` is `f` of the entries of `a` at the positions `j[ax] + 1`
@@ -82,7 +82,7 @@ theorem getElem_diffStep (f : α → α → α) (a : NDArray α) (ax : Nat) (hax
         Shape.size (a.shape.drop (ax + 1))) + (j.getD ax 0 * Shape.size (a.shape.drop (ax + 1)) +
         flatIndex (a.shape.drop (ax + 1)) (j.drop (ax + 1))) := by
     conv => lhs; rw [← List.set_getElem_self haxj]
-    rw [flatIndex_set_set hax' hjl, getD_eq_getElem' haxj, Nat.add_assoc]
+    rw [flatIndex_set_set hax' hjl, ← List.getElem_eq_getD (h := haxj) 0, Nat.add_assoc]
   have hsucc : flatIndex a.shape (j.set ax (j.getD ax 0 + 1)) =
       flatIndex (a.shape.take ax) (j.take ax) * (a.shape[ax] * Shape.size (a.shape.drop (ax + 1))) +
         Shape.size (a.shape.drop (ax + 1)) + (j.getD ax 0 * Shape.size (a.shape.drop (ax + 1)) +
@@ -96,8 +96,8 @@ theorem getElem_diffStep (f : α → α → α) (a : NDArray α) (ax : Nat) (hax
         (j.getD ax 0 * Shape.size (a.shape.drop (ax + 1)) +
         flatIndex (a.shape.drop (ax + 1)) (j.drop (ax + 1))) := by
     have := flatIndex_set_set hax' hjl (a.shape[ax]) (j.getD ax 0)
-    simp only [List.set_getElem_self, getD_eq_getElem' haxj] at this
-    rw [this, getD_eq_getElem' haxj, Nat.add_assoc]
+    simp only [List.set_getElem_self, ← List.getElem_eq_getD (h := haxj) 0] at this
+    rw [this, ← List.getElem_eq_getD (h := haxj) 0, Nat.add_assoc]
   have hm : j.getD ax 0 * Shape.size (a.shape.drop (ax + 1)) +
       flatIndex (a.shape.drop (ax + 1)) (j.drop (ax + 1)) <
       (a.shape[ax] - 1) * Shape.size (a.shape.drop (ax + 1)) := by

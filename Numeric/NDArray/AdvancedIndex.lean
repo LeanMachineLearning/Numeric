@@ -137,7 +137,7 @@ theorem take_inBounds {a : NDArray α} {ind : NDArray Int} {axis : Nat} (hax : a
   obtain ⟨h1, -, h3⟩ := takeShape_parts hax' hj
   have hw := h.wrapIndex_lt hm
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax', Option.getD_some] at hw ⊢
-  conv => rhs; rw [← take_append_getElem_cons_drop a.shape hax']
+  conv => rhs; rw [← List.take_append_getElem_cons_drop a.shape hax']
   exact inBounds_append h1 ⟨hw, h3⟩
 
 theorem IndicesIn.wrapIndex_lt_toArray {ind : NDArray Int} {n : Nat} (h : IndicesIn ind n) {i : Nat}

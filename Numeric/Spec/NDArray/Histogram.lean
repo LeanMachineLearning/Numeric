@@ -75,7 +75,7 @@ theorem sum_counts (xs : List Nat) (len : Nat) : (counts xs len).toList.sum = xs
 /-- `bincountLength` is above every value. -/
 theorem lt_bincountLength {xs : List Nat} {v : Nat} (hv : v ∈ xs) (minlength : Nat) :
     v < bincountLength xs minlength := by
-  have := lt_foldl_max_succ xs 0 (Or.inl hv)
+  have := List.lt_foldl_max_add_one xs 0 (Or.inl hv)
   simp only [bincountLength]
   lia
 
@@ -689,8 +689,8 @@ theorem histOuterInt_none_of_ne_nil {vs : List Int} (hv : vs ≠ []) :
     cases vs with
     | nil => exact absurd rfl hv
     | cons v rest => exact ⟨v, rest, rfl⟩
-  obtain ⟨h1, h2⟩ := foldl_minInt_spec rest v
-  obtain ⟨h3, h4⟩ := foldl_maxInt_spec rest v
+  obtain ⟨h1, h2⟩ := List.foldl_ite_lt_mem_and_le rest v
+  obtain ⟨h3, h4⟩ := List.foldl_ite_gt_mem_and_le rest v
   exact ⟨_, h1, _, h3, fun w hw => ⟨h2 w hw, h4 w hw⟩, rfl⟩
 
 /-! ### The bin of an entry -/

@@ -105,17 +105,18 @@ list. -/
 theorem getElem_getElem_argsortList {k : Nat} (hk : k < (argsortList le l).length) :
     l[(argsortList le l)[k]]'(argsortList_lt le l hk) = (l.mergeSort le)[k]'(by simpa using hk) := by
   have hk' : k < (l.zipIdx.mergeSort fun p q => le p.1 q.1).length := by simpa using hk
-  obtain ⟨_, h⟩ := getElem_snd_of_mem_zipIdx (List.mem_mergeSort.1 (List.getElem_mem hk'))
+  obtain ⟨_, h⟩ := List.mem_zipIdx' (List.mem_mergeSort.1 (List.getElem_mem hk'))
+  simp only [List.get_eq_getElem] at h
   simp only [argsortList, List.getElem_map]
-  rw [h]
-  simp only [← map_fst_mergeSort_zipIdx le l, List.getElem_map]
+  rw [← h]
+  simp only [← List.map_fst_mergeSort_zipIdx le l, List.getElem_map]
 
 /-- `argsortList` is stable: when `p < q` and `l[p]` comes before `l[q]` for `le` (for instance,
 when they compare as equal), position `p` comes before position `q`. -/
 theorem sublist_argsortList (trans : ∀ a b c : α, le a b → le b c → le a c)
     (total : ∀ a b : α, le a b || le b a) {p q : Nat} (hpq : p < q) (hq : q < l.length)
     (h : le (l[p]'(by lia)) l[q]) : [p, q].Sublist (argsortList le l) := by
-  have hsub := pair_sublist l.zipIdx hpq (by simpa using hq)
+  have hsub := List.pair_getElem_sublist l.zipIdx hpq (by simpa using hq)
   have := List.pair_sublist_mergeSort (le := fun p q : α × Nat => le p.1 q.1)
     (fun a b c hab hbc => trans _ _ _ hab hbc) (fun a b => total _ _) (by simpa using h) hsub
   have := this.map (·.2)
@@ -200,7 +201,7 @@ theorem merge_skip {le : α → α → Bool} {lo n s m p : Nat} {C2 C3 C4 : Arra
     seg_congr fun q _ _ => by rw [h4f q (by lia), h3f q (by lia)]
   have hy : lo + m < C2.size := by lia
   rw [e1, e3, h4s, e2, seg_eq_cons hy (show n - m = (n - m - 1) + 1 by lia),
-    merge_append_of_le]
+    List.merge_append_cons_of_forall_le]
   intro x hx
   obtain ⟨k, hkx⟩ := List.mem_iff_getElem?.1 hx
   rw [getElem?_seg] at hkx
@@ -227,7 +228,7 @@ theorem sortSeg_combine {le : α → α → Bool} {lo n s m k1 k2 : Nat} {B0 C1 
   refine ⟨fun p hp hs => ?_, ?_⟩
   · rw [h4f p hp hs, h2f p (by lia) (by lia), h1f p (by lia) (by lia)]
   · have hl : (seg B0 lo n).length = n := length_seg hsz
-    rw [h4s, mergeSort_eq_merge_take_drop le, hl, hm, seg_take hm1, seg_drop, ← h1s]
+    rw [h4s, List.mergeSort_eq_merge_take_drop le, hl, hm, seg_take hm1, seg_drop, ← h1s]
     congr 1
     · apply seg_congr; intro p _ _; exact h2f p (by lia) (by lia)
     · rw [h2s]
@@ -254,7 +255,7 @@ theorem seg_eq_laneA {β : Type v} {b : Array α} {w : Array β} (F : α → β)
     (h : ∀ k, k < L → w[p * L + k]? = (b[lanePos L inner (p / inner) (p % inner) k]?).map F) :
     seg w (p * L) L = (laneA b L inner (p / inner) (p % inner)).map F := by
   rw [seg_eq_filterMap hw, laneA, List.map_filterMap]
-  apply filterMap_congr'
+  apply List.filterMap_congr_left
   intro k hk
   rw [h k (List.mem_range.1 hk)]
 
@@ -263,7 +264,7 @@ theorem laneA_flat {β : Type v} (xs : Array β) {n : Nat} (h : xs.size = n) :
     laneA xs n 1 0 0 = xs.toList := by
   have e : (List.range n).filterMap (fun k => xs[lanePos n 1 0 0 k]?) =
       (List.range n).filterMap (fun k => xs[0 + k]?) := by
-    apply filterMap_congr'; intro k _; rw [lanePos_one]; simp
+    apply List.filterMap_congr_left; intro k _; rw [lanePos_one]; simp
   rw [laneA, e, ← seg_eq_filterMap (by lia)]
   simp [seg, ← h, List.take_of_length_le]
 
@@ -272,7 +273,7 @@ theorem laneA_eq_seg {β : Type v} {out w : Array β} {L inner q r : Nat}
     (h : ∀ k, k < L → out[lanePos L inner q r k]? = w[(q * inner + r) * L + k]?) :
     laneA out L inner q r = seg w ((q * inner + r) * L) L := by
   rw [seg_eq_filterMap hw, laneA]
-  apply filterMap_congr'
+  apply List.filterMap_congr_left
   intro k hk
   exact h k (List.mem_range.1 hk)
 
@@ -433,7 +434,7 @@ theorem sortSmall_spec (le : α → α → Bool) (sz lo n : Nat) (hlo : lo + n �
     have e : seg (toArray b) lo 3 =
         [(toArray b)[lo]'(by lia), (toArray b)[lo + 1]'(by lia), (toArray b)[lo + 2]'(by lia)] := by
       rw [seg_eq_cons (by lia) rfl, seg_eq_cons (by lia) rfl, seg_eq_cons (by lia) rfl, seg_zero]
-    simp only [e, mergeSort_three, get_eq']
+    simp only [e, List.mergeSort_triple, get_eq']
     cases h1 : le (toArray b)[lo] (toArray b)[lo + 1] <;>
       cases h2 : le (toArray b)[lo] (toArray b)[lo + 2] <;>
       cases h3 : le (toArray b)[lo + 1] (toArray b)[lo + 2] <;>
@@ -779,7 +780,7 @@ theorem seg_pushN_ofFn2_range (cnt L W : Nat) {p : Nat} (hp : p < cnt) :
     have := Nat.mul_le_mul_right L (Nat.succ_le_of_lt hp); rw [Nat.succ_mul] at this; lia
   rw [seg_pushN_of_le _ _ _ _ _ (by rw [size_ofFn2']; lia),
     seg_eq_filterMap (by rw [← size_eq, size_ofFn2']; lia)]
-  rw [filterMap_congr' (g := some) (fun k hk => ?_), List.filterMap_some]
+  rw [List.filterMap_congr_left (g := some) (fun k hk => ?_), List.filterMap_some]
   have hk := List.mem_range.1 hk
   have hlt : p * L + k < cnt * L := by lia
   rw [toArray_ofFn2, Array.getElem?_ofFn]
@@ -798,8 +799,8 @@ theorem mergeSort_range_eq_argsortList (le : α → α → Bool) (v : Buf α) (x
     List.zipIdx_map_snd, hl,
     List.range_eq_range']
   intro a ha c hc
-  obtain ⟨ha1, ha2⟩ := getElem_snd_of_mem_zipIdx ha
-  obtain ⟨hc1, hc2⟩ := getElem_snd_of_mem_zipIdx hc
+  obtain ⟨ha1, ha2⟩ := List.mem_zipIdx' ha
+  obtain ⟨hc1, hc2⟩ := List.mem_zipIdx' hc
   have e : ∀ i (hi : i < (seg (toArray v) o L).length),
       getD v (o + i) x0 = (seg (toArray v) o L)[i] := by
     intro i hi
@@ -808,7 +809,7 @@ theorem mergeSort_range_eq_argsortList (le : α → α → Bool) (v : Buf α) (x
       getElem?_seg]
     rw [hl] at hi
     simp [hi]
-  rw [e _ ha1, e _ hc1, ha2, hc2]
+  rw [e _ ha1, e _ hc1, ← ha2, ← hc2]
 
 /-- `argsortLanes` gives `argsortList` of every lane. -/
 theorem laneA_argsortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
@@ -861,14 +862,14 @@ theorem flatIndex_insertIdx {s : Shape} {axis : Nat} (hax : axis < s.length) {i 
   have hl : i.length = s.length - 1 := by rw [hi.length_eq, List.length_eraseIdx_of_lt hax]
   have hlen : (i.take axis).length = (s.take axis).length := by simp; lia
   conv => lhs; rw [← List.take_append_drop axis s, List.drop_eq_getElem_cons hax]
-  rw [insertIdx_eq_take_drop _ (by lia), flatIndex_append hlen, flatIndex_cons_cons, size_cons,
+  rw [List.insertIdx_eq_take_append_cons_drop (by lia), flatIndex_append hlen, flatIndex_cons_cons, size_cons,
     Storage.lanePos, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax, Option.getD_some,
     Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
 
 theorem eraseIdx_insertIdx_getD {s : Shape} {axis : Nat} (hax : axis < s.length) {j : List Nat}
     (hj : InBounds j s) : (j.eraseIdx axis).insertIdx axis (j.getD axis 0) = j := by
   have hlen : axis < j.length := by rw [hj.length_eq]; exact hax
-  rw [eraseIdx_insertIdx_eq_set hlen, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlen,
+  rw [List.insertIdx_eraseIdx_eq_set hlen, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlen,
     Option.getD_some, List.set_getElem_self]
 
 namespace NDArray
@@ -888,7 +889,7 @@ theorem lane_eq_laneA (a : NDArray α) {axis : Nat} (hax : axis < a.ndim) {i : L
       (Shape.size (a.shape.drop (axis + 1))) (flatIndex (a.shape.take axis) (i.take axis))
       (flatIndex (a.shape.drop (axis + 1)) (i.drop axis)) := by
   unfold lane Storage.laneA
-  apply filterMap_congr'
+  apply List.filterMap_congr_left
   intro k hk
   have hin := select_inBounds (List.mem_range.1 hk) hi
   rw [getElem?_pos a _ hin, getElem_eq_toArray, ← flatIndex_insertIdx hax hi k,
@@ -919,7 +920,7 @@ theorem lane_mapLanes (f : List α → List β) (hf : ∀ l, (f l).length = l.le
   apply List.ext_getElem hl
   intro k hk _
   rw [getElem_lane (a.mapLanes f hf axis hax) axis hi, getElem_mapLanes]
-  simp only [List.eraseIdx_insertIdx_self, insertIdx_getD k hlen]
+  simp only [List.eraseIdx_insertIdx_self, List.getD_insertIdx_self k hlen]
 
 variable (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
 
@@ -1018,7 +1019,7 @@ theorem getElem_sortBy_eq (j : List Nat) (hj : InBounds j (a.sortBy le axis hax)
       a[j.set axis (a.argsortBy le axis hax)[j]]'(inBounds_set_argsortBy le a axis hax j (by simpa using hj)) := by
   have hj' : InBounds j a.shape := hj
   have hlen : axis < j.length := by rw [hj'.length_eq]; exact hax
-  rw [getElem_sortBy, getElem_congr (eraseIdx_insertIdx_eq_set hlen _).symm,
+  rw [getElem_sortBy, getElem_congr (List.insertIdx_eraseIdx_eq_set hlen _).symm,
     ← getElem_lane a axis (hj'.eraseIdx axis)]
   · simp only [getElem_argsortBy le a axis hax j hj]
     exact (getElem_getElem_argsortList le _ _).symm

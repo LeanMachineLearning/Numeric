@@ -1156,7 +1156,7 @@ theorem getElem_all (a : NDArray Bool) {axis : Option (List Int)} {m : List Bool
       (inBounds_reduceKept (shape_all a h keepdims ▸ hj))).toList.all id := by
   rw [getElem_of_eq (all_eq_reduceAxes a axis keepdims),
     getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
-  rw [foldl_and_eq_all, Bool.true_and]
+  rw [List.foldl_and_eq_and_all, Bool.true_and]
   rfl
 
 /-- The shape of `any`: that of the reduction along the axes. -/
@@ -1173,7 +1173,7 @@ theorem getElem_any (a : NDArray Bool) {axis : Option (List Int)} {m : List Bool
       (inBounds_reduceKept (shape_any a h keepdims ▸ hj))).toList.any id := by
   rw [getElem_of_eq (any_eq_reduceAxes a axis keepdims),
     getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
-  rw [foldl_or_eq_any, Bool.false_or]
+  rw [List.foldl_or_eq_or_any, Bool.false_or]
   rfl
 
 end NDArray

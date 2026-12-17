@@ -60,7 +60,7 @@ theorem lexsortStep_perm [SortOrder α] (k : Array α) (order : List Nat) (hk : 
     simp [hk p hp]
   have h := (argsortList_perm SortOrder.le (order.filterMap fun p => k[p]?)).map
     fun r => order.getD r 0
-  rw [hl, map_getD_range] at h
+  rw [hl, List.map_getD_range_length] at h
   exact h
 
 omit [Storage α] in
@@ -190,14 +190,14 @@ theorem lexsortStep_eq [SortOrder α] (k : Array α) (order : List Nat)
   rw [List.map_map, List.map_mergeSort (s := keyLe SortOrder.le k)]
   · congr 1
     rw [← List.map_map, List.zipIdx_map_snd, hl, ← List.range_eq_range']
-    exact map_getD_range order
+    exact List.map_getD_range_length order
   · intro a ha b hb
     rcases a with ⟨x, i⟩
     rcases b with ⟨y, j⟩
     obtain ⟨hi, hx⟩ := List.mem_zipIdx' ha
     obtain ⟨hj, hy⟩ := List.mem_zipIdx' hb
-    have h1 := getD_filterMap hs i hi
-    have h2 := getD_filterMap hs j hj
+    have h1 := List.apply_getD_eq_some_getElem_filterMap hs i hi
+    have h2 := List.apply_getD_eq_some_getElem_filterMap hs j hj
     simp only [List.getD_eq_getElem?_getD] at h1 h2
     simp [keyLe, hx, hy, h1, h2]
 
@@ -233,7 +233,7 @@ theorem pairwise_foldl_mergeSort [SortOrder α] [LawfulSortOrder α] (keys : Lis
   | nil => intro order r h; exact h
   | cons k ks ih =>
     intro order r h
-    exact ih _ _ (pairwise_mergeSort_of_pairwise (keyLe_trans k) (keyLe_total k) h)
+    exact ih _ _ (List.pairwise_mergeSort_of_pairwise (keyLe_trans k) (keyLe_total k) h)
 
 omit [Storage α] in
 /-- `lexsortOrder` sorts the positions for `LexBefore`: by the last key, then by the previous keys
@@ -262,7 +262,7 @@ theorem sublist_lexsortOrder [SortOrder α] [LawfulSortOrder α] (n : Nat) (keys
   obtain ⟨i, hi, hpi⟩ := List.mem_iff_getElem.1 (hperm.mem_iff.2 (List.mem_range.2 (by lia : p < n)))
   obtain ⟨j, hj, hqj⟩ := List.mem_iff_getElem.1 (hperm.mem_iff.2 (List.mem_range.2 hq))
   rcases Nat.lt_trichotomy i j with hij | rfl | hji
-  · have := pair_sublist _ hij hj
+  · have := List.pair_getElem_sublist _ hij hj
     rwa [hpi, hqj] at this
   · lia
   · have := List.pairwise_iff_getElem.1 hs j i hj hi hji
@@ -485,8 +485,8 @@ theorem nonzeroBox_spec {a : NDArray α} {box : List (Nat × Nat)} (h : a.nonzer
     simp only [List.headD_cons]
     generalize hxs : (i0 :: rest).map (·.getD d 0) = xs
     have hx0 : i0.getD d 0 ∈ xs := by rw [← hxs]; exact List.mem_map_of_mem List.mem_cons_self
-    obtain ⟨-, hmin, hmin'⟩ := foldl_min_spec xs (i0.getD d 0)
-    obtain ⟨-, hmax, hmax'⟩ := foldl_max_spec xs 0
+    obtain ⟨-, hmin, hmin'⟩ := List.foldl_min_le_and_mem xs (i0.getD d 0)
+    obtain ⟨-, hmax, hmax'⟩ := List.le_foldl_max_and_mem xs 0
     have hof : ∀ x ∈ xs, ∃ i, ∃ hi : InBounds i a.shape, Truthy.isNonzero a[i] = true ∧
         i.getD d 0 = x := by
       intro x hx
