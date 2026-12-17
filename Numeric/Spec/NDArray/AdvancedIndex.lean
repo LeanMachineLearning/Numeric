@@ -24,6 +24,23 @@ import all Numeric.NDArray.Sort
 The theorems about the definitions of `Numeric.NDArray.AdvancedIndex`: the shapes and the entries of their
 results, when they succeed, and their other properties. The definitions, and the lemmas
 their code needs, are in `Numeric.NDArray.AdvancedIndex`.
+
+* `take`: `shape_take`, `getElem_take`; `take?` along an axis: `isSome_take?_iff` (valid indices, or
+  an empty selection), `shape_of_take?`, `getElem_of_take?`, `take?_eq_dite`; without an axis or for a
+  0-dimensional array, on the flattened array (`take?_none`, `take?_of_ndim_eq_zero`); `take!_eq`.
+  `isSome_indexArray?_iff`, `indexArray?_eq`.
+* `take_along_axis`: `shape_takeAlongAxis`, `getElem_takeAlongAxis`; `takeAlongAxis?`:
+  `isSome_takeAlongAxis?_iff`, `takeAlongAxis?_eq_none_of_ndim`, `takeAlongAxis?_eq_none_of_broadcast`,
+  `shape_of_takeAlongAxis?`, `getElem_of_takeAlongAxis?`, `takeAlongAxis?_none`; `takeAlongAxis!_eq`.
+* Boolean masks: `shape_maskIndex`, `getElem_maskIndex`; `isSome_maskIndex?_iff` (`maskCompatible`),
+  `shape_of_maskIndex?`, `getElem_of_maskIndex?`, `maskIndex!_eq`.
+* Assignment with a mask: `getElem_setMask_of_mem`, `getElem_setMask_of_not_mem`,
+  `getElem_fillMask_of_mem`, `getElem_fillMask_of_not_mem`, `setMask?_eq`, `fillMask?_eq`,
+  `fillMask?_eq_of_compatible`, `setMask!_eq`, `fillMask!_eq`.
+* Assignment with an index array: `getElem_setIndexArray_of_last` (the last write wins),
+  `getElem_setIndexArray_of_forall_ne`, `getElem_fillIndexArray_of_mem`,
+  `getElem_fillIndexArray_of_forall_ne`, `setIndexArray?_eq`, `fillIndexArray?_eq`,
+  `setIndexArray!_eq`, `fillIndexArray!_eq`.
 -/
 
 public section
@@ -821,6 +838,402 @@ theorem fillMask?_eq {a : NDArray α} {mask : NDArray Bool} {x : α}
   · rfl
   · rename_i h'
     exact absurd h h'
+
+/-- An entry whose position along `axis` no entry of `ind` designates is unchanged. -/
+theorem getElem_fillIndexArray_of_forall_ne (a : NDArray α) (ind : NDArray Int) (axis : Nat)
+    (hax : axis < a.ndim) (h : IndicesIn ind (a.shape.getD axis 0)) (x : α) (i : List Nat)
+    (hi : InBounds i (a.fillIndexArray ind axis hax h x).shape)
+    (hne : ∀ m (hm : InBounds m ind.shape), wrapIndex (a.shape.getD axis 0) ind[m] ≠ i.getD axis 0) :
+    (a.fillIndexArray ind axis hax h x)[i] = a[i]'(by simpa using hi) := by
+  have hi' : InBounds i a.shape := by simpa using hi
+  have hax' : axis < a.shape.length := hax
+  have hfr := flatIndex_lt (hi'.drop (axis + 1))
+  rw [getElem_eq_toArray, getElem_eq_toArray]
+  simp only [shape_fillIndexArray]
+  rw [_root_.getElem_congr_idx (flatIndex_axis_split hax' hi'),
+    _root_.getElem_congr_idx (c := a.toArray) (flatIndex_axis_split hax' hi')]
+  have hne' : ∀ q (hq : q < Shape.size (a.shape.take axis) * ind.shape.size),
+      q / ind.shape.size * a.shape.getD axis 0 + wrapIndex (a.shape.getD axis 0)
+        (ind.toArray[q % ind.shape.size]'(by rw [size_toArray]; exact Storage.mod_lt_of_lt_mul' hq)) ≠
+      flatIndex (a.shape.take axis) (i.take axis) * a.shape.getD axis 0 + i.getD axis 0 := by
+    intro q hq e
+    have hmod := Storage.mod_lt_of_lt_mul' hq
+    have hw := IndicesIn.wrapIndex_lt_toArray h (i := q % ind.shape.size) (by
+      rw [size_toArray]; exact hmod)
+    have e2 := (eq_of_mul_add_eq hw (getD_lt_of_inBounds hax' hi') e).2
+    refine hne _ (inBounds_unflattenIndex hmod) ?_
+    rw [getElem_eq_toArray, ← e2]
+    congr 2
+    exact flatIndex_unflattenIndex hmod
+  unfold fillIndexArray scatterAxis
+  exact getElem_toArray_scatterBlocks_of_forall_ne _ _ _ _ _ _ _ hfr hne' _
+
+/-! ### When the operations succeed, and their `!` versions -/
+
+/-- `take` without an axis takes from the flattened array. -/
+theorem take?_none (a : NDArray α) (ind : NDArray Int) : a.take? ind none = a.flatten.take? ind (some 0) := by
+  have h1 : a.flatten.ndim ≠ 0 := by simp [flatten, reshape, ndim]
+  have h0 : normalizeAxis a.flatten.ndim 0 = some 0 := by
+    simp [normalizeAxis, flatten, reshape, ndim]
+  unfold take?
+  simp only [h1, ↓reduceIte, h0]
+
+/-- `take` of a 0-dimensional array takes from the flattened array. -/
+theorem take?_of_ndim_eq_zero {a : NDArray α} (hnd : a.ndim = 0) (ind : NDArray Int) (ax : Int) :
+    a.take? ind (some ax) = a.flatten.take? ind (some ax) := by
+  have h1 : a.flatten.ndim ≠ 0 := by simp [flatten, reshape, ndim]
+  have h2 : a.flatten.ndim = 1 := by simp [flatten, reshape, ndim]
+  unfold take?
+  simp only [hnd, h2, ↓reduceIte, Nat.one_ne_zero]
+
+/-- `take` along an axis of an array with axes: `take` for valid indices, an empty array when an axis
+before `axis` has length `0` (NumPy then does not check the indices), and `none` otherwise. -/
+theorem take?_eq_dite {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} (hnd : a.ndim ≠ 0)
+    (hk : normalizeAxis a.ndim ax = some k) :
+    a.take? ind (some ax) =
+      if h : IndicesIn ind (a.shape.getD k 0) then some (a.take ind k (normalizeAxis_lt hk) h)
+      else if hz : Shape.size (a.shape.take k) = 0 then
+        some (emptyWithShape (takeShape a.shape ind.shape k) (by
+          simp only [takeShape, Shape.size_append, hz, Nat.zero_mul]))
+      else none := by
+  simp only [take?, hnd, ↓reduceIte, hk, normalizeAxis_lt hk, ↓reduceDIte]
+
+/-- `take` along an axis of an array with axes succeeds exactly when the indices are valid or an
+axis before `axis` has length `0`. -/
+theorem isSome_take?_iff {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} (hnd : a.ndim ≠ 0)
+    (hk : normalizeAxis a.ndim ax = some k) :
+    (a.take? ind (some ax)).isSome ↔
+      IndicesIn ind (a.shape.getD k 0) ∨ Shape.size (a.shape.take k) = 0 := by
+  rw [take?_eq_dite hnd hk]
+  by_cases h : IndicesIn ind (a.shape.getD k 0)
+  · simp only [h, ↓reduceDIte, Option.isSome_some, true_or]
+  · by_cases hz : Shape.size (a.shape.take k) = 0
+    · simp only [h, hz, ↓reduceDIte, Option.isSome_some, or_true]
+    · simp only [h, hz, ↓reduceDIte, Option.isSome_none, Bool.false_eq_true, or_self]
+
+/-- The shape of `take` along an axis: the axes of `a` before `axis`, those of the indices, then
+those of `a` after `axis`. -/
+theorem shape_of_take? {a r : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} (hnd : a.ndim ≠ 0)
+    (hk : normalizeAxis a.ndim ax = some k) (h : a.take? ind (some ax) = some r) :
+    r.shape = takeShape a.shape ind.shape k := by
+  rw [take?_eq_dite hnd hk] at h
+  split at h
+  · cases h; rw [shape_take]
+  · split at h
+    · cases h; simp [emptyWithShape]
+    · cases h
+
+theorem indicesIn_of_take? {a r : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat}
+    (hnd : a.ndim ≠ 0) (hk : normalizeAxis a.ndim ax = some k) (h : a.take? ind (some ax) = some r)
+    {j : List Nat} (hj : InBounds j r.shape) : IndicesIn ind (a.shape.getD k 0) := by
+  have hs := shape_of_take? hnd hk h
+  rw [take?_eq_dite hnd hk] at h
+  split at h
+  · assumption
+  · split at h
+    · rename_i hz
+      exfalso
+      have := flatIndex_lt hj
+      rw [hs, takeShape, Shape.size_append, hz] at this
+      lia
+    · cases h
+
+/-- The entries of `take` along an axis: the entry at `j` is the entry of `a` with the coordinates of
+the indices replaced by the index they designate (counted from the end when negative). -/
+theorem getElem_of_take? {a r : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat}
+    (hnd : a.ndim ≠ 0) (hk : normalizeAxis a.ndim ax = some k) (h : a.take? ind (some ax) = some r)
+    (j : List Nat) (hj : InBounds j r.shape) :
+    r[j] = a[j.take k ++ wrapIndex (a.shape.getD k 0)
+          (ind[(j.drop k).take ind.ndim]'(takeShape_parts (normalizeAxis_lt hk)
+            (by rwa [shape_of_take? hnd hk h] at hj)).2.1) :: j.drop (k + ind.ndim)]'(
+        take_inBounds (normalizeAxis_lt hk) (indicesIn_of_take? hnd hk h hj)
+          (by rwa [shape_of_take? hnd hk h] at hj) _) := by
+  have hin := indicesIn_of_take? hnd hk h hj
+  rw [take?_eq hnd hk hin, Option.some.injEq] at h
+  subst h
+  rw [getElem_take]
+
+/-- `take!` is `take?` when it succeeds. -/
+theorem take!_eq {a r : NDArray α} {ind : NDArray Int} {axis : Option Int}
+    (h : a.take? ind axis = some r) : a.take! ind axis = r := by
+  unfold take!; rw [h]; rfl
+
+/-- Integer-array indexing along one axis succeeds exactly when the axis is an axis of `a` and every
+index is valid. -/
+theorem isSome_indexArray?_iff {a : NDArray α} {ind : NDArray Int} {axis : Nat} :
+    (a.indexArray? ind axis).isSome ↔ ∃ _ : axis < a.ndim, IndicesIn ind (a.shape.getD axis 0) := by
+  unfold indexArray?
+  by_cases hk : axis < a.ndim
+  · by_cases h : IndicesIn ind (a.shape.getD axis 0)
+    · simp only [hk, h, ↓reduceDIte, Option.isSome_some, exists_const]
+    · simp only [hk, h, ↓reduceDIte, Option.isSome_none, Bool.false_eq_true, exists_const]
+  · simp [hk]
+
+/-- `take_along_axis` without an axis works on the flattened array, with 1-dimensional indices. -/
+theorem takeAlongAxis?_none (a : NDArray α) (ind : NDArray Int) :
+    a.takeAlongAxis? ind none = if ind.ndim = 1 then a.flatten.takeAlongAxis? ind (some 0) else none := by
+  have h2 : a.flatten.ndim = 1 := by simp [flatten, reshape, ndim]
+  have h0 : normalizeAxis 1 0 = some 0 := by simp [normalizeAxis]
+  unfold takeAlongAxis?
+  by_cases h : ind.ndim = 1
+  · simp only [h, ↓reduceIte, h2, h0, Option.map_some]
+  · simp only [h, ↓reduceIte]
+
+/-- `take_along_axis` fails on arrays with different numbers of axes. -/
+theorem takeAlongAxis?_eq_none_of_ndim {a : NDArray α} {ind : NDArray Int} (hnd : a.ndim ≠ ind.ndim)
+    (ax : Int) : a.takeAlongAxis? ind (some ax) = none := by
+  simp only [takeAlongAxis?, hnd, ↓reduceIte]
+
+/-- `take_along_axis` along an axis: `takeAlongAxis` for shapes that broadcast and valid indices, an
+empty array when the result has no entries (NumPy then does not check the indices), and `none`
+otherwise. -/
+theorem takeAlongAxis?_eq_dite {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} {r : Shape}
+    (hnd : a.ndim = ind.ndim) (hk : normalizeAxis a.ndim ax = some k)
+    (hr : broadcastCombine (a.shape.set k 1) (ind.shape.set k 1) = some r) :
+    a.takeAlongAxis? ind (some ax) =
+      if h : IndicesIn ind (a.shape.getD k 0) then
+        some (a.takeAlongAxis ind k r (broadcastCombine_spec hr).1 (broadcastCombine_spec hr).2
+          (normalizeAxis_lt hk) h)
+      else if hz : Shape.size (r.set k (ind.shape.getD k 0)) = 0 then some (emptyWithShape _ hz)
+      else none := by
+  have hlt : k < a.ndim := normalizeAxis_lt hk
+  simp only [takeAlongAxis?, eq_true hnd, ↓reduceIte, hk, Option.map_some, hlt, ↓reduceDIte]
+  split
+  · rename_i h'; rw [hr] at h'; cases h'
+  · rename_i r' h'
+    rw [hr] at h'
+    cases h'
+    rfl
+
+/-- `take_along_axis` fails on shapes that do not broadcast together outside the axis. -/
+theorem takeAlongAxis?_eq_none_of_broadcast {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k)
+    (hr : broadcastCombine (a.shape.set k 1) (ind.shape.set k 1) = none) :
+    a.takeAlongAxis? ind (some ax) = none := by
+  by_cases hnd : a.ndim = ind.ndim
+  · have hlt : k < a.ndim := normalizeAxis_lt hk
+    simp only [takeAlongAxis?, eq_true hnd, ↓reduceIte, hk, Option.map_some, hlt, ↓reduceDIte]
+    split
+    · rfl
+    · rename_i r' h'; rw [hr] at h'; cases h'
+  · exact takeAlongAxis?_eq_none_of_ndim hnd ax
+
+/-- `take_along_axis` along an axis succeeds, for shapes that broadcast together outside the axis,
+exactly when the indices are valid or the result has no entries. -/
+theorem isSome_takeAlongAxis?_iff {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} {r : Shape}
+    (hnd : a.ndim = ind.ndim) (hk : normalizeAxis a.ndim ax = some k)
+    (hr : broadcastCombine (a.shape.set k 1) (ind.shape.set k 1) = some r) :
+    (a.takeAlongAxis? ind (some ax)).isSome ↔
+      IndicesIn ind (a.shape.getD k 0) ∨ Shape.size (r.set k (ind.shape.getD k 0)) = 0 := by
+  rw [takeAlongAxis?_eq_dite hnd hk hr]
+  by_cases h : IndicesIn ind (a.shape.getD k 0)
+  · simp only [h, ↓reduceDIte, Option.isSome_some, true_or]
+  · by_cases hz : Shape.size (r.set k (ind.shape.getD k 0)) = 0
+    · simp only [h, hz, ↓reduceDIte, Option.isSome_some, or_true]
+    · simp only [h, hz, ↓reduceDIte, Option.isSome_none, Bool.false_eq_true, or_self]
+
+/-- The shape of `take_along_axis`: the broadcast shape of `a` and the indices outside the axis, with
+the length of the indices along it. -/
+theorem shape_of_takeAlongAxis? {a b : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} {r : Shape}
+    (hnd : a.ndim = ind.ndim) (hk : normalizeAxis a.ndim ax = some k)
+    (hr : broadcastCombine (a.shape.set k 1) (ind.shape.set k 1) = some r)
+    (h : a.takeAlongAxis? ind (some ax) = some b) : b.shape = r.set k (ind.shape.getD k 0) := by
+  rw [takeAlongAxis?_eq_dite hnd hk hr] at h
+  split at h
+  · cases h; rw [shape_takeAlongAxis]
+  · split at h
+    · cases h; simp [emptyWithShape]
+    · cases h
+
+theorem indicesIn_of_takeAlongAxis? {a b : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat}
+    {r : Shape} (hnd : a.ndim = ind.ndim) (hk : normalizeAxis a.ndim ax = some k)
+    (hr : broadcastCombine (a.shape.set k 1) (ind.shape.set k 1) = some r)
+    (h : a.takeAlongAxis? ind (some ax) = some b) {j : List Nat} (hj : InBounds j b.shape) :
+    IndicesIn ind (a.shape.getD k 0) := by
+  have hs := shape_of_takeAlongAxis? hnd hk hr h
+  rw [takeAlongAxis?_eq_dite hnd hk hr] at h
+  split at h
+  · assumption
+  · split at h
+    · rename_i hz
+      exfalso
+      have := flatIndex_lt hj
+      rw [hs, hz] at this
+      lia
+    · cases h
+
+/-- The entries of `take_along_axis`: the entry at `j` is the entry of `a` at `j`, broadcast, with
+its coordinate along the axis replaced by the entry of the indices at `j`, broadcast (counted from
+the end when negative). -/
+theorem getElem_of_takeAlongAxis? {a b : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat}
+    {r : Shape} (hnd : a.ndim = ind.ndim) (hk : normalizeAxis a.ndim ax = some k)
+    (hr : broadcastCombine (a.shape.set k 1) (ind.shape.set k 1) = some r)
+    (h : a.takeAlongAxis? ind (some ax) = some b) (j : List Nat) (hj : InBounds j b.shape) :
+    b[j] = a[(broadcastIndexAux (a.shape.set k 1) (j.set k 0)).set k
+        (wrapIndex (a.shape.getD k 0) (ind[broadcastIndexAux ind.shape j]'(takeAlongAxis_inBounds_ind
+          (broadcastCombine_spec hr).2 (takeAlongAxis_axis_lt (broadcastCombine_spec hr).1
+            (broadcastCombine_spec hr).2 (normalizeAxis_lt hk))
+          (by rwa [shape_of_takeAlongAxis? hnd hk hr h] at hj))))]'(
+        takeAlongAxis_inBounds (broadcastCombine_spec hr).1 (broadcastCombine_spec hr).2
+          (normalizeAxis_lt hk) (indicesIn_of_takeAlongAxis? hnd hk hr h hj)
+          (by rwa [shape_of_takeAlongAxis? hnd hk hr h] at hj)) := by
+  have hin := indicesIn_of_takeAlongAxis? hnd hk hr h hj
+  rw [takeAlongAxis?_eq hnd hk hr hin, Option.some.injEq] at h
+  subst h
+  rw [getElem_takeAlongAxis]
+
+/-- `takeAlongAxis!` is `takeAlongAxis?` when it succeeds. -/
+theorem takeAlongAxis!_eq {a r : NDArray α} {ind : NDArray Int} {axis : Option Int}
+    (h : a.takeAlongAxis? ind axis = some r) : a.takeAlongAxis! ind axis = r := by
+  unfold takeAlongAxis!; rw [h]; rfl
+
+theorem size_eq_zero_of_zero_mem : {m : Shape} → 0 ∈ m → Shape.size m = 0
+  | [], h => by simp at h
+  | k :: m, h => by
+    rw [Shape.size_cons]
+    rcases List.mem_cons.1 h with h | h
+    · rw [← h, Nat.zero_mul]
+    · rw [size_eq_zero_of_zero_mem h, Nat.mul_zero]
+
+theorem take_eq_of_zip_all {s m : Shape} (hl : m.length ≤ s.length)
+    (h : (List.zip (s.take m.length) m).all (fun (n, k) => n == k || k == 0) = true)
+    (hne : ∀ k ∈ m, k ≠ 0) : s.take m.length = m := by
+  induction m generalizing s with
+  | nil => simp
+  | cons k m ih =>
+    cases s with
+    | nil => simp at hl
+    | cons n s =>
+      simp only [List.length_cons, List.take_succ_cons, List.zip_cons_cons, List.all_cons,
+        Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+      simp only [List.length_cons, List.take_succ_cons, List.cons.injEq]
+      have hk := hne k (by simp)
+      refine ⟨by rcases h.1 with h1 | h1 <;> simp_all, ih (by simp at hl; lia) h.2 ?_⟩
+      intro x hx; exact hne x (by simp [hx])
+
+/-- A mask compatible with `a` that does not have the shape of the leading axes of `a` has an axis of
+length `0`, hence no entry. -/
+theorem size_eq_zero_of_maskCompatible {s m : Shape} (hc : maskCompatible s m = true)
+    (hne : s.take m.length ≠ m) : Shape.size m = 0 := by
+  simp only [maskCompatible, Bool.and_eq_true, decide_eq_true_eq] at hc
+  have : ∃ k ∈ m, k = 0 := by
+    refine Classical.byContradiction fun hk => hne (take_eq_of_zip_all hc.1 hc.2 ?_)
+    intro k hkm hk0
+    exact hk ⟨k, hkm, hk0⟩
+  obtain ⟨k, hkm, rfl⟩ := this
+  exact size_eq_zero_of_zero_mem hkm
+
+theorem length_nonzeroIndicesBy_of_size_eq_zero {mask : NDArray Bool} (h : mask.shape.size = 0) :
+    (nonzeroIndicesBy id mask).length = 0 := by
+  rw [← size_maskPositions]
+  rcases Nat.eq_zero_or_pos (maskPositions mask).size with h0 | hpos
+  · exact h0
+  · have := maskPositions_lt mask 0 hpos
+    lia
+
+theorem all_zip_self (m : List Nat) :
+    (List.zip m m).all (fun (x : Nat × Nat) => x.1 == x.2 || x.2 == 0) = true := by
+  induction m with
+  | nil => rfl
+  | cons k m ih => simp [ih]
+
+/-- Boolean-mask indexing succeeds exactly when the mask is compatible with the leading axes of `a`
+(`maskCompatible`: each axis of the mask has the length of the axis of `a`, or length `0`). -/
+theorem isSome_maskIndex?_iff {a : NDArray α} {mask : NDArray Bool} :
+    (a.maskIndex? mask).isSome ↔ maskCompatible a.shape mask.shape = true := by
+  unfold maskIndex?
+  split
+  · rename_i h
+    simp only [Option.isSome_some, true_iff, maskCompatible, Bool.and_eq_true, decide_eq_true_eq]
+    have hl : mask.shape.length ≤ a.shape.length := by
+      have := congrArg List.length h; simp [ndim] at this; lia
+    refine ⟨hl, ?_⟩
+    rw [show mask.shape.length = mask.ndim from rfl, h]
+    exact all_zip_self _
+  · split
+    · rename_i hc
+      simp only [Option.isSome_some, true_iff, maskCompatible, Bool.and_eq_true, decide_eq_true_eq]
+      exact hc
+    · rename_i hc
+      simp only [Option.isSome_none, Bool.false_eq_true, false_iff, maskCompatible,
+        Bool.and_eq_true, decide_eq_true_eq]
+      exact hc
+
+/-- The shape of `a[mask]`: one row per true entry of the mask, then the axes of `a` after those of
+the mask. -/
+theorem shape_of_maskIndex? {a r : NDArray α} {mask : NDArray Bool}
+    (h : a.maskIndex? mask = some r) :
+    r.shape = (nonzeroIndicesBy id mask).length :: a.shape.drop mask.ndim := by
+  unfold maskIndex? at h
+  split at h
+  · cases h; rw [shape_maskIndex]
+  · rename_i hne
+    split at h
+    · rename_i hc
+      cases h
+      have hz := size_eq_zero_of_maskCompatible (s := a.shape) (m := mask.shape) (by
+        simp only [maskCompatible, Bool.and_eq_true, decide_eq_true_eq]; exact hc) hne
+      simp [emptyWithShape, length_nonzeroIndicesBy_of_size_eq_zero hz]
+    · cases h
+
+theorem maskIndex?_shape_eq {a r : NDArray α} {mask : NDArray Bool}
+    (h : a.maskIndex? mask = some r) {j : List Nat} (hj : InBounds j r.shape) :
+    a.shape.take mask.ndim = mask.shape := by
+  unfold maskIndex? at h
+  split at h
+  · assumption
+  · split at h
+    · cases h
+      match j, hj with
+      | _ :: _, hj => simp [emptyWithShape] at hj
+    · cases h
+
+/-- The entries of `a[mask]`: the entry at `k :: rest` is the entry of `a` at the `k`-th true
+position of the mask (in row-major order), followed by `rest`. -/
+theorem getElem_of_maskIndex? {a r : NDArray α} {mask : NDArray Bool}
+    (h : a.maskIndex? mask = some r) (j : List Nat) (hj : InBounds j r.shape) :
+    r[j] = a[(nonzeroIndicesBy id mask)[j.headD 0]'(by
+          rw [shape_of_maskIndex? h] at hj
+          match j, hj with
+          | _ :: _, hj => exact hj.1) ++ j.tail]'(
+        maskIndex_inBounds (maskIndex?_shape_eq h hj) (by rwa [shape_of_maskIndex? h] at hj)) := by
+  have hs := maskIndex?_shape_eq h hj
+  rw [maskIndex?_eq hs, Option.some.injEq] at h
+  subst h
+  rw [getElem_maskIndex]
+
+/-- `maskIndex!` is `maskIndex?` when it succeeds. -/
+theorem maskIndex!_eq {a r : NDArray α} {mask : NDArray Bool} (h : a.maskIndex? mask = some r) :
+    a.maskIndex! mask = r := by
+  unfold maskIndex!; rw [h]; rfl
+
+/-- `setMask!` is `setMask?` when it succeeds. -/
+theorem setMask!_eq {a b v : NDArray α} {mask : NDArray Bool} (h : a.setMask? mask v = .ok b) :
+    a.setMask! mask v = b := by
+  unfold setMask!; rw [h]
+
+/-- `fillMask!` is `fillMask?` when it succeeds. -/
+theorem fillMask!_eq {a b : NDArray α} {mask : NDArray Bool} {x : α} (h : a.fillMask? mask x = .ok b) :
+    a.fillMask! mask x = b := by
+  unfold fillMask!; rw [h]
+
+/-- `setIndexArray!` is `setIndexArray?` when it succeeds. -/
+theorem setIndexArray!_eq {a b v : NDArray α} {ind : NDArray Int} {axis : Nat}
+    (h : a.setIndexArray? ind axis v = .ok b) : a.setIndexArray! ind axis v = b := by
+  unfold setIndexArray!; rw [h]
+
+/-- `fillIndexArray!` is `fillIndexArray?` when it succeeds. -/
+theorem fillIndexArray!_eq {a b : NDArray α} {ind : NDArray Int} {axis : Nat} {x : α}
+    (h : a.fillIndexArray? ind axis x = .ok b) : a.fillIndexArray! ind axis x = b := by
+  unfold fillIndexArray!; rw [h]
+
+/-- A mask with an axis of length `0` that does not match `a` selects nothing: `a[mask] = x` leaves
+`a` unchanged. -/
+theorem fillMask?_eq_of_compatible {a : NDArray α} {mask : NDArray Bool} {x : α}
+    (h : a.shape.take mask.ndim ≠ mask.shape) (hc : maskCompatible a.shape mask.shape = true) :
+    a.fillMask? mask x = .ok a := by
+  unfold fillMask?
+  simp only [h, ↓reduceDIte, hc, ↓reduceIte]
 
 end NDArray
 
