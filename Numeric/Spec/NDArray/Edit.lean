@@ -22,10 +22,18 @@ import all Numeric.NDArray.Dims
 
 ## `append` and `delete`
 
-`append?` is `concat?` (`append?_none`, `append?_some`). `delete?` is the `take` of the positions
-`deleteKeep` (`delete?_eq`, `delete?_none_eq`), which are, in increasing order
-(`pairwise_deleteKeep`), the positions that are not deleted (`mem_deleteKeep`); `getElem_take` and
-`getElem_keepIndices` then give the entries. The same holds for `deleteMask?` and `maskKeep`.
+Along an axis `k` (without an axis, both work on the flattened array: `append?_none_eq`,
+`delete?_none`, `deleteMask?_none`):
+
+* `append?`: `isSome_append?_iff` (the shapes agree outside `k`), `shape_append?`,
+  `getElem_append?` (the entries of `a`, then those of `v` along `k`); without an axis, the entries
+  of `a` then those of `v` in row-major order (`append?_none_eq`).
+* `delete?`: `isSome_delete?_iff` (the positions lie in `[-N, N)`), `shape_delete?`,
+  `getElem_delete?`: the entry at `j` is the entry of `a` at the `j[k]`-th remaining position
+  `deleteKeep`, the positions that are not deleted (`mem_deleteKeep`) in increasing order
+  (`pairwise_deleteKeep`).
+* `deleteMask?`: the same with the positions where the mask is false (`isSome_deleteMask?_iff`,
+  `shape_deleteMask?`, `getElem_deleteMask?`, `maskKeep`, `mem_maskKeep`, `pairwise_maskKeep`).
 
 ## `insert`
 
@@ -41,7 +49,8 @@ the result, and one gives each of its entries:
   `getElem_insert?_single`): the same, without moving an axis of the values;
 * a list of positions of another length (`isSome_insert?_list_iff`, `shape_insert?_list`,
   `getElem_insert?_list`): the `r`-th value at position `pos[r]` of the result, where `pos` are the
-  positions shifted by their rank in a stable sort (`insertPositions`, `insertPositions_spec`); when
+  positions shifted by their rank in a stable sort (`insertPositions`, `getElem_of_insertPositions`,
+  `isSome_insertPositions_iff`, with `stableRank` and `idxOf_argsortList`); when
   positions coincide, the last value wins (`lastIdxOf?_eq_some_iff`), and NumPy broadcasts `a`, which
   must then have one entry along the axis; the entries of `a` fill the other positions in order.
 
@@ -1738,6 +1747,256 @@ theorem isSome_insert?_list_iff {a v : NDArray α} {is : List Int} {ax : Int} {k
         (a.shape.set k is.length) := by rwa [length_set_ndim]
     simp only [hc, Bool.false_eq_true, ↓reduceIte, insertValues_eq hv', Option.bind_some]
     exact isSome_insertAssemble (normalizeAxis_lt hk) (by simp [(insertPositions_spec hpos).1])
+
+/-! ### `take` of a list of positions -/
+
+/-- The shape of the `take` of a list of positions along `k`: the shape of `a`, with one entry per
+position along `k`. -/
+theorem shape_take_keepIndices (a : NDArray α) (keep : List Nat) (k : Nat) (hk : k < a.ndim)
+    (h : IndicesIn (keepIndices keep) (a.shape.getD k 0)) :
+    (a.take (keepIndices keep) k hk h).shape = a.shape.set k keep.length := by
+  rw [shape_take, shape_keepIndices, takeShape_singleton hk]
+
+theorem lt_of_keepIndices_valid {keep : List Nat} {n : Nat} (h : IndicesIn (keepIndices keep) n)
+    {r : Nat} (hr : r < keep.length) : keep[r] < n := by
+  have hmem : ((keep[r] : Nat) : Int) ∈ (keepIndices keep).toList := by
+    simp only [keepIndices, NDArray.toList, NDArray.toArray_ofArray, List.toList_toArray,
+      List.mem_map]
+    exact ⟨_, List.getElem_mem hr, rfl⟩
+  have := (h _ hmem).2
+  lia
+
+/-- The entry of the `take` of a list of positions along `k`: the entry of `a` with the coordinate
+`k` replaced by the position it designates. -/
+theorem getElem_take_keepIndices (a : NDArray α) (keep : List Nat) (k : Nat) (hk : k < a.ndim)
+    (h : IndicesIn (keepIndices keep) (a.shape.getD k 0)) (j : List Nat)
+    (hj : InBounds j (a.take (keepIndices keep) k hk h).shape) :
+    (a.take (keepIndices keep) k hk h)[j] =
+      a[j.set k (keep[j.getD k 0]'(by
+        rw [shape_take_keepIndices] at hj; exact getD_lt_of_inBounds_set hk hj))]'(by
+        rw [shape_take_keepIndices] at hj
+        exact hj.set_of_set (lt_of_keepIndices_valid h _)) := by
+  have hjs := hj
+  rw [shape_take_keepIndices] at hjs
+  have hjr := getD_lt_of_inBounds_set hk hjs
+  have hjl : k < j.length := by rw [hjs.length_eq, List.length_set]; exact hk
+  rw [getElem_take]
+  apply getElem_congr
+  have hn : (keepIndices keep).ndim = 1 := rfl
+  have hd : (j.drop k).take 1 = [j.getD k 0] := by
+    rw [List.drop_eq_getElem_cons hjl, getD_eq_getElem' hjl]; rfl
+  have e : (keepIndices keep)[(j.drop k).take 1]'(by
+        rw [hd]; simpa [InBounds] using hjr) = ((keep[j.getD k 0]'hjr : Nat) : Int) := by
+    rw [← getElem_keepIndices keep (j.getD k 0) (by simpa [InBounds] using hjr)]
+    exact getElem_congr hd _
+  simp only [hn, e, List.set_eq_take_append_cons_drop, wrapIndex, hjl, ↓reduceIte,
+    Int.natCast_nonneg, Int.not_lt.2, Int.toNat_natCast]
+
+/-! ### `delete` -/
+
+/-- `delete` without an axis deletes from the flattened array. -/
+theorem delete?_none (a : NDArray α) (obj : List Int) :
+    a.delete? obj none = a.ravel.delete? obj (some 0) := by
+  have h0 : normalizeAxis a.ravel.ndim 0 = some 0 := by
+    simp [normalizeAxis, ndim, ravel, flatten, reshape]
+  unfold delete?
+  rw [deleteTarget_some a.ravel h0]
+  rfl
+
+/-- `deleteMask` without an axis deletes from the flattened array. -/
+theorem deleteMask?_none (a : NDArray α) (mask : List Bool) :
+    a.deleteMask? mask none = a.ravel.deleteMask? mask (some 0) := by
+  have h0 : normalizeAxis a.ravel.ndim 0 = some 0 := by
+    simp [normalizeAxis, ndim, ravel, flatten, reshape]
+  unfold deleteMask?
+  rw [deleteTarget_some a.ravel h0]
+  rfl
+
+theorem deleteTarget_none_axis (a : NDArray α) {ax : Int} (h : normalizeAxis a.ndim ax = none) :
+    a.deleteTarget (some ax) = none := by
+  unfold deleteTarget
+  dsimp only
+  split
+  · rename_i k h'; rw [h] at h'; cases h'
+  · rfl
+
+/-- `delete` fails on an invalid axis. -/
+theorem delete?_eq_none_of_axis (a : NDArray α) (obj : List Int) {ax : Int}
+    (h : normalizeAxis a.ndim ax = none) : a.delete? obj (some ax) = none := by
+  unfold delete?; rw [deleteTarget_none_axis a h]; rfl
+
+/-- `delete` along an axis of length `N` succeeds exactly when the positions lie in `[-N, N)`. -/
+theorem isSome_delete?_iff (a : NDArray α) (obj : List Int) {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) :
+    (a.delete? obj (some ax)).isSome ↔
+      ∀ i ∈ obj, -(a.shape.getD k 0 : Int) ≤ i ∧ i < a.shape.getD k 0 := by
+  cases hv : obj.all (fun i => -(a.shape.getD k 0 : Int) ≤ i && i < a.shape.getD k 0)
+  · rw [delete?_eq_none a obj hk hv]
+    simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
+    intro hall
+    have : obj.all (fun i => -(a.shape.getD k 0 : Int) ≤ i && i < a.shape.getD k 0) = true :=
+      List.all_eq_true.2 fun i hi => by
+        simp only [Bool.and_eq_true, decide_eq_true_eq]; exact hall i hi
+    rw [hv] at this; cases this
+  · rw [delete?_eq a obj hk hv]
+    simp only [Option.isSome_some, true_iff]
+    intro i hi
+    simpa using List.all_eq_true.1 hv i hi
+
+/-- The shape of `delete` along the axis `k`: one entry per remaining position along `k`. -/
+theorem shape_delete? {a r : NDArray α} {obj : List Int} {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) (h : a.delete? obj (some ax) = some r) :
+    r.shape = a.shape.set k (deleteKeep (a.shape.getD k 0) obj).length := by
+  cases hv : obj.all (fun i => -(a.shape.getD k 0 : Int) ≤ i && i < a.shape.getD k 0)
+  · rw [delete?_eq_none a obj hk hv] at h; cases h
+  · rw [delete?_eq a obj hk hv, Option.some.injEq] at h
+    rw [← h, shape_take_keepIndices]
+
+/-- The entries of `delete` along the axis `k`: the entry at `j` is the entry of `a` at the
+`j[k]`-th remaining position along `k` (`deleteKeep`: the positions that are not deleted, in
+increasing order, `mem_deleteKeep`, `pairwise_deleteKeep`). -/
+theorem getElem_delete? {a r : NDArray α} {obj : List Int} {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) (h : a.delete? obj (some ax) = some r)
+    (j : List Nat) (hj : InBounds j r.shape) :
+    r[j] = a[j.set k ((deleteKeep (a.shape.getD k 0) obj)[j.getD k 0]'(by
+        rw [shape_delete? hk h] at hj; exact getD_lt_of_inBounds_set (normalizeAxis_lt hk) hj))]'(by
+        rw [shape_delete? hk h] at hj
+        exact hj.set_of_set (lt_of_mem_deleteKeep _ (List.getElem_mem _))) := by
+  cases hv : obj.all (fun i => -(a.shape.getD k 0 : Int) ≤ i && i < a.shape.getD k 0)
+  · rw [delete?_eq_none a obj hk hv] at h; cases h
+  · rw [delete?_eq a obj hk hv, Option.some.injEq] at h
+    subst h
+    rw [getElem_take_keepIndices]
+
+/-- `deleteMask` fails on an invalid axis. -/
+theorem deleteMask?_eq_none_of_axis (a : NDArray α) (mask : List Bool) {ax : Int}
+    (h : normalizeAxis a.ndim ax = none) : a.deleteMask? mask (some ax) = none := by
+  unfold deleteMask?; rw [deleteTarget_none_axis a h]; rfl
+
+/-- `deleteMask` along an axis succeeds exactly when the mask has the length of the axis. -/
+theorem isSome_deleteMask?_iff (a : NDArray α) (mask : List Bool) {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) :
+    (a.deleteMask? mask (some ax)).isSome ↔ mask.length = a.shape.getD k 0 := by
+  by_cases hm : mask.length = a.shape.getD k 0
+  · simp [deleteMask?_eq a mask hk hm, hm]
+  · simp only [hm, iff_false]
+    unfold deleteMask?
+    rw [deleteTarget_some a hk]
+    simp only [Option.bind_eq_bind, Option.bind_some, hm, ↓reduceDIte, Option.isSome_none,
+      Bool.false_eq_true, not_false_eq_true]
+
+/-- The shape of `deleteMask` along the axis `k`: one entry per position where the mask is false. -/
+theorem shape_deleteMask? {a r : NDArray α} {mask : List Bool} {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) (h : a.deleteMask? mask (some ax) = some r) :
+    r.shape = a.shape.set k (maskKeep mask).length := by
+  have hm := (isSome_deleteMask?_iff a mask hk).1 (by rw [h]; rfl)
+  rw [deleteMask?_eq a mask hk hm, Option.some.injEq] at h
+  rw [← h, shape_take_keepIndices]
+
+/-- The entries of `deleteMask` along the axis `k`: the entry at `j` is the entry of `a` at the
+`j[k]`-th position where the mask is false (`maskKeep`, `mem_maskKeep`, `pairwise_maskKeep`). -/
+theorem getElem_deleteMask? {a r : NDArray α} {mask : List Bool} {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) (h : a.deleteMask? mask (some ax) = some r)
+    (j : List Nat) (hj : InBounds j r.shape) :
+    r[j] = a[j.set k ((maskKeep mask)[j.getD k 0]'(by
+        rw [shape_deleteMask? hk h] at hj; exact getD_lt_of_inBounds_set (normalizeAxis_lt hk) hj))]'(by
+        rw [shape_deleteMask? hk h] at hj
+        have hm := (isSome_deleteMask?_iff a mask hk).1 (by rw [h]; rfl)
+        exact hj.set_of_set (hm ▸ lt_of_mem_maskKeep _ (List.getElem_mem _))) := by
+  have hm := (isSome_deleteMask?_iff a mask hk).1 (by rw [h]; rfl)
+  rw [deleteMask?_eq a mask hk hm, Option.some.injEq] at h
+  subst h
+  rw [getElem_take_keepIndices]
+
+/-! ### `append` -/
+
+/-- `append` along an axis succeeds exactly when the axis is valid and the shapes agree outside it. -/
+theorem isSome_append?_iff (a v : NDArray α) {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) :
+    (a.append? v (some ax)).isSome ↔ v.shape.set k 0 = a.shape.set k 0 := by
+  rw [append?_some]
+  by_cases hc : ConcatCompat (shapes [a, v]) k
+  · rw [concat?_some_eq (show normalizeAxis (([a, v] : List (NDArray α)).headD default).ndim ax = some k
+      from hk) hc]
+    simp only [Option.isSome_some, true_iff]
+    exact hc.2 _ (by simp)
+  · simp only [concat?, hk, hc, ↓reduceDIte, Option.isSome_none, Bool.false_eq_true, false_iff]
+    intro he
+    exact hc ⟨normalizeAxis_lt hk, fun t ht => by simp at ht; rw [ht]; exact he⟩
+
+theorem concatCompat_of_append? {a v r : NDArray α} {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) (h : a.append? v (some ax) = some r) :
+    ConcatCompat (shapes [a, v]) k :=
+  ⟨normalizeAxis_lt hk, fun t ht => by
+    simp at ht
+    rw [ht]
+    exact (isSome_append?_iff a v hk).1 (by rw [h]; rfl)⟩
+
+theorem append?_eq_concat {a v r : NDArray α} {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) (h : a.append? v (some ax) = some r) :
+    r = concat [a, v] k (concatCompat_of_append? hk h) := by
+  rw [append?_some, concat?_some_eq (show normalizeAxis (([a, v] : List (NDArray α)).headD default).ndim
+    ax = some k from hk) (concatCompat_of_append? hk h), Option.some.injEq] at h
+  exact h.symm
+
+/-- The shape of `append` along the axis `k`: the shape of `a`, with the lengths of `a` and `v`
+along `k` added. -/
+theorem shape_append? {a v r : NDArray α} {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) (h : a.append? v (some ax) = some r) :
+    r.shape = a.shape.set k (a.shape.getD k 0 + v.shape.getD k 0) := by
+  rw [append?_eq_concat hk h, shape_concat_pair]
+
+/-- The entries of `append` along the axis `k`: those of `a`, then those of `v` along `k`. -/
+theorem getElem_append? {a v r : NDArray α} {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) (h : a.append? v (some ax) = some r)
+    (j : List Nat) (hj : InBounds j r.shape) :
+    r[j] = if hlt : j.getD k 0 < a.shape.getD k 0 then
+        a[j]'(by rw [shape_append? hk h] at hj; exact hj.of_set hlt)
+      else v[j.set k (j.getD k 0 - a.shape.getD k 0)]'(by
+        rw [shape_append? hk h] at hj
+        have := getD_lt_of_inBounds_set (normalizeAxis_lt hk) hj
+        have hvs : v.shape = a.shape.set k (v.shape.getD k 0) :=
+          ConcatCompat.pair_shape (concatCompat_of_append? hk h : ConcatCompat [a.shape, v.shape] k)
+        rw [hvs]
+        exact hj.set_set (by lia)) := by
+  rw [getElem_of_eq (append?_eq_concat hk h), getElem_concat_pair]
+
+/-- `append` without an axis always succeeds: the entries of `a`, then those of `v`, in row-major
+order. -/
+theorem append?_none_eq (a v : NDArray α) :
+    ∃ r, a.append? v none = some r ∧ r.shape = [a.shape.size + v.shape.size] ∧
+      r.toArray = a.toArray ++ v.toArray := by
+  have hk : normalizeAxis a.ravel.ndim (0 : Int) = some 0 := by
+    simp [normalizeAxis, ndim, ravel, flatten, reshape]
+  have hc : ConcatCompat (shapes [a.ravel, v.ravel]) 0 :=
+    ⟨by simp [ravel, flatten, reshape], fun t ht => by
+      simp at ht; rw [ht]; simp [ravel, flatten, reshape]⟩
+  have e : a.append? v none = some (concat [a.ravel, v.ravel] 0 hc) := by
+    rw [append?_none, concat?_some_eq (show normalizeAxis (([a.ravel, v.ravel] : List (NDArray α)).headD
+      default).ndim (0 : Int) = some 0 from hk) hc]
+  have hsh : (concat [a.ravel, v.ravel] 0 hc).shape = [a.shape.size + v.shape.size] := by
+    rw [shape_concat_pair]; simp [ravel, flatten, reshape]
+  refine ⟨_, e, hsh, ?_⟩
+  apply Array.ext
+  · rw [size_toArray, hsh]; simp
+  · intro p h1 h2
+    have hp : p < a.shape.size + v.shape.size := by
+      rw [size_toArray, hsh] at h1; simpa using h1
+    rw [NDArray.getElem_toArray]
+    have hu : Shape.unflattenIndex (concat [a.ravel, v.ravel] 0 hc).shape p = [p] := by
+      rw [hsh]; simp [Shape.unflattenIndex]
+    rw [getElem_congr hu, getElem_concat_pair]
+    by_cases hpa : p < a.shape.size
+    · have hpa' : [p].getD 0 0 < a.ravel.shape.getD 0 0 := by simpa [ravel, flatten, reshape] using hpa
+      simp only [hpa', ↓reduceDIte]
+      rw [getElem_eq_toArray]
+      simp [ravel, flatten, reshape, Array.getElem_append_left (show p < a.toArray.size by simpa using hpa)]
+      rfl
+    · have hpa' : ¬ [p].getD 0 0 < a.ravel.shape.getD 0 0 := by simpa [ravel, flatten, reshape] using hpa
+      simp only [hpa', ↓reduceDIte]
+      rw [getElem_eq_toArray]
+      simp [ravel, flatten, reshape, Array.getElem_append_right (show a.toArray.size ≤ p by simp; lia)]
+      rfl
 
 end NDArray
 
