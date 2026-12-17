@@ -126,7 +126,7 @@ variable {α : Type u} {β : Type v} [Storage α] [Storage β]
     (j : List Nat) (hj : InBounds j (keptShape m a.shape)) (k : List Nat)
     (hk : InBounds k (a.fiber m hm j hj).shape) :
     (a.fiber m hm j hj)[k] = a[interleave m j k]'(inBounds_interleave hm hj (by simpa using hk)) :=
-  getElem_gatherCert ..
+  getElem_gather ..
 
 theorem keptShape_all_true : {m : List Bool} → {s : Shape} → m.all id = true → keptShape m s = []
   | [], _, _ => by simp [keptShape]

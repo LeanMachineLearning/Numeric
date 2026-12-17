@@ -305,13 +305,29 @@ namespace NDArray
 variable {α : Type u} {β : Type v} [Storage α] [Storage β]
 
 /-- The fiber of `a` over the kept coordinates `j`: the entries of `a` whose kept coordinates are
-`j`, indexed by their reduced coordinates. -/
-@[expose, specialize] def fiber (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (j : List Nat)
-    (hj : InBounds j (keptShape m a.shape)) : NDArray α :=
+`j`, indexed by their reduced coordinates, so that the entry at `k` is the entry of `a` at
+`interleave m j k`. This is the specification; the code is `fiberImpl` (`fiber_eq_fiberImpl`). -/
+@[expose] noncomputable def fiber (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (j : List Nat) (hj : InBounds j (keptShape m a.shape)) : NDArray α :=
+  a.gather (reducedShape m a.shape) (interleave m j) fun _ hk => inBounds_interleave hm hj hk
+
+/-- `fiber` as an affine gather: the position of the entry at `k` is
+`dot j keptStrides + dot k reducedStrides` (`dot_interleave`). -/
+@[specialize] def fiberImpl (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (j : List Nat) (hj : InBounds j (keptShape m a.shape)) : NDArray α :=
   a.gatherCert (reducedShape m a.shape) (interleave m j) (fun _ hk => inBounds_interleave hm hj hk)
     (dot j (keptStrides m (cstrides a.shape))) (reducedStrides m (cstrides a.shape))
     (length_reducedStrides hm (length_cstrides _)) fun _ hk => by
       rw [flatIndex_eq_dot, dot_interleave hm (length_cstrides _) hj hk]
+
+/-- The code of `fiber` computes `fiber`. -/
+@[csimp] theorem fiber_eq_fiberImpl : @fiber = @fiberImpl := by
+  funext α _ a m hm j hj
+  apply NDArray.ext (by
+    simp only [fiber, fiberImpl, gather, shape_ofFn]; exact (shape_gatherCert ..).symm)
+  intro k _ _
+  simp only [fiber, fiberImpl, gather, getElem_ofFn]
+  exact (getElem_gatherCert ..).symm
 
 /-- The shape of a reduction along the mask `m`. -/
 @[expose] def reduceShape (m : List Bool) (s : Shape) (keepdims : Bool) : Shape :=

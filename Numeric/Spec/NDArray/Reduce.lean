@@ -49,12 +49,7 @@ variable {α : Type u} {β : Type v} [Storage α] [Storage β]
 @[simp] theorem shape_reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
     (hm : m.length = a.ndim) (keepdims : Bool) :
     (a.reduce φ m hm keepdims).shape = reduceShape m a.shape keepdims := by
-  unfold reduce
-  split
-  · rename_i h
-    simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at h
-    simp [scalar, full, reduceShape, h.2, keptShape_all_true h.1]
-  · rfl
+  simp [reduce]
 
 /-- The entry of a reduction at `j` is `φ` of the fiber of `j`. -/
 theorem getElem_reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
@@ -62,21 +57,7 @@ theorem getElem_reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
     (hj : InBounds j (a.reduce φ m hm keepdims).shape) :
     (a.reduce φ m hm keepdims)[j] =
       φ (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept (by rwa [shape_reduce] at hj))) := by
-  have hj' : InBounds j (reduceShape m a.shape keepdims) := by rwa [shape_reduce] at hj
-  by_cases h : (m.all id && !keepdims) = true
-  · have e : a.reduce φ m hm keepdims = scalar (φ a) := by
-      unfold reduce; simp only [h, ↓reduceIte]
-    rw [getElem_of_eq e, getElem_scalar]
-    simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at h
-    have hk : reduceKept m keepdims j = [] := by
-      have := (inBounds_reduceKept hj').length_eq
-      rw [keptShape_all_true h.1] at this
-      exact List.eq_nil_of_length_eq_zero this
-    rw [fiber_congr a m hm hk, fiber_all_true a m hm h.1]
-  · have e : a.reduce φ m hm keepdims = ofFn (reduceShape m a.shape keepdims) fun j hj =>
-        φ (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj)) := by
-      unfold reduce; simp only [h, Bool.false_eq_true, ↓reduceIte]
-    rw [getElem_of_eq e, getElem_ofFn]
+  simp only [reduce, getElem_ofFn]
 
 /-- `reduceAxes` is `reduce` with the mask of the axes. -/
 theorem reduceAxes_eq (φ : NDArray α → β) (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
@@ -98,74 +79,21 @@ theorem axisMask_none (n : Nat) : axisMask n none = some (List.replicate n true)
 /-- A reduction over all axes, without `keepdims`, is the 0-dimensional array of `φ a`. -/
 theorem reduceAxes_none (φ : NDArray α → β) (a : NDArray α) :
     a.reduceAxes φ none false = scalar (φ a) := by
-  rw [reduceAxes_eq φ a (axisMask_none a.ndim)]
-  unfold reduce
+  rw [reduceAxes_eq φ a (axisMask_none a.ndim), reduce_eq_reduceImpl]
+  unfold reduceImpl
   simp [List.all_replicate]
 
+/-- `reduceFold` folds each fiber in row-major order. -/
 theorem reduceFold_eq (op : β → α → β) (init : β) (a : NDArray α) (m : List Bool)
     (hm : m.length = a.ndim) (keepdims : Bool) :
     a.reduceFold op init m hm keepdims = a.reduce (·.foldl op init) m hm keepdims := by
-  unfold reduceFold
-  split
-  · rename_i h
-    unfold reduce
-    simp only [h, ↓reduceIte]
-  · rename_i h
-    dsimp only
-    split
-    · rename_i hb
-      apply NDArray.ext (by simp)
-      intro j h1 h2
-      rw [getElem_reduceBlockWith, getElem_reduce, foldl_eq,
-        Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _)]
-      simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
-    · unfold reduce
-      simp only [h, Bool.false_eq_true, ↓reduceIte]
-      congr 1
-      funext j hj
-      rw [foldAffine_eq]
-      rfl
+  simp only [reduceFold, foldl_eq, toList, Array.foldl_toList]
 
+/-- `reduceFoldFirst` folds each fiber from its first entry, in row-major order. -/
 theorem reduceFoldFirst_eq (f : α → α → α) (init : α) (a : NDArray α) (m : List Bool)
     (hm : m.length = a.ndim) (keepdims : Bool) :
     a.reduceFoldFirst f init m hm keepdims = a.reduce (·.foldFirst f init) m hm keepdims := by
-  unfold reduceFoldFirst
-  split
-  · rename_i h
-    unfold reduce
-    simp only [h, ↓reduceIte]
-  · rename_i h
-    dsimp only
-    split
-    · rename_i hb
-      split
-      · rename_i hn
-        apply NDArray.ext (by simp)
-        intro j h1 h2
-        have hj' : InBounds j (reduceShape m a.shape keepdims) := by simpa using h1
-        obtain ⟨hdiv, hmod⟩ := flatIndex_divmod_block hm hb hj'
-        rw [getElem_reduceBlockWith, getElem_reduce,
-          foldFirst_eq_fold _ _ _ (blockMid a.shape (maskBlock m).1 (maskBlock m).2 - 1) ?_]
-        rotate_left
-        · rw [size_toArray_fiber_block hm hb]; lia
-        simp only [Nat.add_comm 1]
-        congr 1
-        simp only [firstSlices, Storage.toArray_ofFn2, Array.getElem_ofFn, Storage.get_eq']
-        rw [getElem_toArray_fiber_block a m hm hb]
-        simp only [toArray, hdiv, hmod, Nat.add_zero]
-      · rename_i hn
-        apply NDArray.ext (by simp)
-        intro j h1 h2
-        rw [getElem_reduceBlockWith, getElem_reduce, foldFirst_eq]
-        have he : (a.fiber m hm (reduceKept m keepdims j)
-            (inBounds_reduceKept (by simpa using h2))).toList = [] := by
-          apply List.eq_nil_of_length_eq_zero
-          rw [toList, Array.length_toList, size_toArray_fiber_block hm hb]
-          lia
-        rw [he]
-        simp only [Nat.fold_zero, Storage.toArray_ofFn, Array.getElem_ofFn]
-    · unfold reduce
-      simp only [h, Bool.false_eq_true, ↓reduceIte]
+  simp only [reduceFoldFirst, foldFirst_eq_foldFirstList]
 
 /-- `reduceAxesFold` reduces each fiber with a fold of its entries in row-major order. -/
 theorem reduceAxesFold_eq (op : β → α → β) (init : β) (a : NDArray α) (axis : Option (List Int))
@@ -361,11 +289,9 @@ theorem reduce_map (φ : NDArray β → γ) (f : α → β) (a : NDArray α) (m 
     (hm : m.length = a.ndim) (keepdims : Bool) :
     (a.map f).reduce φ m hm keepdims = a.reduce (fun x => φ (x.map f)) m hm keepdims := by
   unfold reduce
-  split
-  · rfl
-  · congr 1
-    funext j hj
-    exact congrArg φ (fiber_map f a m hm _ _)
+  congr 1
+  funext j hj
+  exact congrArg φ (fiber_map f a m hm _ _)
 
 theorem reduceAxes_map (φ : NDArray β → γ) (f : α → β) (a : NDArray α)
     (axis : Option (List Int)) (keepdims : Bool) :

@@ -814,7 +814,8 @@ theorem toList_fiber_ne_nil (a : NDArray α) (m : List Bool) (hm : m.length = a.
 /-- The reduction along all the axes, without `keepdims`, is the 0-dimensional array of `φ a`. -/
 theorem reduce_all (φ : NDArray α → β) (a : NDArray α) :
     a.reduce φ (List.replicate a.ndim true) (by simp) false = scalar (φ a) := by
-  unfold reduce
+  rw [reduce_eq_reduceImpl]
+  unfold reduceImpl
   simp [List.all_replicate]
 
 /-- Reducing all the axes leaves the whole shape in the fibers. -/
