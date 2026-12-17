@@ -141,16 +141,19 @@ end UnpackedFloat
 
 namespace Float
 
+/-- `x ≤ y` on floats is `≤` of their unpacked models. -/
 theorem le_iff (x y : _root_.Float) : x ≤ y ↔ x.toModel.unpack.le y.toModel.unpack = true := by
   show decide (x.toModel ≤ y.toModel) = true ↔ _
   rw [decide_eq_true_iff]
   rfl
 
+/-- `x < y` on floats is `<` of their unpacked models. -/
 theorem lt_iff (x y : _root_.Float) : x < y ↔ x.toModel.unpack.lt y.toModel.unpack = true := by
   show decide (x.toModel < y.toModel) = true ↔ _
   rw [decide_eq_true_iff]
   rfl
 
+/-- A float is NaN when its unpacked model is. -/
 theorem isNaN_eq (x : _root_.Float) : x.isNaN = x.toModel.unpack.isNaN := by rfl
 
 /-- `≤` of floats is transitive. -/
@@ -206,16 +209,19 @@ end Float
 
 namespace Float32
 
+/-- `x ≤ y` on `Float32` is `≤` of their unpacked models. -/
 theorem le_iff (x y : _root_.Float32) : x ≤ y ↔ x.toModel.unpack.le y.toModel.unpack = true := by
   show decide (x.toModel ≤ y.toModel) = true ↔ _
   rw [decide_eq_true_iff]
   rfl
 
+/-- `x < y` on `Float32` is `<` of their unpacked models. -/
 theorem lt_iff (x y : _root_.Float32) : x < y ↔ x.toModel.unpack.lt y.toModel.unpack = true := by
   show decide (x.toModel < y.toModel) = true ↔ _
   rw [decide_eq_true_iff]
   rfl
 
+/-- A `Float32` is NaN when its unpacked model is. -/
 theorem isNaN_eq (x : _root_.Float32) : x.isNaN = x.toModel.unpack.isNaN := by rfl
 
 /-- `≤` of `Float32` is transitive. -/
@@ -324,13 +330,16 @@ theorem beq_self_of_lt_right (h : x < y) : (y == y) = true := by
 /-- An element that is not NaN is `≤` itself. -/
 theorem le_refl (hx : (x == x) = true) : x ≤ x := (le_total hx hx).elim id id
 
+/-- No element is `<` itself. -/
 theorem lt_irrefl (x : α) : ¬ x < x := fun h =>
   (lt_iff_not_le (beq_self_of_lt_left h) (beq_self_of_lt_left h)).1 h
     (le_refl (beq_self_of_lt_left h))
 
+/-- If `x < y`, then `y ≤ x` fails. -/
 theorem not_le_of_lt (h : x < y) : ¬ y ≤ x :=
   (lt_iff_not_le (beq_self_of_lt_left h) (beq_self_of_lt_right h)).1 h
 
+/-- `x < y` implies `x ≤ y`. -/
 theorem le_of_lt (h : x < y) : x ≤ y :=
   (le_total (beq_self_of_lt_left h) (beq_self_of_lt_right h)).resolve_right (not_le_of_lt h)
 
@@ -339,23 +348,27 @@ theorem not_lt_iff_le (hx : (x == x) = true) (hy : (y == y) = true) : ¬ x < y �
   rw [lt_iff_not_le hx hy]
   exact ⟨fun h => Classical.byContradiction h, fun h h' => h' h⟩
 
+/-- `x < y` and `y < x` cannot both hold. -/
 theorem lt_asymm (h : x < y) : ¬ y < x := fun h' => by
   have hx := beq_self_of_lt_left h
   have hy := beq_self_of_lt_right h
   exact (lt_iff_not_le hx hy).1 h ((le_total hy hx).resolve_right ((lt_iff_not_le hy hx).1 h'))
 
+/-- `x < y ≤ z` implies `x < z`. -/
 theorem lt_of_lt_of_le (h₁ : x < y) (h₂ : y ≤ z) : x < z := by
   have hx := beq_self_of_lt_left h₁
   have hz := beq_self_of_le_right h₂
   exact (lt_iff_not_le hx hz).2 fun h₃ =>
     (lt_iff_not_le hx (beq_self_of_lt_right h₁)).1 h₁ (le_trans h₂ h₃)
 
+/-- `x ≤ y < z` implies `x < z`. -/
 theorem lt_of_le_of_lt (h₁ : x ≤ y) (h₂ : y < z) : x < z := by
   have hx := beq_self_of_le_left h₁
   have hz := beq_self_of_lt_right h₂
   exact (lt_iff_not_le hx hz).2 fun h₃ =>
     (lt_iff_not_le (beq_self_of_lt_left h₂) hz).1 h₂ (le_trans h₃ h₁)
 
+/-- `<` is transitive. -/
 theorem lt_trans (h₁ : x < y) (h₂ : y < z) : x < z := by
   have hy := beq_self_of_lt_left h₂
   have hz := beq_self_of_lt_right h₂
@@ -371,6 +384,7 @@ theorem lt_or_lt (h : x < y) (hz : (z == z) = true) : x < z ∨ z < y := by
 
 end LawfulNaNOrder
 
+/-- The order laws of `Float`, NaN being the floats `x` with `(x == x) = false`. -/
 instance : LawfulNaNOrder _root_.Float where
   le_trans := Float.le_trans
   le_total hx hy := Float.le_total (by simpa [Float.beq_self] using hx)
@@ -382,6 +396,7 @@ instance : LawfulNaNOrder _root_.Float where
   not_lt_of_nan_left hx := Float.not_lt_of_isNaN_left _ (by simpa [Float.beq_self] using hx)
   not_lt_of_nan_right hy := Float.not_lt_of_isNaN_right _ (by simpa [Float.beq_self] using hy)
 
+/-- The order laws of `Float32`, NaN being the floats `x` with `(x == x) = false`. -/
 instance : LawfulNaNOrder _root_.Float32 where
   le_trans := Float32.le_trans
   le_total hx hy := Float32.le_total (by simpa [Float32.beq_self] using hx)
@@ -392,6 +407,8 @@ instance : LawfulNaNOrder _root_.Float32 where
   not_le_of_nan_right hy := Float32.not_le_of_isNaN_right _ (by simpa [Float32.beq_self] using hy)
   not_lt_of_nan_left hx := Float32.not_lt_of_isNaN_left _ (by simpa [Float32.beq_self] using hx)
   not_lt_of_nan_right hy := Float32.not_lt_of_isNaN_right _ (by simpa [Float32.beq_self] using hy)
+
+/-! The integer types are linearly ordered and have no NaN. -/
 
 instance : LawfulNaNOrder Nat := .ofLinearOrder Nat
 instance : LawfulNaNOrder Int := .ofLinearOrder Int
@@ -404,6 +421,7 @@ instance : LawfulNaNOrder UInt16 := .ofLinearOrder UInt16
 instance : LawfulNaNOrder UInt32 := .ofLinearOrder UInt32
 instance : LawfulNaNOrder UInt64 := .ofLinearOrder UInt64
 
+/-- `Bool`, ordered by `false < true`, has no NaN. -/
 instance : LawfulNaNOrder Bool where
   le_trans := by decide
   le_total := by decide
