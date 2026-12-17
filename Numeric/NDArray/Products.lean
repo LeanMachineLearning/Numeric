@@ -6,6 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Linalg
+public import Numeric.NDArray.Contraction
 public import Numeric.NDArray.Dims
 import all Numeric.NDArray.Linalg
 import all Numeric.NDArray.Dims

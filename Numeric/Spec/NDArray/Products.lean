@@ -8,6 +8,7 @@ module
 public import Numeric.NDArray.Products
 public import Numeric.Spec.NDArray.Broadcast
 public import Numeric.Spec.NDArray.Linalg
+public import Numeric.Spec.NDArray.Contraction
 public import Numeric.Spec.NDArray.Dims
 import all Numeric.NDArray.Products
 import all Numeric.NDArray.Dims

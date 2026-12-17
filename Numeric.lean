@@ -21,6 +21,7 @@ public import Numeric.NDArray.Reduce
 public import Numeric.Pairwise
 public import Numeric.NDArray.Sum
 public import Numeric.NDArray.Linalg
+public import Numeric.NDArray.Contraction
 public import Numeric.NDArray.Index
 public import Numeric.Complex
 public import Numeric.NDArray.Elementwise
@@ -74,6 +75,7 @@ public import Numeric.Spec.NDArray.Edit
 public import Numeric.Spec.NDArray.NanStats
 public import Numeric.Spec.NDArray.Histogram
 public import Numeric.Spec.NDArray.Products
+public import Numeric.Spec.NDArray.Contraction
 public import Numeric.Spec.NDArray.Rearrange
 public import Numeric.Spec.NDArray.Assign
 public import Numeric.Spec.NDArray.Affine

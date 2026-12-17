@@ -38,6 +38,36 @@ example : NDArray.matmulCore a23 b32 [] [] [] 2 3 2 rfl rfl rfl =
 example : NDArray.matmulCore c212 (NDArray.ofArray [2, 3] #[1, 0, 2, 0, 1, 1] rfl) [2] [] [2] 1 2 3
     rfl rfl rfl = NDArray.ofArray [2, 1, 3] #[1, 2, 4, 3, 4, 10] rfl := by decide +kernel
 
+/-! ### Contractions: `tensordotAxes?` and `vecdotCore?` -/
+
+-- The axis `1` of `a23` with the axis `0` of `b32`: their matrix product.
+example : NDArray.tensordotAxes? a23 b32 [1] [0] =
+    some (NDArray.ofArray [2, 2] #[8, 7, 17, 16] rfl) := by decide +kernel
+
+-- The axis `0` of `a23` with the axis `-1` of `b32`: the entry at `[l, i]` is
+-- `a23[0, l] * b32[i, 0] + a23[1, l] * b32[i, 1]`.
+example : NDArray.tensordotAxes? a23 b32 [0] [-1] =
+    some (NDArray.ofArray [3, 3] #[1, 7, 7, 2, 8, 11, 3, 9, 15] rfl) := by decide +kernel
+
+-- All the axes: the sum of the products of the entries.
+example : NDArray.tensordotAxes? a23 a23 [0, 1] [0, 1] = some (NDArray.ofArray [] #[91] rfl) := by
+  decide +kernel
+
+-- Axes of different lengths, and a repeated axis: NumPy raises.
+example : NDArray.tensordotAxes? a23 a23 [1] [0] = none := by decide +kernel
+example : NDArray.tensordotAxes? a23 a23 [1, -1] [1, 1] = none := by decide +kernel
+
+-- Each row of `a23` with itself.
+example : NDArray.vecdotCore? a23 a23 = some (NDArray.ofArray [2] #[14, 77] rfl) := by
+  decide +kernel
+
+-- The rows of `a23` with a vector, broadcast.
+example : NDArray.vecdotCore? a23 (NDArray.ofArray [3] #[1, 0, -1] rfl) =
+    some (NDArray.ofArray [2] #[-2, -2] rfl) := by decide +kernel
+
+-- Along the axis `0`, which has the length `2` in `a23` and `3` in `b32`: NumPy raises.
+example : NDArray.vecdotCore? a23 b32 0 = none := by decide +kernel
+
 /-! ### `kron` -/
 
 -- A vector and a matrix: the shapes are padded to `[1, 2]` and `[2, 2]`.

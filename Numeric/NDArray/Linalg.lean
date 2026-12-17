@@ -39,6 +39,10 @@ kernel `Storage.matmulBuf` (`Numeric.Storage.Matmul`): it reads the matrices of 
 offsets in the buffers of the factors, without materializing the broadcast, and computes four entries
 of a row at once, each entry with the additions of its own sum in the order of the specification.
 All products (`matmul`, `tensordot`, `vecdot`) run through `matmulCore`.
+
+`tensordotAxesImpl?` and `vecdotCoreImpl?` are the code of the specifications `tensordotAxes?` and
+`vecdotCore?` of `Numeric.NDArray.Contraction`, whose `@[csimp]` theorems use their properties
+(`Numeric.Spec.NDArray.Linalg`).
 -/
 
 public section
@@ -412,19 +416,12 @@ negative: `none` if an axis is out of range or if two of them are the same axis.
 def permuteDimsCopy? (a : NDArray α) (p : List Nat) : Option (NDArray α) :=
   if p = List.range a.ndim then some a else a.permuteDims? p
 
-/-- NumPy's `tensordot(a, b, axes=(axesA, axesB))`: contracts the axes `axesA` of `a` with the axes
-`axesB` of `b`, pairwise, which must have the same lengths. The axes may be negative, counted from
-the end. The result has the free axes of `a`, then those of `b`, in their order. Its entry at
-`i ++ j` is the sum of the products `a[…] * b[…]` over the multi-indices `k` of the contracted axes,
-taken in the order of `axesA` (and `axesB`), in row-major order, accumulated from `0`
-(`getElem_tensordotAxes?`).
-
-As NumPy, it moves the contracted axes of `a` to the end and those of `b` to the front
-(`permuteDims`, skipped when the axes are already in place), then multiplies the matrices of the
-reshaped arrays (`tensordot?`, `matmulCore`). Returns `none`, where NumPy raises, if `axesA` and
-`axesB` have different lengths, if an axis is out of range, if an axis appears twice in a list (also
-as a negative and a nonnegative axis), or if the lengths of paired axes differ. -/
-def tensordotAxes? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axesA axesB : List Int) :
+/-- The code of `tensordotAxes?` (`Numeric.NDArray.Contraction`): as NumPy, it moves the
+contracted axes of `a` to the end and those of `b` to the front (`permuteDims`, skipped when the axes
+are already in place), then multiplies the matrices of the reshaped arrays (`tensordot?`,
+`matmulCore`). Returns `none` if `axesA` and `axesB` have different lengths, if an axis is out of
+range, if an axis appears twice in a list, or if the lengths of paired axes differ. -/
+def tensordotAxesImpl? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axesA axesB : List Int) :
     Option (NDArray α) :=
   match tdAxes? a.ndim axesA, tdAxes? b.ndim axesB with
   | some ax, some bx =>
@@ -436,13 +433,6 @@ def tensordotAxes? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axesA axesB :
     else none
   | _, _ => none
 
-/-- NumPy's `tensordot` with lists of axes, as `tensordotAxes?`. Panics if the axes do not fit. -/
-def tensordotAxes! [Add α] [Mul α] [Zero α] (a b : NDArray α) (axesA axesB : List Int) :
-    NDArray α :=
-  match a.tensordotAxes? b axesA axesB with
-  | some c => c
-  | none => panic! s!"tensordot: axes {axesA} and {axesB} do not fit the shapes {a.shape} and {b.shape}"
-
 /-- Moves the axis `k` of `a` to the end, as `moveaxis?`, without copying `a` when `k` is already
 its last axis. -/
 def moveaxisLast? (a : NDArray α) (k : Nat) : Option (NDArray α) :=
@@ -452,10 +442,10 @@ def moveaxisLast? (a : NDArray α) (k : Nat) : Option (NDArray α) :=
 def conjugate [Conjugate α] (a : NDArray α) : NDArray α :=
   if Conjugate.isReal α then a else a.mapSame Conjugate.conj
 
-/-- `vecdot` without the conjugation: the sum of the products of the entries of `a` and `b` along
-`axis` (the last one by default), whose lengths must agree, the other axes broadcasting together.
-It runs as a batched matrix product of rows by columns. -/
-def vecdotCore? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axis : Int := -1) :
+/-- The code of `vecdotCore?` (`Numeric.NDArray.Contraction`): it moves the contracted axis to
+the end, as a row of `a` and a column of `b`, and runs a batched matrix product of rows by columns
+(`matmulND?`). -/
+def vecdotCoreImpl? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axis : Int := -1) :
     Option (NDArray α) :=
   match normalizeAxis a.ndim axis, normalizeAxis b.ndim axis with
   | some ka, some kb =>
@@ -484,13 +474,6 @@ def vecdotCore? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axis : Int := -1
       | _, _ => none
     | _, _ => none
   | _, _ => none
-
-/-- The array API's `vecdot`, as NumPy's: the sum of the products of the conjugates of the entries
-of `a` with the entries of `b` along `axis` (the last one by default), whose lengths must agree, the
-other axes broadcasting together. On real entries the conjugation does nothing. -/
-def vecdot? [Add α] [Mul α] [Zero α] [Conjugate α] (a b : NDArray α) (axis : Int := -1) :
-    Option (NDArray α) :=
-  vecdotCore? a.conjugate b axis
 
 end NDArray
 
