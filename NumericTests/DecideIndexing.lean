@@ -18,8 +18,8 @@ integer arrays, as in `NumericTests/Decide.lean`; the resolution of NumPy's inde
 exposed for the kernel (`NumericTests/SpecReview/Indexing.lean` lists them).
 
 `append?` and `insert?`, and the operations without an axis, which flatten the array, do not
-evaluate yet: they go through `concat?`, `moveaxis?`, `broadcastTo?` and `flatten`, which are not
-exposed.
+evaluate yet: they go through `flatten` (`ravel`), `concat?`, `moveaxis?` (`permuteDims?`) and
+`broadcastTo?`, which are not exposed.
 -/
 
 open Numeric
