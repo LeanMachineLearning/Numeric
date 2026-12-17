@@ -20,8 +20,14 @@ finds the theorems whose statement mentions it, and sorts it into one of three l
 * `stated`: theorems mention it, but none of the above (success conditions, shapes, …);
 * `none`: no theorem mentions it.
 
-`#spec_coverage` prints the operations of the two lower levels. The check below fails when an
-operation has no theorem at all and is not in `noTheoremExceptions`.
+Independently of these levels, an operation may be a specification with a `@[csimp]` twin: a
+`@[csimp]` theorem `@foo = @fooImpl` of the library makes compiled code run `fooImpl` wherever it
+calls `foo`. `#spec_coverage` reads these theorems from the compiler's environment extension
+(`Lean.Compiler.CSimp.ext`), counts and lists them. The twin `fooImpl` counts as equal to `foo`,
+by the `@[csimp]` theorem read from right to left.
+
+`#spec_coverage` prints the operations of the two lower levels and those with a `@[csimp]` twin.
+The check below fails when an operation has no theorem at all and is not in `noTheoremExceptions`.
 -/
 
 open Lean Elab Command Meta
@@ -110,6 +116,13 @@ def facts (env : Environment) : Std.HashMap Name Facts := Id.run do
           reducesTo := f.reducesTo ++ rhs.getUsedConstants ++ hypothesisConstants ci.type }
   return m
 
+/-- The `@[csimp]` theorems of the library, `@foo = @fooImpl`: the specification `foo`, its twin
+`fooImpl`, and the theorem, sorted by the name of the specification. -/
+def csimpTwins (env : Environment) : Array Compiler.CSimp.Entry :=
+  let entries := (Compiler.CSimp.ext.getState env).map.toList.filterMap fun (_, e) =>
+    if isLibraryModule (moduleOf env e.thmName) then some e else none
+  entries.toArray.qsort (·.fromDeclName.toString < ·.fromDeclName.toString)
+
 /-- The level of an operation's specification. -/
 inductive Level where
   /-- A theorem gives the entries of its result. -/
@@ -125,7 +138,11 @@ inductive Level where
 /-- The level of every operation: `entries` and `reduced` are closed under reduction. -/
 def levels (env : Environment) : Array (Name × Level) := Id.run do
   let ops := operations env
-  let fs := facts env
+  let mut fs := facts env
+  -- A twin is equal to its specification: the `@[csimp]` theorem read from right to left.
+  for e in csimpTwins env do
+    let f := fs.getD e.toDeclName {}
+    fs := fs.insert e.toDeclName { f with reducesTo := f.reducesTo.push e.fromDeclName }
   let mut covered : Std.HashSet Name := {}
   for op in ops do
     if (fs.getD op {}).entries then covered := covered.insert op
@@ -162,10 +179,15 @@ elab "#spec_coverage" : command => do
   let ls := levels env
   let names (l : Level) := (ls.filter (·.2 == l)).map (·.1)
   let line (ns : Array Name) := "\n".intercalate (ns.toList.map toString)
+  let twins := csimpTwins env
+  let twinLine := "\n".intercalate <| twins.toList.map fun e =>
+    s!"{e.fromDeclName} ↦ {e.toDeclName} ({e.thmName})"
   logInfo m!"{ls.size} operations: {(names .entries).size} with entry theorems, \
     {(names .reduced).size} equal to expressions of those, {(names .stated).size} stated \
-    otherwise, {(names .none).size} without theorems.\n\nStated otherwise:\n{line (names .stated)}\
-    \n\nWithout theorems:\n{line (names .none)}"
+    otherwise, {(names .none).size} without theorems. {twins.size} specifications have a \
+    `@[csimp]` twin.\n\nStated otherwise:\n{line (names .stated)}\
+    \n\nWithout theorems:\n{line (names .none)}\
+    \n\nSpecifications with a `@[csimp]` twin:\n{twinLine}"
   let bad := (names .none).filter (!noTheoremExceptions.contains ·)
   unless bad.isEmpty do
     throwError m!"operations without any theorem: {bad.toList}"

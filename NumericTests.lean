@@ -7,3 +7,4 @@ import NumericTests.Format
 import NumericTests.Basic
 import NumericTests.Axioms
 import NumericTests.SpecCoverage
+import NumericTests.Decide

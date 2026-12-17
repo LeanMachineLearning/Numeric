@@ -9,6 +9,8 @@ testDriver = "NumericTests"
 pp.unicode.fun = true
 autoImplicit = false
 relaxedAutoImplicit = false
+# A `@[csimp]` theorem must replace a `noncomputable` specification (`AGENTS.md`).
+linter.csimpNoncomputable = true
 
 [[lean_lib]]
 name = "Numeric"
