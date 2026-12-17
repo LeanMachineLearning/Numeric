@@ -480,7 +480,6 @@ theorem mergeFrom_spec (le : α → α → Bool) (s sz lo n p : Nat) (h4 : 4 ≤
     seg (toArray (mergeFrom le s sz lo n p h4 hn hsn hp1 hp2 c hc).1) lo n =
       List.merge (seg (toArray c) lo ((n + 1) / 2))
         (seg (toArray c) (lo + (n + 1) / 2) (n - (n + 1) / 2)) le := by
-  have hm := sortSeg_halves h4
   have hsz : lo + n ≤ (toArray c).size := by rw [← size_eq]; lia
   unfold mergeFrom
   have i3 := copyLoop_spec p s (lo + (n + 1) / 2) (by lia) (by lia) c hc (Or.inl (by lia))
@@ -488,7 +487,7 @@ theorem mergeFrom_spec (le : α → α → Bool) (s sz lo n p : Nat) (h4 : 4 ≤
     (lo + (n + 1) / 2) p (by lia) (by lia) (by lia)
     (copyLoop p s (lo + (n + 1) / 2) (by lia) (by lia) c hc).1
     (copyLoop p s (lo + (n + 1) / 2) (by lia) (by lia) c hc).2 (by lia)
-  exact merge_skip hm.2.2.1 hn hsz hp1 hp2 hpre i3.1 i3.2 i4.1 i4.2
+  exact merge_skip (by lia) hn hsz hp1 hp2 hpre i3.1 i3.2 i4.1 i4.2
 
 theorem mergeHalves_spec (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
     (hsn : s + (n + 1) / 2 ≤ sz) (c : Buf α) (hc : size c = sz) :
@@ -497,7 +496,6 @@ theorem mergeHalves_spec (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤
     seg (toArray (mergeHalves le s sz lo n h4 hn hsn c hc).1) lo n =
       List.merge (seg (toArray c) lo ((n + 1) / 2))
         (seg (toArray c) (lo + (n + 1) / 2) (n - (n + 1) / 2)) le := by
-  have hm := sortSeg_halves h4
   unfold mergeHalves
   refine mergeFrom_spec le s sz lo n _ h4 hn hsn _ _ c hc ?_
   intro k hk1 hk2 x y hx hy
@@ -671,7 +669,7 @@ theorem laneA_scatterLanes (outer L inner : Nat) (w : Buf α) (hw : outer * inne
     {q r : Nat} (hq : q < outer) (hr : r < inner) :
     laneA (toArray (scatterLanes outer L inner w hw)) L inner q r =
       seg (toArray w) ((q * inner + r) * L) L :=
-  laneA_eq_seg (w := toArray w) (by rw [← size_eq]; have := (lane_bound (L := L) hq hr).1; lia)
+  laneA_eq_seg (w := toArray w) (by rw [← size_eq]; have := Nat.mul_add_mul_add_le_mul_mul (inner := L) hq hr; lia)
     (fun _ hk => getElem?_scatterLanes outer L inner w hw hq hr hk)
 
 theorem laneA_prefixBuf (w : Buf α) (N : Nat) (h : N ≤ size w) {outer L q r : Nat}
@@ -679,7 +677,7 @@ theorem laneA_prefixBuf (w : Buf α) (N : Nat) (h : N ≤ size w) {outer L q r :
     laneA (toArray (prefixBuf w N h)) L 1 q r = seg (toArray w) ((q * 1 + r) * L) L := by
   have hr0 : r = 0 := by lia
   subst hr0
-  have hb := lane_bound (L := L) hq hr
+  have hb := Nat.mul_add_mul_add_le_mul_mul (inner := L) hq hr
   simp only [Nat.mul_one, Nat.add_zero] at hb
   refine laneA_eq_seg (w := toArray w) (L := L) (inner := 1) (q := q) (r := 0)
     (by rw [← size_eq]; simp only [Nat.mul_one, Nat.add_zero]; lia) (fun k hk => ?_)
@@ -692,8 +690,8 @@ theorem seg_pushN_gatherLanes (outer L inner : Nat) (b : Buf α) (hb : size b = 
     (x : α) (W : Nat) {p : Nat} (hp : p < outer * inner) :
     seg (toArray (pushN (gatherLanes outer L inner b hb) x W)) (p * L) L =
       laneA (toArray b) L inner (p / inner) (p % inner) := by
-  have hpl := (lane_bound (L := L) (Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at hp))
-    (Nat.mod_lt p (by lia : 0 < inner))).1
+  have hpl := Nat.mul_add_mul_add_le_mul_mul (inner := L)
+    (Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at hp)) (Nat.mod_lt p (by lia : 0 < inner))
   rw [Nat.mul_comm (p / inner), Nat.div_add_mod] at hpl
   have hg : size (gatherLanes outer L inner b hb) = outer * inner * L := by
     rw [gatherLanes, size_ofFn2']
@@ -706,7 +704,7 @@ theorem seg_pushN_gatherLanes (outer L inner : Nat) (b : Buf α) (hb : size b = 
 theorem seg_pushN_one {outer L : Nat} (b : Buf α) (hb : size b = outer * L * 1) (x : α) (W : Nat)
     {p : Nat} (hp : p < outer * 1) :
     seg (toArray (pushN b x W)) (p * L) L = laneA (toArray b) L 1 (p / 1) (p % 1) := by
-  have hpl := (lane_bound (L := L) (inner := 1) hp (Nat.zero_lt_one)).1
+  have hpl := Nat.mul_add_mul_add_le_mul_mul (n := 1) (inner := L) hp Nat.zero_lt_one
   simp only [Nat.mul_one, Nat.add_zero] at hpl hb hp
   rw [← List.map_id (laneA _ _ _ _ _)]
   refine seg_eq_laneA id (by rw [← size_eq, size_pushN]; lia) (fun k hk => ?_)
@@ -718,7 +716,7 @@ theorem laneA_sortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf
     (hb : size b = outer * L * inner) {q r : Nat} (hq : q < outer) (hr : r < inner) :
     laneA (toArray (sortLanes le outer L inner b hb)) L inner q r =
       (laneA (toArray b) L inner q r).mergeSort le := by
-  have hp := (lane_bound (L := L) hq hr).2
+  have hp := Nat.mul_add_lt_mul_of_lt_of_lt' hq hr
   unfold sortLanes
   split
   · rename_i h0
@@ -736,10 +734,10 @@ theorem laneA_sortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf
     · rename_i hi
       subst hi
       rw [laneA_prefixBuf _ _ _ (by rw [hb, Nat.mul_one]; exact Nat.le_refl _) hq hr,
-        sortSegs_spec _ _ _ _ _ _ _ _ _ _ hp, seg_pushN_one _ hb _ _ hp, (div_mod_lane hr).1,
-        (div_mod_lane hr).2]
+        sortSegs_spec _ _ _ _ _ _ _ _ _ _ hp, seg_pushN_one _ hb _ _ hp, Nat.mul_add_div_of_lt hr,
+        Nat.mul_add_mod_of_lt hr]
     · rw [laneA_scatterLanes _ _ _ _ _ hq hr, sortSegs_spec _ _ _ _ _ _ _ _ _ _ hp,
-        seg_pushN_gatherLanes _ _ _ _ _ _ _ hp, (div_mod_lane hr).1, (div_mod_lane hr).2]
+        seg_pushN_gatherLanes _ _ _ _ _ _ _ hp, Nat.mul_add_div_of_lt hr, Nat.mul_add_mod_of_lt hr]
 
 theorem getD_eq (b : Buf α) (i : Nat) (d : α) : getD b i d = ((toArray b)[i]?).getD d := by
   unfold getD
@@ -755,8 +753,8 @@ theorem seg_gatherLanes (outer L inner : Nat) (b : Buf α) (hb : size b = outer 
     {p : Nat} (hp : p < outer * inner) :
     seg (toArray (gatherLanes outer L inner b hb)) (p * L) L =
       laneA (toArray b) L inner (p / inner) (p % inner) := by
-  have hpl := (lane_bound (L := L) (Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at hp))
-    (Nat.mod_lt p (by lia : 0 < inner))).1
+  have hpl := Nat.mul_add_mul_add_le_mul_mul (inner := L)
+    (Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at hp)) (Nat.mod_lt p (by lia : 0 < inner))
   rw [Nat.mul_comm (p / inner), Nat.div_add_mod] at hpl
   have hg : size (gatherLanes outer L inner b hb) = outer * inner * L := by
     rw [gatherLanes, size_ofFn2']
@@ -767,7 +765,7 @@ theorem seg_gatherLanes (outer L inner : Nat) (b : Buf α) (hb : size b = outer 
 
 theorem seg_one {outer L : Nat} (b : Buf α) (hb : size b = outer * L * 1) {p : Nat}
     (hp : p < outer * 1) : seg (toArray b) (p * L) L = laneA (toArray b) L 1 (p / 1) (p % 1) := by
-  have hpl := (lane_bound (L := L) (inner := 1) hp (Nat.zero_lt_one)).1
+  have hpl := Nat.mul_add_mul_add_le_mul_mul (n := 1) (inner := L) hp Nat.zero_lt_one
   simp only [Nat.mul_one, Nat.add_zero] at hpl hb hp
   rw [← List.map_id (laneA _ _ _ _ _)]
   refine seg_eq_laneA id (by rw [← size_eq]; lia) (fun k hk => ?_)
@@ -817,7 +815,8 @@ theorem laneA_argsortLanes (le : α → α → Bool) (outer L inner : Nat) (b : 
     (hb : size b = outer * L * inner) {q r : Nat} (hq : q < outer) (hr : r < inner) :
     laneA (toArray (argsortLanes le outer L inner b hb)) L inner q r =
       argsortList le (laneA (toArray b) L inner q r) := by
-  have hp := lane_bound (L := L) hq hr
+  have hp1 := Nat.mul_add_mul_add_le_mul_mul (inner := L) hq hr
+  have hp := Nat.mul_add_lt_mul_of_lt_of_lt' hq hr
   unfold argsortLanes
   split
   · rename_i h0
@@ -835,14 +834,14 @@ theorem laneA_argsortLanes (le : α → α → Bool) (outer L inner : Nat) (b : 
     · rename_i hi
       subst hi
       rw [laneA_prefixBuf _ _ _ (by rw [hb, Nat.mul_one]; exact Nat.le_refl _) hq hr,
-        sortSegs_spec _ _ _ _ _ _ _ _ _ _ hp.2, seg_pushN_ofFn2_range _ _ _ hp.2]
-      rw [mergeSort_range_eq_argsortList le b _ (by rw [hb]; lia), seg_one b hb hp.2,
-        (div_mod_lane hr).1, (div_mod_lane hr).2]
+        sortSegs_spec _ _ _ _ _ _ _ _ _ _ hp, seg_pushN_ofFn2_range _ _ _ hp]
+      rw [mergeSort_range_eq_argsortList le b _ (by rw [hb]; lia), seg_one b hb hp,
+        Nat.mul_add_div_of_lt hr, Nat.mul_add_mod_of_lt hr]
     · rename_i hi
-      rw [laneA_scatterLanes _ _ _ _ _ hq hr, sortSegs_spec _ _ _ _ _ _ _ _ _ _ hp.2,
-        seg_pushN_ofFn2_range _ _ _ hp.2]
+      rw [laneA_scatterLanes _ _ _ _ _ hq hr, sortSegs_spec _ _ _ _ _ _ _ _ _ _ hp,
+        seg_pushN_ofFn2_range _ _ _ hp]
       rw [mergeSort_range_eq_argsortList le _ _ (by rw [gatherLanes, size_ofFn2']; lia),
-        seg_gatherLanes _ _ _ _ _ hp.2, (div_mod_lane hr).1, (div_mod_lane hr).2]
+        seg_gatherLanes _ _ _ _ _ hp, Nat.mul_add_div_of_lt hr, Nat.mul_add_mod_of_lt hr]
 
 end Storage
 

@@ -126,7 +126,7 @@ theorem dot1Loop_eq [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU : UInt32) 
     rw [dot1Loop]
     have h : k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
     have hk1 : (k + 1).toNat = k.toNat + 1 :=
-      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+      UInt32.toNat_add_one_of_lt (by have := nU.toNat_lt_size; lia)
     simp only [h, ↓reduceDIte]
     rw [dot1Loop_eq a b n nU qU ao bo hn hsa hsb ha hb m (k + 1) _ _ _ _ _ (by rw [hk1]; lia),
       Fin.foldl_succ]
@@ -152,19 +152,19 @@ theorem toArray_dot4Loop [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU : UIn
           Fin.foldl m (fun acc j =>
             acc + get a (ao + (k.toNat + j)) (ha _ (by have := j.isLt; lia)) *
             get b (bo + (k.toNat + j) * qU.toNat)
-              (add_lt_of_add_three_lt 0 (by decide) (hb _ (by have := j.isLt; lia)))) c0,
+              (Nat.add_lt_of_add_three_lt 0 (by decide) (hb _ (by have := j.isLt; lia)))) c0,
           Fin.foldl m (fun acc j =>
             acc + get a (ao + (k.toNat + j)) (ha _ (by have := j.isLt; lia)) *
             get b (bo + (k.toNat + j) * qU.toNat + 1)
-              (add_lt_of_add_three_lt 1 (by decide) (hb _ (by have := j.isLt; lia)))) c1,
+              (Nat.add_lt_of_add_three_lt 1 (by decide) (hb _ (by have := j.isLt; lia)))) c1,
           Fin.foldl m (fun acc j =>
             acc + get a (ao + (k.toNat + j)) (ha _ (by have := j.isLt; lia)) *
             get b (bo + (k.toNat + j) * qU.toNat + 2)
-              (add_lt_of_add_three_lt 2 (by decide) (hb _ (by have := j.isLt; lia)))) c2,
+              (Nat.add_lt_of_add_three_lt 2 (by decide) (hb _ (by have := j.isLt; lia)))) c2,
           Fin.foldl m (fun acc j =>
             acc + get a (ao + (k.toNat + j)) (ha _ (by have := j.isLt; lia)) *
             get b (bo + (k.toNat + j) * qU.toNat + 3)
-              (add_lt_of_add_three_lt 3 (by decide) (hb _ (by have := j.isLt; lia)))) c3]
+              (Nat.add_lt_of_add_three_lt 3 (by decide) (hb _ (by have := j.isLt; lia)))) c3]
   | 0, k, ia, ib, hia, hib, c0, c1, c2, c3, out, hm => by
     rw [dot4Loop]
     have h : ¬ k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
@@ -175,14 +175,14 @@ theorem toArray_dot4Loop [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU : UIn
     rw [dot4Loop]
     have h : k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
     have hk1 : (k + 1).toNat = k.toNat + 1 :=
-      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+      UInt32.toNat_add_one_of_lt (by have := nU.toNat_lt_size; lia)
     simp only [h, ↓reduceDIte]
     rw [toArray_dot4Loop a b n nU qU ao bo hn hsa hsb ha hb m (k + 1) _ _ _ _ _ _ _ _ _
       (by rw [hk1]; lia)]
     simp only [Fin.foldl_succ]
-    have e1 : (ib.toUInt64 + 1).toNat = ib.toNat + 1 := uint32_toNat_toUInt64_add _ _ (by decide)
-    have e2 : (ib.toUInt64 + 2).toNat = ib.toNat + 2 := uint32_toNat_toUInt64_add _ _ (by decide)
-    have e3 : (ib.toUInt64 + 3).toNat = ib.toNat + 3 := uint32_toNat_toUInt64_add _ _ (by decide)
+    have e1 : (ib.toUInt64 + 1).toNat = ib.toNat + 1 := UInt32.toNat_toUInt64_add_of_lt _ _ (by decide)
+    have e2 : (ib.toUInt64 + 2).toNat = ib.toNat + 2 := UInt32.toNat_toUInt64_add_of_lt _ _ (by decide)
+    have e3 : (ib.toUInt64 + 3).toNat = ib.toNat + 3 := UInt32.toNat_toUInt64_add_of_lt _ _ (by decide)
     have hia' := hia (by lia)
     have hib' := hib (by lia)
     refine congrArg (toArray out ++ ·) (congrArg List.toArray ?_)
@@ -204,7 +204,7 @@ theorem toArray_fold_append {w : Nat} : ∀ (m : Nat) (step : (i : Nat) → i < 
     (_ : ∀ i hi out, toArray (step i hi out) = toArray out ++ Array.ofFn (blk i hi))
     (init : Buf α),
     toArray (Nat.fold m step init) = toArray init ++ Array.ofFn (fun e : Fin (m * w) =>
-      blk (e / w) (div_lt_of_lt_mul' e.isLt) ⟨e % w, mod_lt_of_lt_mul' e.isLt⟩)
+      blk (e / w) (Nat.div_lt_of_lt_mul' e.isLt) ⟨e % w, Nat.mod_lt_of_lt_mul e.isLt⟩)
   | 0, step, blk, hstep, init => by simp
   | m + 1, step, blk, hstep, init => by
     rw [Nat.fold_succ, hstep, toArray_fold_append m (fun i hi => step i (by lia))
@@ -239,7 +239,7 @@ theorem toArray_pack4Loop (b : Buf α) (n : Nat) (nU qU : UInt32) (bo : Nat) (hn
       (out : Buf α) (hm : k.toNat + m = n),
       toArray (pack4Loop b n nU qU bo hn hsb hb k ib hib out) = toArray out ++
         Array.ofFn (fun e : Fin (m * 4) => get b (bo + (k.toNat + e / 4) * qU.toNat + e % 4)
-          (add_lt_of_add_three_lt _ (by have := Nat.mod_lt e.val (show 0 < 4 by decide); lia)
+          (Nat.add_lt_of_add_three_lt _ (by have := Nat.mod_lt e.val (show 0 < 4 by decide); lia)
             (hb _ (by have := e.isLt; lia))))
   | 0, k, ib, hib, out, hm => by
     rw [pack4Loop]
@@ -249,12 +249,12 @@ theorem toArray_pack4Loop (b : Buf α) (n : Nat) (nU qU : UInt32) (bo : Nat) (hn
     rw [pack4Loop]
     have h : k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
     have hk1 : (k + 1).toNat = k.toNat + 1 :=
-      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+      UInt32.toNat_add_one_of_lt (by have := nU.toNat_lt_size; lia)
     simp only [h, ↓reduceDIte]
     rw [toArray_pack4Loop b n nU qU bo hn hsb hb m (k + 1) _ _ _ (by rw [hk1]; lia)]
-    have e1 : (ib.toUInt64 + 1).toNat = ib.toNat + 1 := uint32_toNat_toUInt64_add _ _ (by decide)
-    have e2 : (ib.toUInt64 + 2).toNat = ib.toNat + 2 := uint32_toNat_toUInt64_add _ _ (by decide)
-    have e3 : (ib.toUInt64 + 3).toNat = ib.toNat + 3 := uint32_toNat_toUInt64_add _ _ (by decide)
+    have e1 : (ib.toUInt64 + 1).toNat = ib.toNat + 1 := UInt32.toNat_toUInt64_add_of_lt _ _ (by decide)
+    have e2 : (ib.toUInt64 + 2).toNat = ib.toNat + 2 := UInt32.toNat_toUInt64_add_of_lt _ _ (by decide)
+    have e3 : (ib.toUInt64 + 3).toNat = ib.toNat + 3 := UInt32.toNat_toUInt64_add_of_lt _ _ (by decide)
     have hib' := hib (by lia)
     rw [toArray_push, toArray_push, toArray_push, toArray_push, push4_eq_append,
       Array.append_assoc]
@@ -283,8 +283,8 @@ theorem toArray_pack4Loop (b : Buf α) (n : Nat) (nU qU : UInt32) (bo : Nat) (hn
 theorem packPanels_bound {b : Buf α} {n q bo : Nat}
     (hb : ∀ k < n, ∀ l < q, bo + k * q + l < size b) {e : Nat} (he : e < q / 4 * (n * 4)) :
     bo + e % (n * 4) / 4 * q + (4 * (e / (n * 4)) + e % (n * 4) % 4) < size b := by
-  have h1 : e / (n * 4) < q / 4 := div_lt_of_lt_mul' he
-  have h2 : e % (n * 4) < n * 4 := mod_lt_of_lt_mul' he
+  have h1 : e / (n * 4) < q / 4 := Nat.div_lt_of_lt_mul' he
+  have h2 : e % (n * 4) < n * 4 := Nat.mod_lt_of_lt_mul he
   exact hb _ (by lia) _ (by lia)
 
 theorem toArray_packPanels (b : Buf α) (n q bo : Nat) (hn : n < UInt32.size)
@@ -293,7 +293,7 @@ theorem toArray_packPanels (b : Buf α) (n q bo : Nat) (hn : n < UInt32.size)
     toArray (packPanels b n q bo hn hq hsb hb) = Array.ofFn (fun e : Fin (q / 4 * (n * 4)) =>
       get b (bo + e % (n * 4) / 4 * q + (4 * (e / (n * 4)) + e % (n * 4) % 4))
         (packPanels_bound hb e.isLt)) := by
-  have hqU : q.toUInt32.toNat = q := uint32_toNat_toUInt32 hq
+  have hqU : q.toUInt32.toNat = q := UInt32.toNat_ofNat_of_lt' hq
   unfold packPanels
   simp only [ufold_eq_fold]
   rw [toArray_fold_append (w := n * 4) _ _ (fun cb _hcb (e : Fin (n * 4)) =>
@@ -369,12 +369,12 @@ theorem toArray_push_dot1Loop [Add α] [Mul α] [Zero α] (a b : Buf α) (n q ao
     (hib : UInt32.toNat 0 < n → (bo + 4 * (q / 4) + c).toUInt32.toNat =
       bo + 4 * (q / 4) + c + UInt32.toNat 0 * q.toUInt32.toNat) (out : Buf α) :
     toArray (push out (dot1Loop a b n n.toUInt32 q.toUInt32 ao (bo + 4 * (q / 4) + c)
-      (uint32_toNat_toUInt32 hs.1) hs.2.2.1 hs.2.2.2 ha hb' 0 ao.toUInt32
+      (UInt32.toNat_ofNat_of_lt' hs.1) hs.2.2.1 hs.2.2.2 ha hb' 0 ao.toUInt32
       (bo + 4 * (q / 4) + c).toUInt32 hia hib 0)) =
     toArray out ++ Array.ofFn (fun _ : Fin 1 => Fin.foldl n (fun acc k =>
       acc + get a (ao + k) (ha k k.isLt) * get b (bo + k * q + (4 * (q / 4) + c))
         (hb k k.isLt _ (by have := Nat.div_add_mod q 4; lia))) 0) := by
-  have hq : q.toUInt32.toNat = q := uint32_toNat_toUInt32 hs.2.1
+  have hq : q.toUInt32.toNat = q := UInt32.toNat_ofNat_of_lt' hs.2.1
   rw [toArray_push, dot1Loop_eq a b n _ _ ao _ _ _ _ ha _ n _ _ _ _ _ _ (by simp),
     ← Array.append_singleton]
   congr 1
@@ -395,7 +395,7 @@ theorem toArray_matmulRow [Add α] [Mul α] [Zero α] (a b : Buf α) (n q ao bo 
     toArray (matmulRow a b n q ao bo hs ha hb out) = toArray out ++ Array.ofFn (fun l : Fin q =>
       Fin.foldl n (fun acc k => acc + get a (ao + k) (ha k k.isLt) *
         get b (bo + k * q + l) (hb k k.isLt l l.isLt)) 0) := by
-  have hq : q.toUInt32.toNat = q := uint32_toNat_toUInt32 hs.2.1
+  have hq : q.toUInt32.toNat = q := UInt32.toNat_ofNat_of_lt' hs.2.1
   unfold matmulRow
   simp only [ufold_eq_fold]
   refine toArray_fold_blocks q _ _ _ (fun cb hcb out' => ?_)
@@ -464,19 +464,19 @@ theorem toArray_dot4RowsLoop [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU :
         toArray out ++ #[
           Fin.foldl m (fun acc j =>
             acc + get a (ao + 0 * n + (k.toNat + j))
-                (row_lt_of_lt ha (by decide) (by have := j.isLt; lia)) *
+                (Nat.add_mul_add_lt_of_add_three_mul_add_lt ha (by decide) (by have := j.isLt; lia)) *
               get b (bo + (k.toNat + j) * qU.toNat) (hb _ (by have := j.isLt; lia))) c0,
           Fin.foldl m (fun acc j =>
             acc + get a (ao + 1 * n + (k.toNat + j))
-                (row_lt_of_lt ha (by decide) (by have := j.isLt; lia)) *
+                (Nat.add_mul_add_lt_of_add_three_mul_add_lt ha (by decide) (by have := j.isLt; lia)) *
               get b (bo + (k.toNat + j) * qU.toNat) (hb _ (by have := j.isLt; lia))) c1,
           Fin.foldl m (fun acc j =>
             acc + get a (ao + 2 * n + (k.toNat + j))
-                (row_lt_of_lt ha (by decide) (by have := j.isLt; lia)) *
+                (Nat.add_mul_add_lt_of_add_three_mul_add_lt ha (by decide) (by have := j.isLt; lia)) *
               get b (bo + (k.toNat + j) * qU.toNat) (hb _ (by have := j.isLt; lia))) c2,
           Fin.foldl m (fun acc j =>
             acc + get a (ao + 3 * n + (k.toNat + j))
-                (row_lt_of_lt ha (by decide) (by have := j.isLt; lia)) *
+                (Nat.add_mul_add_lt_of_add_three_mul_add_lt ha (by decide) (by have := j.isLt; lia)) *
               get b (bo + (k.toNat + j) * qU.toNat) (hb _ (by have := j.isLt; lia))) c3]
   | 0, k, ia, ib, hia, hib, c0, c1, c2, c3, out, hm => by
     rw [dot4RowsLoop]
@@ -486,17 +486,17 @@ theorem toArray_dot4RowsLoop [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU :
     rw [dot4RowsLoop]
     have h : k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
     have hk1 : (k + 1).toNat = k.toNat + 1 :=
-      uint32_toNat_add_one (by have := nU.toNat_lt_size; lia)
+      UInt32.toNat_add_one_of_lt (by have := nU.toNat_lt_size; lia)
     simp only [h, ↓reduceDIte]
     rw [toArray_dot4RowsLoop a b n nU qU ao bo hn hsa hsb ha hb m (k + 1) _ _ _ _ _ _ _ _ _
       (by rw [hk1]; lia)]
     simp only [Fin.foldl_succ]
     have e1 : (ia.toUInt64 + 1 * nU.toUInt64).toNat = ia.toNat + 1 * n := by
-      rw [uint32_toNat_toUInt64_add_mul _ _ _ (by decide), hn]; rfl
+      rw [UInt32.toNat_toUInt64_add_mul_of_le _ _ _ (by decide), hn]; rfl
     have e2 : (ia.toUInt64 + 2 * nU.toUInt64).toNat = ia.toNat + 2 * n := by
-      rw [uint32_toNat_toUInt64_add_mul _ _ _ (by decide), hn]; rfl
+      rw [UInt32.toNat_toUInt64_add_mul_of_le _ _ _ (by decide), hn]; rfl
     have e3 : (ia.toUInt64 + 3 * nU.toUInt64).toNat = ia.toNat + 3 * n := by
-      rw [uint32_toNat_toUInt64_add_mul _ _ _ (by decide), hn]; rfl
+      rw [UInt32.toNat_toUInt64_add_mul_of_le _ _ _ (by decide), hn]; rfl
     have hia' := hia (by lia)
     have hib' := hib (by lia)
     refine congrArg (toArray out ++ ·) (congrArg List.toArray ?_)
@@ -523,7 +523,7 @@ theorem toArray_matmulCol [Add α] [Mul α] [Zero α] (a b : Buf α) (p n q ao b
     toArray (matmulCol a b p n q ao bo hs ha hb out) = toArray out ++ Array.ofFn (fun i : Fin p =>
       Fin.foldl n (fun acc k => acc + get a (ao + i * n + k) (ha i i.isLt k k.isLt) *
         get b (bo + k * q) (hb k k.isLt)) 0) := by
-  have hq : q.toUInt32.toNat = q := uint32_toNat_toUInt32 hs.2.1
+  have hq : q.toUInt32.toNat = q := UInt32.toNat_ofNat_of_lt' hs.2.1
   unfold matmulCol
   simp only [ufold_eq_fold]
   refine toArray_fold_blocks p _ _ _ (fun rb hrb out' => ?_) (fun r hr out' => ?_) out
@@ -571,11 +571,11 @@ theorem toArray_matmulBuf [Add α] [Mul α] [Zero α] (a b : Buf α) (nb p n q :
     (offs : (β : Nat) → β < nb → Nat × Nat) (h : ∀ β hβ, MatmulFits a b p n q (offs β hβ)) :
     toArray (matmulBuf a b nb p n q offs h) = Array.ofFn (fun e : Fin (nb * (p * q)) =>
       Fin.foldl n (fun acc k =>
-        acc + get a ((offs (e / (p * q)) (div_lt_of_lt_mul' e.isLt)).1 +
+        acc + get a ((offs (e / (p * q)) (Nat.div_lt_of_lt_mul' e.isLt)).1 +
             e % (p * q) / q * n + k)
-          ((h _ _).1 _ (div_lt_of_lt_mul' (mod_lt_of_lt_mul' e.isLt)) k k.isLt) *
-          get b ((offs (e / (p * q)) (div_lt_of_lt_mul' e.isLt)).2 + k * q + e % (p * q) % q)
-            ((h _ _).2 k k.isLt _ (mod_lt_of_lt_mul' (mod_lt_of_lt_mul' e.isLt)))) 0) := by
+          ((h _ _).1 _ (Nat.div_lt_of_lt_mul' (Nat.mod_lt_of_lt_mul e.isLt)) k k.isLt) *
+          get b ((offs (e / (p * q)) (Nat.div_lt_of_lt_mul' e.isLt)).2 + k * q + e % (p * q) % q)
+            ((h _ _).2 k k.isLt _ (Nat.mod_lt_of_lt_mul (Nat.mod_lt_of_lt_mul e.isLt)))) 0) := by
   unfold matmulBuf
   split
   · split
@@ -584,9 +584,9 @@ theorem toArray_matmulBuf [Add α] [Mul α] [Zero α] (a b : Buf α) (nb p n q :
       rw [toArray_fold_append (w := p * q) _ _ (fun β hβ => fun e : Fin (p * q) =>
           Fin.foldl n (fun acc k =>
             acc + get a ((offs β hβ).1 + e / q * n + k)
-              ((h _ _).1 _ (div_lt_of_lt_mul' e.isLt) k k.isLt) *
+              ((h _ _).1 _ (Nat.div_lt_of_lt_mul' e.isLt) k k.isLt) *
             get b ((offs β hβ).2 + k * q + e % q)
-              ((h _ _).2 k k.isLt _ (mod_lt_of_lt_mul' e.isLt))) 0)
+              ((h _ _).2 k k.isLt _ (Nat.mod_lt_of_lt_mul e.isLt))) 0)
         (fun β hβ out => by
           rw [toArray_matmulCol]
           congr 1
@@ -604,9 +604,9 @@ theorem toArray_matmulBuf [Add α] [Mul α] [Zero α] (a b : Buf α) (nb p n q :
       rw [toArray_fold_append (w := p * q) _ _ (fun β hβ => fun e : Fin (p * q) =>
           Fin.foldl n (fun acc k =>
             acc + get a ((offs β hβ).1 + e / q * n + k)
-              ((h _ _).1 _ (div_lt_of_lt_mul' e.isLt) k k.isLt) *
+              ((h _ _).1 _ (Nat.div_lt_of_lt_mul' e.isLt) k k.isLt) *
             get b ((offs β hβ).2 + k * q + e % q)
-              ((h _ _).2 k k.isLt _ (mod_lt_of_lt_mul' e.isLt))) 0)
+              ((h _ _).2 k k.isLt _ (Nat.mod_lt_of_lt_mul e.isLt))) 0)
         (fun β hβ out => by
           rw [toArray_fold_append (w := q) _ _ (fun i hi => fun l : Fin q =>
             Fin.foldl n (fun acc k =>
@@ -619,9 +619,9 @@ theorem toArray_matmulBuf [Add α] [Mul α] [Zero α] (a b : Buf α) (nb p n q :
       rw [toArray_fold_append (w := p * q) _ _ (fun β hβ => fun e : Fin (p * q) =>
           Fin.foldl n (fun acc k =>
             acc + get a ((offs β hβ).1 + e / q * n + k)
-              ((h _ _).1 _ (div_lt_of_lt_mul' e.isLt) k k.isLt) *
+              ((h _ _).1 _ (Nat.div_lt_of_lt_mul' e.isLt) k k.isLt) *
             get b ((offs β hβ).2 + k * q + e % q)
-              ((h _ _).2 k k.isLt _ (mod_lt_of_lt_mul' e.isLt))) 0)
+              ((h _ _).2 k k.isLt _ (Nat.mod_lt_of_lt_mul e.isLt))) 0)
         (fun β hβ out => by
           rw [toArray_fold_append (w := q) _ _ (fun i hi => fun l : Fin q =>
             Fin.foldl n (fun acc k =>
@@ -633,8 +633,8 @@ theorem toArray_matmulBuf [Add α] [Mul α] [Zero α] (a b : Buf α) (nb p n q :
     rw [toArray_fold_append (w := p * q) _ _ (fun β hβ => fun e : Fin (p * q) =>
         Fin.foldl n (fun acc k =>
           acc + get a ((offs β hβ).1 + e / q * n + k)
-            ((h _ _).1 _ (div_lt_of_lt_mul' e.isLt) k k.isLt) *
-          get b ((offs β hβ).2 + k * q + e % q) ((h _ _).2 k k.isLt _ (mod_lt_of_lt_mul' e.isLt)))
+            ((h _ _).1 _ (Nat.div_lt_of_lt_mul' e.isLt) k k.isLt) *
+          get b ((offs β hβ).2 + k * q + e % q) ((h _ _).2 k k.isLt _ (Nat.mod_lt_of_lt_mul e.isLt)))
           0)
       (fun β hβ out => by
         rw [toArray_fold_append (w := q) _ _ (fun i hi => fun l : Fin q => Fin.foldl n (fun acc k =>
@@ -723,7 +723,7 @@ theorem getElem_matmulCore [Add α] [Mul α] [Zero α] (a b : NDArray α) (A B b
   -- The position of `J`: the product `β`, the row `i` and the column `l` of the kernel.
   have hflat : flatIndex (batch ++ [p, q]) J = flatIndex batch B' * (p * q) + (i * q + l) := by
     rw [hJeq, flatIndex_append_pair hlen, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
-  have hil' : i * q + l < p * q := Storage.add_mul_lt hi hl
+  have hil' : i * q + l < p * q := Nat.mul_add_lt_mul_of_lt_of_lt' hi hl
   have hdiv : flatIndex (batch ++ [p, q]) J / (p * q) = flatIndex batch B' := by
     rw [hflat, Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt hil',
       Nat.zero_add]

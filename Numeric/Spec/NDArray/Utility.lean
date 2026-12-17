@@ -110,9 +110,9 @@ theorem getElem_diffStep (f : α → α → α) (a : NDArray α) (ax : Nat) (hax
   simp only [toArray, diffStep, Storage.toArray_ofFn2, Array.getElem_ofFn, Storage.get_eq']
   congr 1
   · apply getElem_congr_idx
-    rw [hsucc, hout, div_of_mul_add hm, mod_of_mul_add hm]
+    rw [hsucc, hout, Nat.mul_add_div_of_lt hm, Nat.mul_add_mod_of_lt hm]
   · apply getElem_congr_idx
-    rw [hself, hout, div_of_mul_add hm, mod_of_mul_add hm]
+    rw [hself, hout, Nat.mul_add_div_of_lt hm, Nat.mul_add_mod_of_lt hm]
 
 theorem diffIter_zero (f : α → α → α) (a : NDArray α) (ax : Nat) (hax : ax < a.shape.length) :
     diffIter f 0 a ax hax = a := by rfl

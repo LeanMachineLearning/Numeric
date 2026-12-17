@@ -38,14 +38,14 @@ theorem fold_rows_eq_foldl_ofFn {β : Type v} {δ : Type x} (op : δ → α → 
     Nat.fold outer (fun q hq acc => Nat.fold inner (fun l hl acc => op acc (f (row q hq) l hl)) acc)
         init =
       (Array.ofFn (fun k : Fin (outer * inner) =>
-        f (row (k / inner) (div_lt_of_lt_mul' k.isLt)) (k % inner) (mod_lt_of_lt_mul' k.isLt))).foldl
+        f (row (k / inner) (Nat.div_lt_of_lt_mul' k.isLt)) (k % inner) (Nat.mod_lt_of_lt_mul k.isLt))).foldl
         op init := by
   have h := Nat.fold_rows_op_eq_foldl op outer inner row f #[] init
   simp only [Array.foldl_empty] at h
   rw [h]
   have e : Nat.fold outer (fun q hq b => Nat.fold inner (fun l hl b => b.push (f (row q hq) l hl)) b)
       (#[] : Array α) = #[] ++ Array.ofFn (fun k : Fin (outer * inner) =>
-        f (row (k / inner) (div_lt_of_lt_mul' k.isLt)) (k % inner) (mod_lt_of_lt_mul' k.isLt)) :=
+        f (row (k / inner) (Nat.div_lt_of_lt_mul' k.isLt)) (k % inner) (Nat.mod_lt_of_lt_mul k.isLt)) :=
     @toArray_fold_rows α (Storage.array α) β outer inner row f #[]
   rw [e, Array.empty_append]
 

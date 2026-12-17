@@ -136,16 +136,16 @@ theorem getElem_fold_setIfInBounds_of_last : ∀ (N : Nat) (P : (k : Nat) → k 
 theorem fold_rows {γ : Type v} : ∀ (Q L : Nat) (g : (q : Nat) → q < Q → (l : Nat) → l < L → γ → γ)
     (init : γ),
     Nat.fold Q (fun q hq acc => Nat.fold L (fun l hl acc => g q hq l hl acc) acc) init =
-      Nat.fold (Q * L) (fun k hk acc => g (k / L) (Storage.div_lt_of_lt_mul' hk) (k % L)
-        (Storage.mod_lt_of_lt_mul' hk) acc) init
+      Nat.fold (Q * L) (fun k hk acc => g (k / L) (Nat.div_lt_of_lt_mul' hk) (k % L)
+        (Nat.mod_lt_of_lt_mul hk) acc) init
   | 0, L, g, init => by rw [Nat.fold_congr (Nat.zero_mul L)]; simp
   | Q + 1, L, g, init => by
     rw [Nat.fold_succ, fold_rows Q L (fun q hq => g q (by lia)) init,
       Nat.fold_congr (Nat.succ_mul Q L), Nat.fold_add]
     congr 1
     funext l hl acc
-    have e1 : (Q * L + l) / L = Q := div_of_mul_add hl
-    have e2 : (Q * L + l) % L = l := mod_of_mul_add hl
+    have e1 : (Q * L + l) / L = Q := Nat.mul_add_div_of_lt hl
+    have e2 : (Q * L + l) % L = l := Nat.mul_add_mod_of_lt hl
     have key : ∀ (q q' : Nat) (hq : q < Q + 1) (hq' : q' < Q + 1) (r r' : Nat) (hr : r < L)
         (hr' : r' < L), q = q' → r = r' → g q hq r hr acc = g q' hq' r' hr' acc := by
       intro q q' hq hq' r r' hr hr' h₁ h₂

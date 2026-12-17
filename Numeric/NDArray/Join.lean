@@ -818,7 +818,7 @@ coordinate is shifted back by `shifts[k]`, modulo the length of the axis. Missin
 
 theorem inBounds_rollIndex : {ts : List Int} → {s : Shape} → {i : List Nat} → InBounds i s →
     InBounds (rollIndex ts s i) s
-  | t :: _, _ :: _, _ :: _, h => ⟨roll_lt t h.1, inBounds_rollIndex h.2⟩
+  | t :: _, _ :: _, _ :: _, h => ⟨Int.toNat_sub_emod_lt t h.1, inBounds_rollIndex h.2⟩
   | [], _, _, h => h
   | _ :: _, [], [], h => h
   | _ :: _, _ :: _, [], h => h.elim
@@ -850,23 +850,23 @@ entries of row `p` of `src`, then its first `L - s` entries, copied as two conti
 @[inline] def rollRows (src : Buf α) (P L s : Nat) (h : P * L ≤ size src) (hs : s ≤ L) : Buf α :=
   ufold P (fun p hp acc =>
     let base := p * L
-    appendSlice (appendSlice acc src (base + (L - s)) s (slab_bound h hp (by lia))) src base (L - s)
-      (by have := slab_bound (o := 0) (len := L) h hp (by lia); lia))
+    appendSlice (appendSlice acc src (base + (L - s)) s (Nat.mul_add_add_le_of_mul_le h hp (by lia))) src base (L - s)
+      (by have := Nat.mul_add_add_le_of_mul_le (o := 0) (len := L) h hp (by lia); lia))
     (empty (P * L))
 
 theorem toArray_rollRows (src : Buf α) (P L s : Nat) (h : P * L ≤ size src) (hs : s ≤ L) :
     toArray (rollRows src P L s h hs) = Array.ofFn (fun k : Fin (P * L) =>
       (toArray src)[k / L * L + rollNat s L (k % L)]'(by
         rw [← size_eq]
-        have h1 := div_lt_of_lt_mul' k.isLt
-        have h2 := mod_lt_of_lt_mul' k.isLt
-        have := slab_bound (o := rollNat s L (k % L)) (len := 1) h h1 (by
+        have h1 := Nat.div_lt_of_lt_mul' k.isLt
+        have h2 := Nat.mod_lt_of_lt_mul k.isLt
+        have := Nat.mul_add_add_le_of_mul_le (o := rollNat s L (k % L)) (len := 1) h h1 (by
           unfold rollNat; split <;> lia)
         lia)) := by
   simp only [rollRows, ufold_eq_fold]
   rw [toArray_fold_chunks (K := L) P _ (fun p hp m hm => (toArray src)[p * L + rollNat s L m]'(by
       rw [← size_eq]
-      have := slab_bound (o := rollNat s L m) (len := 1) h hp (by unfold rollNat; split <;> lia)
+      have := Nat.mul_add_add_le_of_mul_le (o := rollNat s L m) (len := 1) h hp (by unfold rollNat; split <;> lia)
       lia))]
   · simp
   · intro p hp acc
@@ -896,7 +896,7 @@ row-major order is shifted back by `t`, modulo the number of entries. -/
 
 theorem inBounds_rollFlatIndex {s : Shape} {t : Int} {i : List Nat} (h : InBounds i s) :
     InBounds (rollFlatIndex s t i) s :=
-  inBounds_unflattenIndex (roll_lt t (flatIndex_lt h))
+  inBounds_unflattenIndex (Int.toNat_sub_emod_lt t (flatIndex_lt h))
 
 namespace NDArray
 

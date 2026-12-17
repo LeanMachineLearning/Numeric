@@ -140,7 +140,7 @@ theorem getElem_toArray_gatherMid (a : NDArray α) (t : Shape) (P M B S : Nat)
     (hb : b < B) (h : (p * M + i) * B + b < (a.gatherMid t P M B S ht hS off).toArray.size) :
     (a.gatherMid t P M B S ht hS off).toArray[(p * M + i) * B + b] =
       a.toArray[p * S + (off i hi).1 + b]'(by
-        rw [size_toArray]; have := slab_bound hS hp (off i hi).2; lia) :=
+        rw [size_toArray]; have := Nat.mul_add_add_le_of_mul_le hS hp (off i hi).2; lia) :=
   Storage.getElem_toArray_gather3 a.buf P M B S (by rw [a.size_buf]; exact hS) off hp hi hb h
 
 @[simp] theorem shape_gatherAxis (a : NDArray α) (k : Nat) (hk : k < a.shape.length) (mid t : Shape)

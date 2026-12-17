@@ -43,7 +43,7 @@ namespace Numeric.UnpackedFloat
 theorem compare_swap (a b : UnpackedFloat) : b.compare a = (a.compare b).map Ordering.swap := by
   rcases a with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m₁, e₁, _⟩ <;>
     rcases b with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m₂, e₂, _⟩ <;>
-    simp [UnpackedFloat.compare, swap_lex]
+    simp [UnpackedFloat.compare, Ordering.swap_then, Int.compare_swap, Nat.compare_swap]
 
 /-- Two unpacked floats are comparable exactly when neither is NaN. -/
 theorem compare_eq_none_iff (a b : UnpackedFloat) :
@@ -63,7 +63,8 @@ theorem le_trans {a b c : UnpackedFloat} (hab : a.le b = true) (hbc : b.le c = t
   rcases a with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m₁, e₁, _⟩ <;>
     rcases b with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m₂, e₂, _⟩ <;>
     rcases c with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m₃, e₃, _⟩ <;>
-    simp_all [UnpackedFloat.le, UnpackedFloat.compare, swap_lex, isLE_lex] <;> lia
+    simp_all [UnpackedFloat.le, UnpackedFloat.compare, Ordering.swap_then, Int.compare_swap,
+      Nat.compare_swap, Ordering.isLE_then_iff_or, Int.compare_eq_lt, Nat.isLE_compare] <;> lia
 
 /-- `≤` of unpacked floats is total on the numbers that are not NaN. -/
 theorem le_total {a b : UnpackedFloat} (ha : a.isNaN = false) (hb : b.isNaN = false) :

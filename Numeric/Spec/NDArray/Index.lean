@@ -58,8 +58,8 @@ theorem toArray_scatterRows {β : Type v} (Q L : Nat) (row : (q : Nat) → q < Q
     (hpos : ∀ q hq l hl, pos (row q hq) l hl < size b) :
     toArray (scatterRows Q L row pos val b hpos) =
       Nat.fold (Q * L) (fun k hk acc =>
-        acc.setIfInBounds (pos (row (k / L) (div_lt_of_lt_mul' hk)) (k % L) (mod_lt_of_lt_mul' hk))
-          (val (row (k / L) (div_lt_of_lt_mul' hk)) (k % L) (mod_lt_of_lt_mul' hk))) (toArray b) := by
+        acc.setIfInBounds (pos (row (k / L) (Nat.div_lt_of_lt_mul' hk)) (k % L) (Nat.mod_lt_of_lt_mul hk))
+          (val (row (k / L) (Nat.div_lt_of_lt_mul' hk)) (k % L) (Nat.mod_lt_of_lt_mul hk))) (toArray b) := by
   unfold scatterRows scatterRowsAux
   simp only [ufold_eq_fold]
   rw [fold_rows Q L (fun q hq l hl (c : {c : Buf α // size c = size b}) =>

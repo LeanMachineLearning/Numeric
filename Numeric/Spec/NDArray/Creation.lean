@@ -392,7 +392,7 @@ theorem getElem_spreadAlong (x : NDArray α) (t : Shape) (ax : Nat) (hax : ax < 
     exact flatIndex_append_singleton (by simp [hjl])
   have hlt := hj'.getElem_lt ax (by lia)
   have key : flatIndex t j / Shape.size (t.drop (ax + 1)) % t[ax] = j[ax]'(by lia) := by
-    rw [hsplit, div_of_mul_add hrest, htake, mod_of_mul_add hlt]
+    rw [hsplit, Nat.mul_add_div_of_lt hrest, htake, Nat.mul_add_mod_of_lt hlt]
   rw [getElem_eq_toArray]
   by_cases hB : Shape.size (t.drop (ax + 1)) = 1
   · simp only [toArray, spreadAlong, hB, ↓reduceDIte, Storage.toArray_ofFn2, Array.getElem_ofFn,

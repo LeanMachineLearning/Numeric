@@ -129,13 +129,13 @@ below `qEnd`, reading the positions `p, p + 1, …` (`shiftLoop_eq_fold`). -/
   if h : q < qEnd then
     have hq : q.toNat < qEnd.toNat := USize.lt_iff_toNat_lt.1 h
     shiftLoop f hN qEnd hqEnd (q + 1) (p + 1) (by
-        rw [toNat_add_one_of_lt (by lia), toNat_add_one_of_lt (by lia)]
+        rw [USize.toNat_add_one_of_lt (by lia), USize.toNat_add_one_of_lt (by lia)]
         lia)
       (shiftStep f q.toNat p.toNat (by lia) (by lia) out)
   else out
 termination_by qEnd.toNat - q.toNat
 decreasing_by
-  rw [toNat_add_one_of_lt (by lia)]
+  rw [USize.toNat_add_one_of_lt (by lia)]
   lia
 
 /-- The loop of `shiftRange` when it scans the range (`pb + 1 = qb`), with a `USize` counter:
@@ -151,7 +151,7 @@ the entry written last is kept in `acc` instead of being read back (`scanLoop_eq
   else out
 termination_by qEnd.toNat - q.toNat
 decreasing_by
-  rw [toNat_add_one_of_lt (by lia)]
+  rw [USize.toNat_add_one_of_lt (by lia)]
   lia
 
 /-- For `i < len` in order, replaces `out[qb + i]` by `f out[pb + i] out[qb + i]`, in place when
@@ -177,7 +177,7 @@ replaced: with `pb + 1 = qb`, it scans the range (`scanLoop`). -/
     (out : {c : Buf α // size c = outer * L * inner}) : {c : Buf α // size c = outer * L * inner} :=
   if h : tStart < L then
     shiftRange f ((o * L + tStart) * inner) ((o * L + (tStart - 1)) * inner)
-      ((L - tStart) * inner) (scan_bound ho (by lia)) (scan_bound ho (by lia)) out
+      ((L - tStart) * inner) (Nat.mul_add_mul_add_mul_le_mul_mul ho (by lia)) (Nat.mul_add_mul_add_mul_le_mul_mul ho (by lia)) out
   else out
 
 /-- The scans along the rows of `out`, in place, viewed as `outer` blocks of `L` rows of `inner`
@@ -208,7 +208,7 @@ loop keeps the best entry and its position as `USize` and unboxed values (`argLo
 termination_by pEnd.toNat - p.toNat
 decreasing_by
   all_goals
-    rw [toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
+    rw [USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
     lia
 
 /-- The position, from `lo`, of the best entry of `b` at the positions `lo, …, lo + len - 1`:
@@ -345,7 +345,7 @@ variable [LT α] [DecidableLT α] [BEq α]
   shape := reduceShape m a.shape keepdims
   buf := Storage.ofFn (blockOuter a.shape p) fun o =>
     Storage.argRange better a.buf (o * blockMid a.shape p c) (blockMid a.shape p c) (by
-      have := mul_add_le_mul_of_lt (k := blockMid a.shape p c) o.2
+      have := Nat.mul_add_le_mul_of_lt (n := blockMid a.shape p c) o.2
       rw [a.size_buf, size_eq_block a.shape p c, h1, Nat.mul_one]
       exact this) hn
   size_buf := by
@@ -534,7 +534,7 @@ block by block: a block of `a` is contiguous. -/
     (h : a.shape.size = outer * L * inner) : Storage.Buf α :=
   Storage.ofFn2 outer ((L + 1) * inner)
     (fun o ho => (⟨o * L * inner, by
-      have := mul_add_le_mul_of_lt (k := L * inner) ho
+      have := Nat.mul_add_le_mul_of_lt (n := L * inner) ho
       rw [a.size_buf, h, Nat.mul_assoc, Nat.mul_assoc]
       exact this⟩ : {x : Nat // x + L * inner ≤ Storage.size a.buf}))
     fun x k hk => if hki : k < inner then init

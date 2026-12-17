@@ -123,7 +123,7 @@ variable {α : Type u} [Storage α]
     a.gatherMid t (Shape.size (a.shape.take k)) mid.size B (a.shape[k]'hk * B)
       (by rw [hB]; exact size_gatherAxis ht)
       (by rw [hB, size_take_mul_drop hk]; exact Nat.le_refl _)
-      fun i hi => ⟨(σ i hi).1 * B, gatherAxis_off_bound (σ i hi).2⟩
+      fun i hi => ⟨(σ i hi).1 * B, Nat.mul_add_le_mul_of_lt (σ i hi).2⟩
   else
     -- Several slabs: the offsets are computed once, in a table.
     let tab := Array.ofFn fun i : Fin mid.size => (σ i i.2).1 * B
@@ -132,7 +132,7 @@ variable {α : Type u} [Storage α]
       (by rw [hB, size_take_mul_drop hk]; exact Nat.le_refl _)
       fun i hi => ⟨tab[i]'(by simpa [tab] using hi), by
         simp only [tab, Array.getElem_ofFn]
-        exact gatherAxis_off_bound (σ i hi).2⟩
+        exact Nat.mul_add_le_mul_of_lt (σ i hi).2⟩
 
 /-- Replaces the axis `k` of `a` by the axes `mid`, along which the entries are those of `a` at the
 positions `σ i` of the axis `k`: the entry at `j₁ ++ j₂ ++ j₃` (`j₁` of length `k`, `j₂` of length
