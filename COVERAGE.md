@@ -9,9 +9,9 @@ As of 2026-12-17, Numeric covers all of the standard's 135 main-namespace functi
 statistics, comparison, products, indexing: see the last table). None of the standard's extensions
 (`linalg`, `fft`) is covered.
 
-Each covered function has theorems for the shape and the entries of its result. Each is also tested
-against NumPy 2.5.5 with `numeric-cli` and the hypothesis tests in `python/`, comparing floats bit
-for bit.
+Each covered function has theorems that say what it computes (see [Specifications](#specifications)),
+and `lake test` checks that every array operation has at least one. Each is also tested against
+NumPy 2.5.5 with `numeric-cli` and the hypothesis tests in `python/`, comparing floats bit for bit.
 
 Statuses:
 * **done**: present and tested against NumPy.
@@ -127,6 +127,41 @@ Partly covered: each row names what is done and what is missing.
 | FFT | missing | `numpy.fft` |
 | Input and output | partial | `.npy` done. Missing: `.npz`, `loadtxt`, `savetxt`, `genfromtxt` |
 | Dtypes | missing | float16, strings, datetimes, structured dtypes, masked arrays (`numpy.ma`) |
+
+## Specifications
+
+`NumericTests/SpecCoverage.lean`, run by `lake test`, sorts the 521 array operations of the code
+modules by what their theorems say:
+
+| Level | Operations | Meaning |
+|---|---|---|
+| Entries | 307 | A theorem gives the entries of the result (`getElem_*`), next to its shape and when it succeeds. |
+| Reduced | 192 | A theorem equates the operation with an expression of specified operations: `?` versions and their kernels, `!` versions (`f! = r` when `f? = some r`), the `AnyNDArray` operations as their typed versions. |
+| Other theorems | 15 | Internal helpers (`setFlat`, `scatterIndex`, `tdLeft`, …) and `AnyNDArray.flatten`, `replaceNaN`, specified through the operations that use them. |
+| Exceptions | 7 | Reading `.npy` files (input and output, checked by every differential test), and four kernels specified through their only operation. The check fails on any other operation without a theorem. |
+
+Beyond entries, the characteristic properties are proved: `sort` sorts each lane and `argsort` is
+stable, `lexsort` sorts lexicographically and stably, `argmax` is the first maximum (the first NaN
+if there is one), `nanmax` the maximum of the numbers, `unique` the entries without duplicates,
+`searchsorted` the insertion point, `trim_zeros` the slice between the first and the last nonzero
+entry. These hold for floats too: core v4.37.0 defines the comparisons of `Float` and `Float32`
+through a logical model, from which `Numeric/Spec/FloatOrder.lean` proves that `≤` is transitive,
+and total on the numbers that are not NaN.
+
+Theorems hold for every element type and say nothing about the rounding of float arithmetic: where
+the order of evaluation matters, they fix it. Known limits:
+
+* `histogram`: each count is the number of entries whose computed bin is that bin. That a bin's
+  entries lie between its edges, as NumPy's corrections ensure, holds when the float estimate of
+  the bin is off by at most one (`histBin_eq_of_near`); proving that bound needs float error
+  analysis.
+* `geomspace`: the first and last entries are `start / s * s` and `stop / s * s` with `s` the sign
+  of `start`, as NumPy computes them; that these equal `start` and `stop` is a fact of float
+  arithmetic, not proved.
+* `nanargmax` and `nanargmin` on `Float32`, and on fibers whose numbers are all `-inf`, are
+  characterized through `argmax` of the array with the NaNs replaced, not directly.
+* `indexArrays?` (several integer arrays in one index) is reduced to `takeAxes?` on its prepared
+  items; `setMask?` and `setIndexArray?` have entry theorems in terms of an internal source map.
 
 ## Next
 

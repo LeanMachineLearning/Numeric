@@ -57,7 +57,14 @@ conventions that every change follows.
   `j` is `a[g j]`, specification `getElem_gather`). Same-shape entrywise operations use `map` and
   `zipWithSameShape`; broadcasting operations use `zipWith`/`zipWith?`/`zipWith!`.
 * Theorems hold for every element type: never assume anything about `Float` arithmetic. Where the
-  order of evaluation matters (folds), the specification fixes it.
+  order of evaluation matters (folds), the specification fixes it. Properties that need an order
+  (sorted, first maximum, NaN handling) take `[LawfulSortOrder α]` or `[LawfulNaNOrder α]`, which
+  hold for the floats: `Numeric/Spec/FloatOrder.lean` proves the laws of float comparisons from
+  core's model of `Float`.
+* A panicking version `f!` gets `f!_eq (h : f? = some r) : f! = r` (or `.ok r`).
+* `lake test` runs `NumericTests/SpecCoverage.lean`, which fails when an array operation has no
+  theorem: a new operation needs its theorems in the same change. It prints the operations whose
+  theorems neither give entries nor reduce them to specified operations.
 * Follow NumPy's behavior, which the differential tests check, also where it departs from the array
   API standard; say so in the docstring.
 

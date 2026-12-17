@@ -39,20 +39,26 @@ written).
 
 ## What is verified
 
-Lean cannot prove facts about the results of `Float` arithmetic, which is implemented in C
-and opaque to the kernel. Verification therefore targets everything around the arithmetic,
-which is where array code goes wrong: index computations, strides, broadcasting, slicing,
-axis handling and the order of evaluation.
+Since v4.37.0, Lean core defines `Float` and `Float32` arithmetic (`+ − × ÷`, `sqrt`, `fma`),
+comparisons and conversions through a logical model of IEEE 754, so facts about them can be
+proved; the elementary functions (`exp`, `log`, `sin`, `pow`, …) stay opaque calls of the C
+library. Verification targets everything around the arithmetic first, which is where array code
+goes wrong: index computations, strides, broadcasting, slicing, axis handling and the order of
+evaluation. Facts about float comparisons are proved from core's model
+(`Numeric/Spec/FloatOrder.lean`); facts about rounding are left to a library of float theory
+(lean-hardware-float, under consideration).
 
 1. **Entrywise specification, in Numeric.** Every operation has a theorem that gives each
    entry of the result, stated with `NDArray.get` on multi-indices, for example
    `(a.permuteDims p).get i = a.get (i.permute p⁻¹)`. Every operation also has a theorem
    for the shape of its result. An operation that can fail has a theorem saying exactly when
-   it succeeds.
+   it succeeds. `lake test` checks that every operation has a theorem
+   (`NumericTests/SpecCoverage.lean`; `COVERAGE.md` gives the counts).
 2. **Proofs generic in the element type.** These theorems hold for every element type `α`
    and every element function. In particular they hold for `Float`, with no assumption
    about floating point. A reduction specifies its order of evaluation as part of its
-   specification.
+   specification. Order properties (sorted, first maximum) assume lawful comparisons
+   (`LawfulSortOrder`, `LawfulNaNOrder`), proved for the integer types, `Bool` and the floats.
 3. **Correspondence with Mathlib, in NumericTheory.** It contains:
    - an equivalence between arrays of a fixed shape and functions on the multi-indices of
      that shape;
