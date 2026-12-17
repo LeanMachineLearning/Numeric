@@ -1227,14 +1227,29 @@ namespace NDArray
 
 variable {α : Type u} [Storage α]
 
-/-- Reverses the order of the entries along the axes where the mask `m` is `true`. This is an
-affine gather, with negative strides along the reversed axes, computed row by row. -/
-def flip (a : NDArray α) (m : List Bool) : NDArray α :=
+/-- Reverses the order of the entries along the axes where the mask `m` is `true`: the entry at `j`
+is the entry of `a` at `flipIndex m a.shape j`. This is the specification; the code is `flipImpl`
+(`flip_eq_flipImpl`). -/
+@[expose] noncomputable def flip (a : NDArray α) (m : List Bool) : NDArray α :=
+  a.gather a.shape (flipIndex m a.shape) fun _ hj => inBounds_flipIndex hj
+
+/-- The code of `flip`: an affine gather, with negative strides along the reversed axes, computed
+row by row. -/
+def flipImpl (a : NDArray α) (m : List Bool) : NDArray α :=
   a.gatherCert a.shape (flipIndex m a.shape) (fun _ hj => inBounds_flipIndex hj)
     (flipAffine m a.shape (cstrides a.shape)).1 (flipAffine m a.shape (cstrides a.shape)).2
     (by rw [length_flipAffine, length_cstrides]) fun _ hj => by
       rw [flatIndex_eq_dot]
       exact dot_flipIndex hj (length_cstrides _)
+
+/-- The code of `flip` computes `flip`. -/
+@[csimp] theorem flip_eq_flipImpl : @flip = @flipImpl := by
+  funext α _ a m
+  apply NDArray.ext (by
+    simp only [flip, flipImpl, gather, shape_ofFn]; exact (shape_gatherCert ..).symm)
+  intro j _ _
+  simp only [flip, flipImpl, gather, getElem_ofFn]
+  exact (getElem_gatherCert ..).symm
 
 /-- `flip` as in the array API: reverses the axes `axis`, possibly negative, or all axes if `axis` is
 `none`. Returns `none` for an axis out of range or repeated, as NumPy. -/

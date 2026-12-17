@@ -770,13 +770,12 @@ namespace NDArray
 variable {α : Type u} [Storage α]
 
 @[simp] theorem shape_flip (a : NDArray α) (m : List Bool) : (a.flip m).shape = a.shape := by
-  unfold flip
-  exact shape_gatherCert ..
+  rfl
 
 @[simp] theorem getElem_flip (a : NDArray α) (m : List Bool) (j : List Nat)
     (hj : InBounds j (a.flip m).shape) :
     (a.flip m)[j] = a[flipIndex m a.shape j]'(inBounds_flipIndex (m := m) (s := a.shape) (by simpa using hj)) :=
-  getElem_gatherCert ..
+  getElem_gather ..
 
 /-- Flipping twice along the same axes gives the array back. -/
 @[simp] theorem flip_flip (a : NDArray α) (m : List Bool) : (a.flip m).flip m = a := by

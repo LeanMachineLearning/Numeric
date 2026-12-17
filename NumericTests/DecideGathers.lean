@@ -52,7 +52,11 @@ example : a23.repeat 0 [0, 2] (by decide) = NDArray.ofArray [2, 3] #[4, 5, 6, 4,
 example : a23.repeatBy 1 (by decide) #[2, 2, 0] (by decide) =
     NDArray.ofArray [2, 3] #[3, 3, 1, 6, 6, 4] rfl := by decide +kernel
 
-/-! ### Rolling -/
+/-! ### Flipping and rolling -/
+
+example : a23.flip [true, true] = NDArray.ofArray [2, 3] #[6, 5, 4, 3, 2, 1] rfl := by
+  decide +kernel
+
 
 example : a23.roll [1, -1] = NDArray.ofArray [2, 3] #[5, 6, 4, 2, 3, 1] rfl := by decide +kernel
 
