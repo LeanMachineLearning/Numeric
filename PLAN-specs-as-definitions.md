@@ -167,6 +167,43 @@ the same up to names (best-of-runs within ±1%). `AGENTS.md` records the proof p
 
 **For phase 3:** the gate needs the list of kernels used only inside twins (above).
 
+## Phase 2: what the review found
+
+**Status:** done on 17 December 2026. The six families sorted every array definition without a
+twin; the verdicts are in `NumericTests/SpecReview/{Gathers,Zips,Reductions,Indexing,Order,Linalg}.lean`.
+`lake build --wfail`, `lake test` and the differential tests pass; the generated C code is the same
+up to names, apart from the two speed fixes below.
+
+| Family | (a) compositions | (b) kernels inside twins | (c) new twins |
+|---|---|---|---|
+| Gathers and layout | 45 | 8 | `moveaxesPerm`, `lexsortOrder` (sorting with fuel) |
+| Zips, maps, data types | 109 | 5 | `eye` |
+| Reductions and scans | 49 | 8 | none |
+| Indexing and assignment | 28 | 10 | `insertPositions` (sorting with fuel) |
+| Order, sets, search | 29 | 9 | none |
+| Linear algebra and creation | 25 | 3 | `conjugate` (its speed-only case split) |
+
+So 285 compositions, 43 kernels and 91 operations with twins out of 618. The compositions are
+exposed, and about 300 new `decide +kernel` examples evaluate them (`NumericTests/Decide*.lean`):
+`setIndex?`, `insert?`, `sort?`, `matmul?`, `concat?` and the elementwise functions now evaluate in
+the kernel. `full` is `ofFn` again, now that `MultiIndex.lean` uses `getElem_full`.
+
+- **What the kernel cannot evaluate:** float operations beyond simple arithmetic (`Float.floor`,
+  `Float.ceil`, `Float.pow`, `Float.toUInt64`, conversions from integers, `FloatArray.size`), so
+  `arange?` with a step, `logspace`, histograms, weighted bincounts and the quantile interpolation
+  are tested on integer models or not at all; and `trimZeros?` (`String.toLower`).
+- **Speed:** the new rows of `python/bench.py` (`var`, `std`, `argmax`, `tensordot`, `searchsorted`,
+  `unique`, `isin`) found `argmax` along axis 0 at 19 times NumPy's time; a strided kernel brought it
+  from 23 ms to 0.82 ms (NumPy 0.92 ms). The `eye` twin builds rows directly (`identity 3000`: 1.6 s
+  to 1.0 s with the file output).
+- **Still slow** (Numeric / NumPy, ms): `unique` 116 / 4.3 (NumPy hashes), `searchsorted` 98 / 12,
+  `isin` 139 / 33 (one scan of the second array per entry), `sort` 23 / 4.6, `where` 8.1 / 1.2.
+
+**For phase 3:** `NumericTests/SpecCoverage.lean` reads the six review files and fails on an array
+operation that is neither a wrapper, a specification with a twin, a twin, nor listed. A
+`@[csimp] argsortListFuel = argsortList` in `Storage/Sort` would make the `insertPositions` twin
+unnecessary.
+
 ## Phases
 
 0. **Infrastructure and pilot.** The pairwise sum (in progress on branch `pairwise-sum`), then one

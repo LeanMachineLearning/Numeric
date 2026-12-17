@@ -69,8 +69,16 @@ Settled by the pilot of `PLAN-specs-as-definitions.md` (`permuteDims`, `transpos
   definition fails `lake build --wfail`.
 * **Visibility.** A specification is `@[expose] noncomputable def`, and so is every definition its
   body uses (`gather`, `scatter`, `lane`, index maps, shapes): the kernel unfolds only exposed
-  definitions of other modules. Twins and buffer kernels are not exposed. Exposing a specification
-  is for the kernel: proofs in other modules still use its theorems, not `unfold`.
+  definitions of other modules. The compositions built on specifications (`sort?`, `concat?`,
+  `matmul?`, the elementwise functions, …) are exposed too, so that the kernel evaluates them.
+  Twins and buffer kernels are not exposed. Exposing a definition is for the kernel: proofs in
+  other modules still use its theorems, not `unfold`.
+* **Review.** Every array operation is a wrapper (an `!` version or an `AnyNDArray` dispatcher), a
+  specification with a twin, a twin, or one of the definitions that `NumericTests/SpecReview/*.lean`
+  lists by family: `compositions`, built only from specifications, other compositions and plain
+  logic (no buffer, no twin, no speed-only case split, no well-founded recursion); and `kernels`,
+  buffer kernels used only inside twins. A new operation goes in one of these groups; a
+  composition that needs a speed-only shortcut gets a twin instead.
 * **Kernel evaluation.** `NumericTests/Decide*.lean`, `module`s as users' files are, evaluate the
   specifications by `decide +kernel` on small integer arrays (one file per family). `ofFn` is a fold
   over `List.finRange`, so plain `decide` also works on arrays of up to about 130 entries, beyond
@@ -117,9 +125,10 @@ Settled by the pilot of `PLAN-specs-as-definitions.md` (`permuteDims`, `transpos
   lane, …). A simple definition used only to state or prove a property also goes there. The
   properties file starts with `public import Numeric.<Area>` and `import all Numeric.<Area>`, so
   that its proofs can unfold the code.
-* The operations on arrays (definitions whose type mentions `NDArray` or `AnyNDArray`) are not
-  exposed, except the specifications of twins and the definitions they use, which the kernel must
-  unfold ("Specifications with a `@[csimp]` twin" above). Other modules and packages use the
+* The twins and buffer kernels of the operations on arrays (definitions whose type mentions
+  `NDArray` or `AnyNDArray`) are not exposed; the specifications, the definitions they use and the
+  compositions built on them are, so that the kernel can unfold them ("Specifications with a
+  `@[csimp]` twin" above). Other modules and packages use the
   properties of the operations, exposed or not, rather than unfolding them. The other definitions
   of these files (predicates, shapes, index maps, instances) are `@[expose]`. `Shape`, `Storage`,
   `NDArray/Basic`, `NDArray/Affine` and the data types stay exposed.
