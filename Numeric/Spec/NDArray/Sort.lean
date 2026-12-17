@@ -20,6 +20,20 @@ import all Numeric.NDArray.Reduce
 The theorems about the definitions of `Numeric.NDArray.Sort`: the shapes and the entries of their
 results, when they succeed, and their other properties. The definitions, and the lemmas
 their code needs, are in `Numeric.NDArray.Sort`.
+
+* `lane_sortBy`, `lane_argsortBy`: every lane of `sortBy le` is the lane of the input sorted by
+  `List.mergeSort le`, and every lane of `argsortBy le` lists the positions in that order;
+  `getElem_sortBy`, `getElem_argsortBy` give the entries.
+* `lane_sortBy_perm`, `lane_argsortBy_perm`: the lanes are permutations of the input lanes and of
+  the positions.
+* `getElem_sortBy_eq`: `sort a = take_along_axis a (argsort a)`.
+* `pairwise_lane_sortBy`, `sublist_lane_argsortBy`: for a transitive and total `le`, every lane is
+  sorted and `argsort` is stable.
+* `pairwise_lane_sort`, `sublist_lane_argsort`: the same for NumPy's orders, for every
+  `LawfulSortOrder`: the integer types, `Bool`, `Float` and `Float32`.
+* `pairwise_lane_sort_float`, `pairwise_lane_sort_float32`: for floats, every lane of `sort` has its
+  numbers in order (ascending or descending), followed by its NaNs.
+* `sort?_eq`, `argsort?_eq`, `sort?_none`: `sort?` and `argsort?` succeed along a valid axis.
 -/
 
 public section
@@ -34,6 +48,20 @@ open Shape
 namespace SortOrder
 
 variable {α : Type u}
+
+/-- In NumPy's ascending order on floats, `x` comes before `y` when `y` is NaN, or `x` is a number
+`≤ y`. -/
+theorem ofFloat_le_iff [LE α] [DecidableLE α] (isNaN : α → Bool) (x y : α) :
+    (SortOrder.ofFloat α isNaN).le x y = true ↔ isNaN y = true ∨ (isNaN x = false ∧ x ≤ y) := by
+  show (if isNaN x then isNaN y else isNaN y || decide (x ≤ y)) = true ↔ _
+  cases isNaN x <;> cases isNaN y <;> simp
+
+/-- In NumPy's descending order on floats, `x` comes before `y` when `y` is NaN, or `x` is a number
+`≥ y`. -/
+theorem ofFloat_ge_iff [LE α] [DecidableLE α] (isNaN : α → Bool) (x y : α) :
+    (SortOrder.ofFloat α isNaN).ge x y = true ↔ isNaN y = true ∨ (isNaN x = false ∧ y ≤ x) := by
+  show (if isNaN x then isNaN y else isNaN y || decide (y ≤ x)) = true ↔ _
+  cases isNaN x <;> cases isNaN y <;> simp
 
 end SortOrder
 
@@ -1108,7 +1136,8 @@ theorem argsort_eq_argsortBy (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
     a.argsort axis hax descending = a.argsortBy (SortOrder.cmp descending) axis hax := by
   cases descending <;> rfl
 
-/-- For a lawful sort order, every lane of `sort` is sorted, ascending or descending. -/
+/-- For a lawful sort order, every lane of `sort` is sorted, ascending or descending. This applies to
+the integer types, `Bool`, `Float` and `Float32` (see `pairwise_lane_sort_float`). -/
 theorem pairwise_lane_sort [LawfulSortOrder α] (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
     (descending : Bool) {i : List Nat} (hi : InBounds i (a.shape.eraseIdx axis)) :
     ((a.sort axis hax descending).lane axis i).Pairwise fun x y =>
@@ -1117,7 +1146,10 @@ theorem pairwise_lane_sort [LawfulSortOrder α] (a : NDArray α) (axis : Nat) (h
   exact pairwise_lane_sortBy _ a axis hax hi (LawfulSortOrder.cmp_trans descending)
     (LawfulSortOrder.cmp_total descending)
 
-/-- For a lawful sort order, `argsort` is stable, ascending or descending. -/
+/-- For a lawful sort order, `argsort` is stable, ascending or descending: when `p < q` and the entry
+at `p` may come before the entry at `q` (for instance, when they are equal), `p` comes before `q`.
+This applies to the integer types, `Bool`, `Float` and `Float32`; for floats, two NaNs compare both
+ways, so their positions keep their order. -/
 theorem sublist_lane_argsort [LawfulSortOrder α] (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
     (descending : Bool) {i : List Nat} (hi : InBounds i (a.shape.eraseIdx axis)) {p q : Nat}
     (hpq : p < q) (hq : q < a.shape.getD axis 0)
@@ -1127,6 +1159,32 @@ theorem sublist_lane_argsort [LawfulSortOrder α] (a : NDArray α) (axis : Nat) 
   rw [argsort_eq_argsortBy]
   exact sublist_lane_argsortBy _ a axis hax hi (LawfulSortOrder.cmp_trans descending)
     (LawfulSortOrder.cmp_total descending) hpq hq h
+
+/-- Every lane of `sort` of an array of `Float`, ascending or descending, is sorted with the NaNs
+last: of two entries `x` before `y`, either `y` is NaN, or `x` is a number and `x ≤ y` (`y ≤ x` when
+descending). -/
+theorem pairwise_lane_sort_float (a : NDArray Float) (axis : Nat)
+    (hax : axis < a.ndim) (descending : Bool) {i : List Nat}
+    (hi : InBounds i (a.shape.eraseIdx axis)) :
+    ((a.sort axis hax descending).lane axis i).Pairwise fun x y =>
+      y.isNaN = true ∨ (x.isNaN = false ∧ if descending then y ≤ x else x ≤ y) := by
+  refine (pairwise_lane_sort a axis hax descending hi).imp fun h => ?_
+  cases descending
+  · exact (SortOrder.ofFloat_le_iff _ _ _).1 h
+  · exact (SortOrder.ofFloat_ge_iff _ _ _).1 h
+
+/-- Every lane of `sort` of an array of `Float32`, ascending or descending, is sorted with the NaNs
+last: of two entries `x` before `y`, either `y` is NaN, or `x` is a number and `x ≤ y` (`y ≤ x` when
+descending). -/
+theorem pairwise_lane_sort_float32 (a : NDArray Float32) (axis : Nat)
+    (hax : axis < a.ndim) (descending : Bool) {i : List Nat}
+    (hi : InBounds i (a.shape.eraseIdx axis)) :
+    ((a.sort axis hax descending).lane axis i).Pairwise fun x y =>
+      y.isNaN = true ∨ (x.isNaN = false ∧ if descending then y ≤ x else x ≤ y) := by
+  refine (pairwise_lane_sort a axis hax descending hi).imp fun h => ?_
+  cases descending
+  · exact (SortOrder.ofFloat_le_iff _ _ _).1 h
+  · exact (SortOrder.ofFloat_ge_iff _ _ _).1 h
 
 theorem sort?_none (a : NDArray α) (descending stable : Bool) :
     a.sort? none descending stable = some (a.flatten.sort 0 (by simp [flatten, ndim]) descending) := by rfl

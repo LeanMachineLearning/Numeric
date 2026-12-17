@@ -7,6 +7,7 @@ module
 
 public import Numeric.NDArray.Join
 public import Numeric.Spec.NDArray.Join
+public import Numeric.Spec.FloatOrder
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Join
@@ -34,10 +35,13 @@ assume, as core's lemmas on `mergeSort`, that it is transitive and total:
 * `sublist_argsortList`: `argsort` is stable.
 
 `SortOrder α` gives NumPy's orders, ascending and descending, used by `sort` and `argsort`. For
-floats NaNs come last in both orders, as in NumPy. Lean cannot prove that the comparisons of floats
-are transitive (they are implemented in C), so `LawfulSortOrder`, which provides the hypotheses of
-the theorems (`pairwise_lane_sort`, `sublist_lane_argsort`), has instances for the integer types and
-`Bool` only.
+floats NaNs come last in both orders, as in NumPy. `LawfulSortOrder α` says that these orders are
+total preorders: it provides the hypotheses of the theorems on the order of the results
+(`pairwise_lane_sort`, `sublist_lane_argsort`). Its instances are the integer types, `Bool`, and the
+floats `Float` and `Float32` (`LawfulSortOrder.ofFloat`): core defines the comparisons of floats
+through a logical model, from which `Numeric.Spec.FloatOrder` proves that `≤` is transitive, and
+total on the numbers that are not NaN; with NaNs last, the orders are then total preorders. So
+sorting an array of floats sorts each lane, NaNs last, and `argsort` is stable.
 
 The code does not build lists: `Storage.sortLanes` gathers the lanes one after the other in a
 work buffer, runs on each of them the merge sort of `List.mergeSort` (the same splits and merges,
@@ -145,6 +149,44 @@ instance : LawfulSortOrder Bool where
   le_total := by decide
   ge_trans := by decide
   ge_total := by decide
+
+namespace LawfulSortOrder
+
+/-- NumPy's sort orders on floats (`SortOrder.ofFloat`: NaNs last) are total preorders when `≤` is
+transitive, and total on the numbers that are not NaN. -/
+theorem ofFloat (α : Type u) [LE α] [DecidableLE α] (isNaN : α → Bool)
+    (le_trans : ∀ {x y z : α}, x ≤ y → y ≤ z → x ≤ z)
+    (le_total : ∀ {x y : α}, isNaN x = false → isNaN y = false → x ≤ y ∨ y ≤ x) :
+    @LawfulSortOrder α (SortOrder.ofFloat α isNaN) := by
+  letI := SortOrder.ofFloat α isNaN
+  refine ⟨fun a b c hab hbc => ?_, fun a b => ?_, fun a b c hab hbc => ?_, fun a b => ?_⟩
+  · simp only [SortOrder.le] at hab hbc ⊢
+    cases ha : isNaN a <;> cases hb : isNaN b <;> cases hc : isNaN c <;>
+      simp_all only [↓reduceIte, Bool.false_or, decide_eq_true_eq, Bool.true_or, Bool.false_eq_true]
+    exact le_trans hab hbc
+  · simp only [SortOrder.le]
+    cases ha : isNaN a <;> cases hb : isNaN b <;> simp
+    exact le_total ha hb
+  · simp only [SortOrder.ge] at hab hbc ⊢
+    cases ha : isNaN a <;> cases hb : isNaN b <;> cases hc : isNaN c <;>
+      simp_all only [↓reduceIte, Bool.false_or, decide_eq_true_eq, Bool.true_or, Bool.false_eq_true]
+    exact le_trans hbc hab
+  · simp only [SortOrder.ge]
+    cases ha : isNaN a <;> cases hb : isNaN b <;> simp
+    exact (le_total ha hb).symm
+
+end LawfulSortOrder
+
+/-- The comparisons of `Float` are transitive, and total on the numbers that are not NaN
+(`Numeric.Float.le_trans`, `Numeric.Float.le_total`), so NumPy's sort orders, NaNs last, are total
+preorders. -/
+instance : LawfulSortOrder Float := LawfulSortOrder.ofFloat Float Float.isNaN Float.le_trans
+  Float.le_total
+
+/-- The comparisons of `Float32` are transitive, and total on the numbers that are not NaN, so
+NumPy's sort orders, NaNs last, are total preorders. -/
+instance : LawfulSortOrder Float32 := LawfulSortOrder.ofFloat Float32 Float32.isNaN Float32.le_trans
+  Float32.le_total
 
 /-! ### Sorting lists -/
 
