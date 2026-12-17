@@ -124,54 +124,10 @@ theorem sublist_argsortList (trans : ∀ a b c : α, le a b → le b c → le a 
 
 end Lists
 
-theorem inBounds_take_drop_eraseIdx {s : Shape} {axis : Nat} (hax : axis < s.length) {i : List Nat}
-    (hi : InBounds i (s.eraseIdx axis)) :
-    InBounds (i.take axis) (s.take axis) ∧ InBounds (i.drop axis) (s.drop (axis + 1)) := by
-  have hl : i.length = s.length - 1 := by rw [hi.length_eq, List.length_eraseIdx_of_lt hax]
-  rw [List.eraseIdx_eq_take_drop_succ, ← List.take_append_drop axis i] at hi
-  have hlen : (i.take axis).length = (s.take axis).length := by simp; lia
-  exact ⟨hi.append_left hlen, by simpa using hi.append_right hlen⟩
-
-/-- The row-major position of the entry of a lane: see `Storage.lanePos`. -/
-theorem flatIndex_insertIdx {s : Shape} {axis : Nat} (hax : axis < s.length) {i : List Nat}
-    (hi : InBounds i (s.eraseIdx axis)) (k : Nat) :
-    flatIndex s (i.insertIdx axis k) = Storage.lanePos (s.getD axis 0) (size (s.drop (axis + 1)))
-      (flatIndex (s.take axis) (i.take axis)) (flatIndex (s.drop (axis + 1)) (i.drop axis)) k := by
-  have hl : i.length = s.length - 1 := by rw [hi.length_eq, List.length_eraseIdx_of_lt hax]
-  have hlen : (i.take axis).length = (s.take axis).length := by simp; lia
-  conv => lhs; rw [← List.take_append_drop axis s, List.drop_eq_getElem_cons hax]
-  rw [List.insertIdx_eq_take_append_cons_drop (by lia), flatIndex_append hlen, flatIndex_cons_cons, size_cons,
-    Storage.lanePos, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax, Option.getD_some,
-    Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
-
-theorem eraseIdx_insertIdx_getD {s : Shape} {axis : Nat} (hax : axis < s.length) {j : List Nat}
-    (hj : InBounds j s) : (j.eraseIdx axis).insertIdx axis (j.getD axis 0) = j := by
-  have hlen : axis < j.length := by rw [hj.length_eq]; exact hax
-  rw [List.insertIdx_eraseIdx_eq_set hlen, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlen,
-    Option.getD_some, List.set_getElem_self]
 
 namespace NDArray
 
 variable {α : Type u} {β : Type v} [Storage α] [Storage β]
-
-theorem getElem_lane (a : NDArray α) (axis : Nat) {i : List Nat}
-    (hi : InBounds i (a.shape.eraseIdx axis)) (k : Nat) (hk : k < (a.lane axis i).length) :
-    (a.lane axis i)[k] =
-      a[i.insertIdx axis k]'(select_inBounds (by rwa [length_lane a axis hi] at hk) hi) := by
-  simp [lane_eq_ofFn a axis hi]
-
-/-- A lane of `a`, as a lane of its buffer (see `Storage.sortLanes`). -/
-theorem lane_eq_laneA (a : NDArray α) {axis : Nat} (hax : axis < a.ndim) {i : List Nat}
-    (hi : InBounds i (a.shape.eraseIdx axis)) :
-    a.lane axis i = Storage.laneA a.toArray (a.shape.getD axis 0)
-      (Shape.size (a.shape.drop (axis + 1))) (flatIndex (a.shape.take axis) (i.take axis))
-      (flatIndex (a.shape.drop (axis + 1)) (i.drop axis)) := by
-  unfold lane Storage.laneA
-  apply List.filterMap_congr_left
-  intro k hk
-  have hin := select_inBounds (List.mem_range.1 hk) hi
-  rw [getElem?_pos a _ hin, getElem_eq_toArray, ← flatIndex_insertIdx hax hi k,
-    Array.getElem?_eq_getElem]
 
 @[simp] theorem shape_mapLanes (f : List α → List β) (hf : ∀ l, (f l).length = l.length)
     (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) : (a.mapLanes f hf axis hax).shape = a.shape := by rfl
@@ -211,9 +167,8 @@ variable {i : List Nat}
 /-- Every lane of the sorted array is the sorted lane. -/
 theorem lane_sortBy (hi : InBounds i (a.shape.eraseIdx axis)) :
     (a.sortBy le axis hax).lane axis i = (a.lane axis i).mergeSort le := by
-  have hb := inBounds_take_drop_eraseIdx hax hi
-  rw [lane_eq_laneA (a.sortBy le axis hax) hax hi, lane_eq_laneA a hax hi]
-  exact Storage.laneA_sortLanes le _ _ _ a.buf _ (flatIndex_lt hb.1) (flatIndex_lt hb.2)
+  rw [sortBy_eq_sortByImpl]
+  exact lane_sortByImpl le a axis hax hi
 
 /-- Every lane of `argsortBy` is `argsortList` of the lane. -/
 theorem lane_argsortBy (hi : InBounds i (a.shape.eraseIdx axis)) :
@@ -226,12 +181,8 @@ theorem getElem_sortBy (j : List Nat) (hj : InBounds j (a.sortBy le axis hax).sh
     (a.sortBy le axis hax)[j] =
       ((a.lane axis (j.eraseIdx axis)).mergeSort le)[j.getD axis 0]'(by
         rw [List.length_mergeSort]; exact getD_lt_length_lane a hax hj) := by
-  have hj' : InBounds j a.shape := hj
-  rw [getElem_congr (eraseIdx_insertIdx_getD hax hj').symm,
-    ← getElem_lane (a.sortBy le axis hax) axis (hj'.eraseIdx axis)]
-  · simp only [lane_sortBy le a axis hax (hj'.eraseIdx axis)]
-  · rw [length_lane (a.sortBy le axis hax) axis (hj'.eraseIdx axis)]
-    exact getD_lt_of_inBounds hax hj'
+  simp only [sortBy, getElem_ofFn]
+  exact _root_.getElem_congr_coll (List.mergeSortFuel_eq_mergeSort le _ _ (Nat.le_refl _))
 
 theorem getElem_argsortBy (j : List Nat) (hj : InBounds j (a.argsortBy le axis hax).shape) :
     (a.argsortBy le axis hax)[j] =
