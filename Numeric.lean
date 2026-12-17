@@ -34,6 +34,7 @@ public import Numeric.NDArray.Quantile
 public import Numeric.NDArray.Pad
 public import Numeric.NDArray.Compare
 public import Numeric.NDArray.Edit
+public import Numeric.NDArray.NanStats
 public import Numeric.DType
 public import Numeric.Promotion
 public import Numeric.Cast
@@ -56,6 +57,7 @@ public import Numeric.Spec.NDArray.Quantile
 public import Numeric.Spec.NDArray.Pad
 public import Numeric.Spec.NDArray.Compare
 public import Numeric.Spec.NDArray.Edit
+public import Numeric.Spec.NDArray.NanStats
 public import Numeric.Spec.NDArray.Affine
 public import Numeric.Spec.NDArray.Basic
 public import Numeric.Spec.NDArray.Broadcast
