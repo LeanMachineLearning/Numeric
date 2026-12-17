@@ -252,6 +252,11 @@ theorem toNat_add_of_lt {x y : USize} (h : x.toNat + y.toNat < USize.size) :
     (x + y).toNat = x.toNat + y.toNat := by
   rw [USize.toNat_add, Nat.mod_eq_of_lt h]
 
+/-- Adding two `USize` adds their values when the sum is at most a number below `USize.size`. -/
+theorem toNat_add_of_le {x y : USize} {N : Nat} (h : x.toNat + y.toNat ≤ N) (hN : N < USize.size) :
+    (x + y).toNat = x.toNat + y.toNat :=
+  toNat_add_of_lt (by lia)
+
 /-- A numeral below `2 ^ 32` is a `USize` with the same value. -/
 theorem toNat_ofNat_of_lt_two_pow {k : Nat} (h : k < 2 ^ 32) : (OfNat.ofNat k : USize).toNat = k := by
   show (USize.ofNat k).toNat = k

@@ -130,22 +130,23 @@ Partly covered: each row names what is done and what is missing.
 
 ## Specifications
 
-`NumericTests/SpecCoverage.lean`, run by `lake test`, sorts the 535 array operations of the code
+`NumericTests/SpecCoverage.lean`, run by `lake test`, sorts the 533 array operations of the code
 modules by what their theorems say:
 
 | Level | Operations | Meaning |
 |---|---|---|
 | Entries | 312 | A theorem gives the entries of the result (`getElem_*`), next to its shape and when it succeeds. |
-| Reduced | 200 | A theorem equates the operation with an expression of specified operations: `?` versions and their kernels, `!` versions (`f! = r` when `f? = some r`), the `AnyNDArray` operations as their typed versions, the code of a specification through its `@[csimp]` theorem (`sumImpl`). |
-| Other theorems | 16 | Internal helpers (`setFlat`, `scatterIndex`, `tdLeft`, …) and `AnyNDArray.flatten`, `replaceNaN`, specified through the operations that use them. |
+| Reduced | 196 | A theorem equates the operation with an expression of specified operations: `?` versions and their kernels, `!` versions (`f! = r` when `f? = some r`), the `AnyNDArray` operations as their typed versions. |
+| Other theorems | 18 | Internal helpers (`setFlat`, `scatterIndex`, `tdLeft`, …) and `AnyNDArray.flatten`, `replaceNaN`, specified through the operations that use them; the twins `sumImpl` and `sumMapImpl`, equal to `sum` and `sumMap` by their `@[csimp]` theorems. |
 | Exceptions | 7 | Reading `.npy` files (input and output, checked by every differential test), and four kernels specified through their only operation. The check fails on any other operation without a theorem. |
 
 Sums are specified in NumPy's order (`Numeric/Pairwise.lean`, `python/PAIRWISE.md`): the runs of
 consecutive entries along the last reduced axes are summed pairwise (`pairwiseSum`, with NumPy's 8
 accumulators, 4 for complex numbers, and its blocks of 128 entries) and added in order to `0`, in
 pieces of 8192 entries when NumPy casts them. `NDArray.sum` is this specification, a definition the
-kernel can evaluate; its code is a proved twin registered by `@[csimp]` (`sum_eq_sumImpl`), with the
-accumulators in local variables. For an associative and commutative addition, as on integers, the
+kernel evaluates (`NumericTests/DecidePairwise.lean`); its code is a proved twin registered by
+`@[csimp]` (`sum_eq_sumImpl`, in `Numeric/NDArray/Sum.lean`), with the accumulators in local
+variables. For an associative and commutative addition, as on integers, the
 sums are left folds (`sum_eq_reduceAxes_foldl`).
 
 Beyond entries, the characteristic properties are proved: `sort` sorts each lane and `argsort` is

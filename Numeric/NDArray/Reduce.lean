@@ -21,13 +21,11 @@ mask: a list of booleans with one entry per axis, `true` for the reduced axes.
 For an output multi-index `j`, the *fiber* of `j` is the array of the entries of `a` whose kept
 coordinates are `j`, indexed by their reduced coordinates. The entry of `reduce φ a m` at `j` is `φ` of the fiber of
 `j` (`getElem_reduce`). The order of evaluation is part of the specification, since for floating
-point numbers it determines the result. `prod` folds the fiber in row-major order from `1`. `sum`
-follows NumPy's order (`Numeric.Pairwise`): the runs of `runLength m a.shape` consecutive entries
-of the fiber, along the last reduced axes, are summed pairwise and added in order to `0`; when the
-last axis of length other than `1` is kept, the entries are added one by one. `sum` is a
-specification, computed by `sumImpl` (`sum_eq_sumImpl`, a `@[csimp]` theorem).
+point numbers it determines the result: `prod` folds the fiber in row-major order from `1`. The sums
+follow NumPy's order (`Numeric.NDArray.Sum`): the runs of `runLength m a.shape` consecutive entries
+of the fiber, along the last reduced axes, are summed pairwise.
 
-`sum`, `prod`, `max`, `min`, `all` and `any` are reductions, with the array API's arguments `axis` and
+`prod`, `max`, `min`, `all` and `any` are reductions, with the array API's arguments `axis` and
 `keepdims`.
 
 ## Computation
@@ -40,9 +38,9 @@ buffer of `a` in order: along the last axes (`inner = 1`) each fiber is contiguo
 the block of the output four at a time (`Storage.accumRow4`), then one at a time
 (`Storage.accumRow`). Every output entry sees the same operations, in the same order, as the fold
 of its fiber (`toArray_reduceBlock`, `getElem_reduceBlockWith`). Other masks fold each fiber with
-`foldAffine`. The sums (`reduceRuns`) sum the contiguous fibers of a block of trailing axes with
-`Storage.sumRunsRange`, add the slices one by one along other blocks (`reduceBlockWith`), and
-gather the fibers of other masks.
+`foldAffine`. The kernel of the sums, `reduceRuns`, sums the contiguous fibers of a block of trailing
+axes with `Storage.sumRunsRange`, adds the slices one by one along other blocks
+(`reduceBlockWith`), and gathers the fibers of other masks.
 -/
 
 public section
@@ -485,7 +483,7 @@ variable {α : Type u} {β : Type v} [Storage α] [Storage β]
 
 /-- The fiber of `a` over the kept coordinates `j`: the entries of `a` whose kept coordinates are
 `j`, indexed by their reduced coordinates. -/
-@[specialize] def fiber (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (j : List Nat)
+@[expose, specialize] def fiber (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (j : List Nat)
     (hj : InBounds j (keptShape m a.shape)) : NDArray α :=
   a.gatherCert (reducedShape m a.shape) (interleave m j) (fun _ hk => inBounds_interleave hm hj hk)
     (dot j (keptStrides m (cstrides a.shape))) (reducedStrides m (cstrides a.shape))
@@ -510,7 +508,7 @@ theorem inBounds_reduceKept {m : List Bool} {s : Shape} {keepdims : Bool} {j : L
 
 /-- Reduces the axes of `a` where the mask `m` is `true`: the entry at `j` is `φ` of the fiber of
 `j`. With `keepdims`, the reduced axes stay, with length `1`. -/
-@[specialize] def reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
+@[expose, specialize] def reduce (φ : NDArray α → β) (a : NDArray α) (m : List Bool)
     (hm : m.length = a.ndim) (keepdims : Bool := false) : NDArray β :=
   if m.all id && !keepdims then
     -- Fast path: when all axes are reduced, the only fiber is `a` itself.
@@ -631,37 +629,6 @@ the fibers are not built and the buffer of `a` is read in order (`reduceBlockWit
   | some m => a.reduceFold op init m (length_axisMask h) keepdims
   | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
 
-/-- Reduces with `φ m` the axes `axis` (all of them if `none`), where `m` is the mask of the axes:
-`reduceAxes` with a function of the fiber that depends on the reduced axes. Panics if an axis is
-out of range or repeated. -/
-@[specialize] def reduceAxesMask (φ : List Bool → NDArray α → β) (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
-  match h : axisMask a.ndim axis with
-  | some m => a.reduce (φ m) m (length_axisMask h) keepdims
-  | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
-
-/-- The sum of the entries along the axes `axis` (all of them if `none`), in NumPy's order: the entry
-at `j` is `sumRuns L L` of the entries of the fiber of `j` (`getElem_sum`), where
-`L = runLength m a.shape`. The runs of `L` consecutive entries of the fiber, along the last reduced
-axes, are summed pairwise (`pairwiseSum`) and their sums added in order to `0`; when the last axis of
-length other than `1` is kept (`L = 1`), the entries are added one by one, in row-major order. As in
-NumPy, the sum of `[-0.0]` is `0.0`. For an associative and commutative addition, it is the sum of
-the entries in any order (`sum_eq_reduceAxes_foldl`). Panics if an axis is out of range or repeated.
-
-This is the specification: the code is `sumImpl` (`sum_eq_sumImpl`). -/
-noncomputable def sum [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray α :=
-  a.reduceAxesMask (fun m x => sumRuns (runLength m a.shape) (runLength m a.shape) x.toList) axis
-    keepdims
-
-/-- `sum`, or `none` if an axis is out of range or repeated. The code is `sumImpl?`
-(`sum?_eq_sumImpl?`). -/
-noncomputable def sum? [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray α) :=
-  match axisMask a.ndim axis with
-  | some _ => some (a.sum axis keepdims)
-  | none => none
-
 /-- The product of the entries along the axes `axis` (all of them if `none`): each fiber is
 multiplied from `1`, in row-major order (`prod_eq_reduceAxes`). -/
 @[specialize] def prod [Mul α] [One α] (a : NDArray α) (axis : Option (List Int) := none)
@@ -674,10 +641,7 @@ NumPy's `sum` and `prod` take a `dtype` argument: the type of the result, in whi
 accumulated. Each entry is converted to it, then added (multiplied) to the running value. By
 default NumPy accumulates booleans and the signed integer types of at most 32 bits in `int64`, and
 the unsigned ones in `uint64`, so that their sums do not wrap around as quickly (`Numeric.AnyReduce`).
-`sumMap f` sums the entries converted by `f` as NumPy does with a cast: NumPy converts them in a
-buffer of `bufferSize` entries, so that the runs are summed pairwise in pieces of `bufferSize`
-entries. It is `(a.map f).sum` when the runs are shorter (`sumMap_eq_sum_map`), and is computed by
-the same kernels without building `a.map f`. -/
+The sums with a conversion are `NDArray.sumMap` (`Numeric.NDArray.Sum`). -/
 
 /-- `reduceFold` along the axes `axis` (all of them if `none`) of the entries converted by `f`: each
 fiber is folded with `op` from `init`, each entry being converted by `f` before it is combined. Returns
@@ -686,28 +650,6 @@ fiber is folded with `op` from `init`, each entry being converted by `f` before 
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   match h : axisMask a.ndim axis with
   | some m => some (a.reduceFold (fun acc x => op acc (f x)) init m (length_axisMask h) keepdims)
-  | none => none
-
-/-- The sum of the entries converted by `f`, along the axes `axis` (all of them if `none`), in
-NumPy's order with a cast: as `sum`, but NumPy converts the entries in a buffer of `bufferSize`
-entries, so that each run of `L = runLength m a.shape` entries is cut into pieces of
-`bufferSize` entries, summed pairwise: the entry at `j` is `sumRuns L bufferSize` of the
-converted entries of the fiber of `j` (`getElem_sumMap`). It is `(a.map f).sum` when the runs have
-at most `bufferSize` entries (`sumMap_eq_sum_map`). This is NumPy's `sum` with a `dtype` other than
-that of `a`, where `f` is the cast to the `dtype`. Panics if an axis is out of range or repeated.
-
-This is the specification: the code is `sumMapImpl` (`sumMap_eq_sumMapImpl`). -/
-noncomputable def sumMap [Add β] [Zero β] [PairwiseSumOps β] (f : α → β) (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
-  a.reduceAxesMask (fun m x => sumRuns (runLength m a.shape) bufferSize (x.toList.map f)) axis
-    keepdims
-
-/-- `sumMap`, or `none` if an axis is out of range or repeated. The code is `sumMapImpl?`
-(`sumMap?_eq_sumMapImpl?`). -/
-noncomputable def sumMap? [Add β] [Zero β] [PairwiseSumOps β] (f : α → β) (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
-  match axisMask a.ndim axis with
-  | some _ => some (a.sumMap f axis keepdims)
   | none => none
 
 /-- The product of the entries converted by `f`, along the axes `axis` (all of them if `none`):
@@ -735,12 +677,10 @@ def any (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool :
     NDArray Bool :=
   a.reduceAxesFold (· || ·) false axis keepdims
 
-/-! ### Computation of the sums
+/-! ### Kernels of the sums
 
-`sum` and `sumMap` are specifications. Their code, `sumImpl` and `sumMapImpl`, is registered by the
-`@[csimp]` theorems `sum_eq_sumImpl` and `sumMap_eq_sumMapImpl` of `Numeric.Spec.NDArray.Reduce`.
-Both reduce with `reduceRuns`, which does not build the fibers when the reduced axes are
-consecutive. -/
+The code of the sums of `Numeric.NDArray.Sum` reduces with `reduceRuns`, which does not build the
+fibers when the reduced axes are consecutive. -/
 
 /-- The reduction of `a` along the block of axes `p ≤ k < p + c`, followed by axes of length `1`
 only (`blockInner = 1`): the fiber of the output entry `o` is the contiguous range of the entries
@@ -780,34 +720,6 @@ Otherwise each fiber is gathered, then summed by `Storage.sumRunsRange`. -/
         (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj)).buf 0
         (Storage.size (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj)).buf)
         (by lia)
-
-/-- The code of `sum` (`sum_eq_sumImpl`). -/
-@[specialize] def sumImpl [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray α :=
-  match h : axisMask a.ndim axis with
-  | some m => a.reduceRuns id none m (length_axisMask h) keepdims
-  | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
-
-/-- The code of `sum?` (`sum?_eq_sumImpl?`). -/
-@[specialize] def sumImpl? [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray α) :=
-  match h : axisMask a.ndim axis with
-  | some m => some (a.reduceRuns id none m (length_axisMask h) keepdims)
-  | none => none
-
-/-- The code of `sumMap?` (`sumMap?_eq_sumMapImpl?`). -/
-@[specialize] def sumMapImpl? [Add β] [Zero β] [PairwiseSumOps β] (f : α → β) (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
-  match h : axisMask a.ndim axis with
-  | some m => some (a.reduceRuns f (some bufferSize) m (length_axisMask h) keepdims)
-  | none => none
-
-/-- The code of `sumMap` (`sumMap_eq_sumMapImpl`). -/
-@[specialize] def sumMapImpl [Add β] [Zero β] [PairwiseSumOps β] (f : α → β) (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
-  match h : axisMask a.ndim axis with
-  | some m => a.reduceRuns f (some bufferSize) m (length_axisMask h) keepdims
-  | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
 
 end NDArray
 

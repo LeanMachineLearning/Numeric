@@ -67,10 +67,23 @@ folds.
 * `nansum(a)`: `add.reduce` of `a` with its NaNs replaced by `0`; `nanmean`: that sum divided by the
   number of non-NaN entries.
 
+Since every entry starts from `+0.0`, the `-0.0` from which the short runs start does not show in
+`np.sum`: a sum of `-0.0`s is `0.0`. It would with `initial=-0.0`, which Numeric does not take.
+
+## In Numeric
+
+`Numeric/Pairwise.lean` specifies this order: `pairwiseSum w start` (the pairwise sum of a run),
+`PairwiseSumOps` (`start` and `w` for each type), `sumRuns L B` (the sum of a fiber, with
+`B = bufferSize` for a cast and `B = L` otherwise), and `runLength` (`L`). `NDArray.sum`,
+`sumMap` (`sumAs`, `AnyNDArray.sum?` with a `dtype`), `mean`, `var`, `std`, `nansum` and the trace
+of matrices follow it; `nanmean` does not yet.
+
 ## Not pinned down
 
 * Arrays that are not C-contiguous (the iterator then orders the axes by their strides): Numeric's
-  arrays are always row-major.
+  arrays are always row-major. `np.trace` sums a strided view of the diagonals: when an axis of the
+  array comes after `axis1` and `axis2`, its stride is smaller than that of the diagonal, and the
+  iterator adds the diagonals one by one; Numeric sums them pairwise.
 * `where=`, `out=` and `initial=`: Numeric does not take them.
 * Other platforms: the order is fixed by the C code above, not by the SIMD width, so it should be
   the same, but only x86-64 was checked.

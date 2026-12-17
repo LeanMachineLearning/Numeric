@@ -36,9 +36,11 @@ that the kernel can evaluate. Their characterizing equations are in `Numeric.Spe
 ## Computation
 
 `Storage.pairwiseRange f b lo n` computes `pairwiseSum` of the entries `lo, …, lo + n - 1` of the
-buffer `b`, converted by `f`, without building a list: the blocks are summed by a loop over the
-rows of 8 (or 4) entries that keeps the accumulators in local variables (`Storage.block8Loop`,
-`Storage.block4Loop`). `Storage.sumRunsRange` computes `sumRuns` of a range of a buffer.
+buffer `b`, converted by `f`, without building a list: `Storage.pairwise8` (`Storage.pairwise4` for
+complex numbers) recurses on `USize` positions, and sums the blocks by a loop over the rows of 8
+(or 4) entries that keeps the accumulators in local variables (`Storage.block8Loop`,
+`Storage.block4Loop`), reading the buffer at `USize` positions (`Storage.uget`).
+`Storage.sumRunsRange` computes `sumRuns` of a range of a buffer.
 -/
 
 @[expose] public section
@@ -158,7 +160,7 @@ there are `⌈l.length / n⌉` of them (`chunks_eq_map_range`). -/
 def chunks (n : Nat) (l : List α) : List (List α) := chunksAux n l.length l
 
 /-- NumPy's sum of the entries `l` of a fiber, in row-major order, when the inner loop of NumPy's
-iterator runs over `L` consecutive entries (`NDArray.runLength`) and its buffer holds `B` entries:
+iterator runs over `L` consecutive entries (`runLength`) and its buffer holds `B` entries:
 * `L ≤ 1`: the inner loop runs along a kept axis and adds the entries one by one to the output
   entries: the left fold from `0`;
 * otherwise the runs of `L` entries are cut into pieces of `B` entries, each summed pairwise
@@ -177,9 +179,19 @@ def bufferSize : Nat := 8192
 
 end Spec
 
-/-! ### Computation -/
+end Numeric
 
-namespace Storage
+end
+
+/-! ### Computation
+
+The kernels are not exposed: other modules use their theorems (`Numeric.Spec.Pairwise`). -/
+
+public section
+
+universe u v
+
+namespace Numeric.Storage
 
 variable {α : Type u} {β : Type v} [Storage α] [Add β] [Zero β]
 
@@ -254,10 +266,6 @@ decreasing_by
   rw [USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
   lia
 
-theorem USize.toNat_add_of_le_size {lo n : USize} {N : Nat} (h : lo.toNat + n.toNat ≤ N)
-    (hN : N < USize.size) : (lo + n).toNat = lo.toNat + n.toNat :=
-  USize.toNat_add_of_lt (by lia)
-
 /-- `blockSum 8` of the entries `lo, …, lo + n - 1` of `b`, converted by `f`, for `8 ≤ n`, with
 `USize` positions: the accumulators are local variables of `block8Loop` (`block8_eq`). -/
 @[inline] def block8 (f : α → β) (b : Buf α) (hb : size b < USize.size) (lo n : USize)
@@ -272,7 +280,7 @@ theorem USize.toNat_add_of_le_size {lo n : USize} {N : Nat} (h : lo.toNat + n.to
       have := Nat.div_mul_le_self n.toNat 8; have := n.toNat_lt_size
       rw [show 2 ^ System.Platform.numBits = USize.size from rfl]; lia)]
   have := Nat.div_mul_le_self n.toNat 8
-  addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le_size h hb]; exact h) (lo + n / 8 * 8)
+  addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le h hb]; exact h) (lo + n / 8 * 8)
     (block8Loop f b hb (n / 8 - 1) 0 (lo + 8) (by
         rw [hd1, USize.toNat_zero, USize.toNat_add_ofNat_of_lt (by lia)]
         lia)
@@ -299,7 +307,7 @@ theorem USize.toNat_add_of_le_size {lo n : USize} {N : Nat} (h : lo.toNat + n.to
       have := Nat.div_mul_le_self n.toNat 4; have := n.toNat_lt_size
       rw [show 2 ^ System.Platform.numBits = USize.size from rfl]; lia)]
   have := Nat.div_mul_le_self n.toNat 4
-  addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le_size h hb]; exact h) (lo + n / 4 * 4)
+  addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le h hb]; exact h) (lo + n / 4 * 4)
     (block4Loop f b hb (n / 4 - 1) 0 (lo + 4) (by
         rw [hd1, USize.toNat_zero, USize.toNat_add_ofNat_of_lt (by lia)]
         lia)
@@ -308,7 +316,7 @@ theorem USize.toNat_add_of_le_size {lo n : USize} {N : Nat} (h : lo.toNat + n.to
       (f (uget b (lo + 2) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
       (f (uget b (lo + 3) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia))))
 
-theorem USize.toNat_split {n : USize} {w w₂ : Nat} (hw : w < 2 ^ 16) (hw₂ : w₂ = 2 * w) :
+theorem toNat_mul_div_eq_pairwiseSplit {n : USize} {w w₂ : Nat} (hw : w < 2 ^ 16) (hw₂ : w₂ = 2 * w) :
     ((OfNat.ofNat w : USize) * (n / OfNat.ofNat w₂)).toNat = pairwiseSplit w n.toNat := by
   subst hw₂
   have h1 : (OfNat.ofNat w : USize).toNat = w := USize.toNat_ofNat_of_lt_two_pow (by lia)
@@ -326,22 +334,22 @@ positions and lengths (`pairwise8_eq`). -/
   have h8 : (8 : USize).toNat = 8 := USize.toNat_ofNat_of_lt_two_pow (by decide)
   have h128 : (128 : USize).toNat = 128 := USize.toNat_ofNat_of_lt_two_pow (by decide)
   if hlt : n < 8 then
-    addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le_size h hb]; exact h) lo start
+    addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le h hb]; exact h) lo start
   else if hle : n ≤ 128 then
     block8 f b hb lo n h (by rw [USize.lt_iff_toNat_lt, h8] at hlt; lia)
   else
-    have hk := USize.toNat_split (n := n) (w := 8) (w₂ := 16) (by decide) rfl
+    have hk := toNat_mul_div_eq_pairwiseSplit (n := n) (w := 8) (w₂ := 16) (by decide) rfl
     have hgt : 16 * 8 < n.toNat := by rw [USize.le_iff_toNat_le, h128] at hle; lia
     have := pairwiseSplit_lt (by decide) hgt
     have hsub : (n - 8 * (n / 16)).toNat = n.toNat - pairwiseSplit 8 n.toNat := by
       rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hk]; lia), hk]
     pairwise8 f start b hb lo (8 * (n / 16)) (by rw [hk]; lia) +
       pairwise8 f start b hb (lo + 8 * (n / 16)) (n - 8 * (n / 16)) (by
-        rw [hsub, USize.toNat_add_of_le_size (N := size b) (by rw [hk]; lia) hb, hk]; lia)
+        rw [hsub, USize.toNat_add_of_le (N := size b) (by rw [hk]; lia) hb, hk]; lia)
 termination_by n.toNat
 decreasing_by
   all_goals
-    have hk := USize.toNat_split (n := n) (w := 8) (w₂ := 16) (by decide) rfl
+    have hk := toNat_mul_div_eq_pairwiseSplit (n := n) (w := 8) (w₂ := 16) (by decide) rfl
     have h128 : (128 : USize).toNat = 128 := USize.toNat_ofNat_of_lt_two_pow (by decide)
     have hgt : 16 * 8 < n.toNat := by rw [USize.le_iff_toNat_le, h128] at hle; lia
     have := pairwiseSplit_lt (by decide) hgt
@@ -357,22 +365,22 @@ positions and lengths (`pairwise4_eq`). -/
   have h4 : (4 : USize).toNat = 4 := USize.toNat_ofNat_of_lt_two_pow (by decide)
   have h64 : (64 : USize).toNat = 64 := USize.toNat_ofNat_of_lt_two_pow (by decide)
   if hlt : n < 4 then
-    addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le_size h hb]; exact h) lo start
+    addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le h hb]; exact h) lo start
   else if hle : n ≤ 64 then
     block4 f b hb lo n h (by rw [USize.lt_iff_toNat_lt, h4] at hlt; lia)
   else
-    have hk := USize.toNat_split (n := n) (w := 4) (w₂ := 8) (by decide) rfl
+    have hk := toNat_mul_div_eq_pairwiseSplit (n := n) (w := 4) (w₂ := 8) (by decide) rfl
     have hgt : 16 * 4 < n.toNat := by rw [USize.le_iff_toNat_le, h64] at hle; lia
     have := pairwiseSplit_lt (by decide) hgt
     have hsub : (n - 4 * (n / 8)).toNat = n.toNat - pairwiseSplit 4 n.toNat := by
       rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hk]; lia), hk]
     pairwise4 f start b hb lo (4 * (n / 8)) (by rw [hk]; lia) +
       pairwise4 f start b hb (lo + 4 * (n / 8)) (n - 4 * (n / 8)) (by
-        rw [hsub, USize.toNat_add_of_le_size (N := size b) (by rw [hk]; lia) hb, hk]; lia)
+        rw [hsub, USize.toNat_add_of_le (N := size b) (by rw [hk]; lia) hb, hk]; lia)
 termination_by n.toNat
 decreasing_by
   all_goals
-    have hk := USize.toNat_split (n := n) (w := 4) (w₂ := 8) (by decide) rfl
+    have hk := toNat_mul_div_eq_pairwiseSplit (n := n) (w := 4) (w₂ := 8) (by decide) rfl
     have h64 : (64 : USize).toNat = 64 := USize.toNat_ofNat_of_lt_two_pow (by decide)
     have hgt : 16 * 4 < n.toNat := by rw [USize.le_iff_toNat_le, h64] at hle; lia
     have := pairwiseSplit_lt (by decide) hgt
@@ -422,6 +430,6 @@ the run of the entries `lo, …, lo + len - 1` of `b`, converted by `f`. -/
         generalize r * L = x at *
         lia) acc) 0
 
-end Storage
+end Numeric.Storage
 
-end Numeric
+end

@@ -462,8 +462,8 @@ theorem block8_eq (f : α → β) (b : Buf α) (hb : size b < USize.size) (lo n 
     rw [USize.toNat_mul, hd, h8, Nat.mod_eq_of_lt (by
       have := n.toNat_lt_size; rw [show 2 ^ System.Platform.numBits = USize.size from rfl]; lia)]
   have hlm : (lo + n / 8 * 8).toNat = lo.toNat + n.toNat / 8 * 8 := by
-    rw [USize.toNat_add_of_le_size (N := size b) (by rw [hm]; lia) hb, hm]
-  have hln : (lo + n).toNat = lo.toNat + n.toNat := USize.toNat_add_of_le_size h hb
+    rw [USize.toNat_add_of_le (N := size b) (by rw [hm]; lia) hb, hm]
+  have hln : (lo + n).toNat = lo.toNat + n.toNat := USize.toNat_add_of_le h hb
   unfold block8
   dsimp only
   rw [addRangeU_eq f b _ _ (n.toNat % 8) _ _ (by rw [hlm, hln]; lia),
@@ -500,8 +500,8 @@ theorem block4_eq (f : α → β) (b : Buf α) (hb : size b < USize.size) (lo n 
     rw [USize.toNat_mul, hd, h4, Nat.mod_eq_of_lt (by
       have := n.toNat_lt_size; rw [show 2 ^ System.Platform.numBits = USize.size from rfl]; lia)]
   have hlm : (lo + n / 4 * 4).toNat = lo.toNat + n.toNat / 4 * 4 := by
-    rw [USize.toNat_add_of_le_size (N := size b) (by rw [hm]; lia) hb, hm]
-  have hln : (lo + n).toNat = lo.toNat + n.toNat := USize.toNat_add_of_le_size h hb
+    rw [USize.toNat_add_of_le (N := size b) (by rw [hm]; lia) hb, hm]
+  have hln : (lo + n).toNat = lo.toNat + n.toNat := USize.toNat_add_of_le h hb
   unfold block4
   dsimp only
   rw [addRangeU_eq f b _ _ (n.toNat % 4) _ _ (by rw [hlm, hln]; lia),
@@ -537,7 +537,7 @@ theorem pairwise8_eq (f : α → β) (start : β) (b : Buf α) (hb : size b < US
     split
     · rename_i hlt
       rw [USize.lt_iff_toNat_lt, h8] at hlt
-      rw [addRangeU_eq f b _ _ n.toNat _ _ (USize.toNat_add_of_le_size h hb).symm,
+      rw [addRangeU_eq f b _ _ n.toNat _ _ (USize.toNat_add_of_le h hb).symm,
         pairwiseSum_of_lt _ (by simpa using hlt)]
     · rename_i hlt
       rw [USize.lt_iff_toNat_lt, h8] at hlt
@@ -547,7 +547,7 @@ theorem pairwise8_eq (f : α → β) (start : β) (b : Buf α) (hb : size b < US
         rw [block8_eq, pairwiseSum_of_le _ (by simp; lia) (by simpa using hle) (by decide)]
       · rename_i hle
         rw [USize.le_iff_toNat_le, h128] at hle
-        have hk := USize.toNat_split (n := n) (w := 8) (w₂ := 16) (by decide) rfl
+        have hk := toNat_mul_div_eq_pairwiseSplit (n := n) (w := 8) (w₂ := 16) (by decide) rfl
         have hgt : 16 * 8 < n.toNat := by lia
         have h1 := pairwiseSplit_lt (by decide) hgt
         have h2 := pos_pairwiseSplit (by decide) hgt
@@ -562,7 +562,7 @@ theorem pairwise8_eq (f : α → β) (start : β) (b : Buf α) (hb : size b < US
         · refine rangeList_congr f b rfl ?_ _
           rw [hk]; lia
         · refine rangeList_congr f b ?_ hsub _
-          rw [USize.toNat_add_of_le_size (N := size b) (by rw [hk]; lia) hb, hk]
+          rw [USize.toNat_add_of_le (N := size b) (by rw [hk]; lia) hb, hk]
 
 /-- `pairwise4` computes `pairwiseSum 4 start` of the entries of a range of a buffer. -/
 theorem pairwise4_eq (f : α → β) (start : β) (b : Buf α) (hb : size b < USize.size) :
@@ -578,7 +578,7 @@ theorem pairwise4_eq (f : α → β) (start : β) (b : Buf α) (hb : size b < US
     split
     · rename_i hlt
       rw [USize.lt_iff_toNat_lt, h4] at hlt
-      rw [addRangeU_eq f b _ _ n.toNat _ _ (USize.toNat_add_of_le_size h hb).symm,
+      rw [addRangeU_eq f b _ _ n.toNat _ _ (USize.toNat_add_of_le h hb).symm,
         pairwiseSum_of_lt _ (by simpa using hlt)]
     · rename_i hlt
       rw [USize.lt_iff_toNat_lt, h4] at hlt
@@ -588,7 +588,7 @@ theorem pairwise4_eq (f : α → β) (start : β) (b : Buf α) (hb : size b < US
         rw [block4_eq, pairwiseSum_of_le _ (by simp; lia) (by simpa using hle) (by decide)]
       · rename_i hle
         rw [USize.le_iff_toNat_le, h64] at hle
-        have hk := USize.toNat_split (n := n) (w := 4) (w₂ := 8) (by decide) rfl
+        have hk := toNat_mul_div_eq_pairwiseSplit (n := n) (w := 4) (w₂ := 8) (by decide) rfl
         have hgt : 16 * 4 < n.toNat := by lia
         have h1 := pairwiseSplit_lt (by decide) hgt
         have h2 := pos_pairwiseSplit (by decide) hgt
@@ -603,7 +603,7 @@ theorem pairwise4_eq (f : α → β) (start : β) (b : Buf α) (hb : size b < US
         · refine rangeList_congr f b rfl ?_ _
           rw [hk]; lia
         · refine rangeList_congr f b ?_ hsub _
-          rw [USize.toNat_add_of_le_size (N := size b) (by rw [hk]; lia) hb, hk]
+          rw [USize.toNat_add_of_le (N := size b) (by rw [hk]; lia) hb, hk]
 
 variable [PairwiseSumOps β]
 

@@ -9,6 +9,8 @@ public import Numeric.AnyArith
 public import Numeric.Spec.AnyArith
 public import Numeric.NDArray.Statistics
 public import Numeric.Spec.NDArray.Statistics
+public import Numeric.NDArray.Sum
+public import Numeric.Spec.NDArray.Sum
 
 /-!
 # Sums and products with a data type

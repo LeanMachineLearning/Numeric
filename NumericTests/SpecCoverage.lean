@@ -16,7 +16,7 @@ finds the theorems whose statement mentions it, and sorts it into one of three l
 * `entries`: a theorem gives entries of its result (its statement uses `getElem`);
 * `reduced`: a theorem equates it (`op … = rhs`, or `↔`) with an expression of operations of these
   two levels, possibly under hypotheses about them (`f! = r` when `f? = some r`), so that its
-  entries follow; the code `impl` of a `@[csimp]` theorem `@spec = @impl` reduces to `spec`;
+  entries follow;
 * `stated`: theorems mention it, but none of the above (success conditions, shapes, …);
 * `none`: no theorem mentions it.
 
@@ -108,11 +108,6 @@ def facts (env : Environment) : Std.HashMap Name Facts := Id.run do
         let f := m.getD c {}
         m := m.insert c { f with
           reducesTo := f.reducesTo ++ rhs.getUsedConstants ++ hypothesisConstants ci.type }
-      -- An equality of two functions, `@spec = @impl` as in the `@[csimp]` theorems, also reduces
-      -- the code `impl` to its specification `spec`.
-      if let (.const c _, .const c' _) := (lhs, rhs) then
-        let f := m.getD c' {}
-        m := m.insert c' { f with reducesTo := f.reducesTo.push c }
   return m
 
 /-- The level of an operation's specification. -/
