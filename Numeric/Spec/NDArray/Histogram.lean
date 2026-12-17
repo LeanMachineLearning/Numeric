@@ -51,9 +51,9 @@ open Shape
 theorem getElem_counts (xs : List Nat) (len v : Nat) (hv : v < (counts xs len).size) :
     (counts xs len)[v] = xs.count v := by
   have hv' : v < (Array.replicate len 0).size := by
-    rwa [counts, size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..)] at hv
+    rwa [counts, List.size_foldl_eq_size_of_size_eq _ _ (fun _ _ => Array.size_modify ..)] at hv
   simp only [counts]
-  rw [getElem_foldl_counts xs v _ hv']
+  rw [List.getElem_foldl_modify_add_one xs v _ hv']
   simp
 
 /-- Entry `v` of `weightedCounts` is the sum, from `0` and in the order of `xs`, of the weights of
@@ -62,14 +62,14 @@ theorem getElem_weightedCounts (xs : List (Nat × Float)) (len v : Nat)
     (hv : v < (weightedCounts xs len).size) :
     (weightedCounts xs len)[v] = ((xs.filter (·.1 == v)).map (·.2)).foldl (· + ·) 0 := by
   have hv' : v < (Array.replicate len (0 : Float)).size := by
-    rwa [weightedCounts, size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..)] at hv
+    rwa [weightedCounts, List.size_foldl_eq_size_of_size_eq _ _ (fun _ _ => Array.size_modify ..)] at hv
   simp only [weightedCounts]
   rw [getElem_foldl_weighted xs v _ hv']
   simp
 
 /-- The counts of `counts xs len` sum to the number of entries of `xs` below `len`. -/
 theorem sum_counts (xs : List Nat) (len : Nat) : (counts xs len).toList.sum = xs.countP (· < len) := by
-  rw [counts, sum_foldl_counts]
+  rw [counts, List.sum_toList_foldl_modify_add_one]
   simp
 
 /-- `bincountLength` is above every value. -/
@@ -107,7 +107,7 @@ variable {α : Type} [Storage α]
 theorem bincount?_eq [AsType α Int64] (x : NDArray α) (minlength : Nat) :
     x.bincount? minlength = x.binValues?.map fun vs =>
       ofArray [bincountLength vs minlength] (counts vs (bincountLength vs minlength)) (by
-        rw [counts, size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..), Array.size_replicate]
+        rw [counts, List.size_foldl_eq_size_of_size_eq _ _ (fun _ _ => Array.size_modify ..), Array.size_replicate]
         simp) := by
   unfold bincount?
   cases x.binValues? <;> rfl
@@ -247,7 +247,7 @@ theorem digitize?_spec_decreasing [SortOrder α] [LawfulSortOrder α] [AsType α
 
 /-- `counts xs len` has `len` entries. -/
 theorem size_counts (xs : List Nat) (len : Nat) : (counts xs len).size = len := by
-  rw [counts, size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..), Array.size_replicate]
+  rw [counts, List.size_foldl_eq_size_of_size_eq _ _ (fun _ _ => Array.size_modify ..), Array.size_replicate]
 
 /-- `histEdges` gives `n + 1` edges. -/
 theorem size_histEdges {first last : Float} {n : Nat} {edges : Array Float}
@@ -329,7 +329,7 @@ theorem bincountWeights?_eq {β : Type} [Storage β] [AsType α Int64] [AsType �
       if w.ndim ≠ 1 ∨ w.toList.length ≠ vs.length then none
       else some (ofArray [bincountLength vs minlength]
         (weightedCounts (vs.zip (w.toList.map AsType.cast)) (bincountLength vs minlength)) (by
-          rw [weightedCounts, size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..),
+          rw [weightedCounts, List.size_foldl_eq_size_of_size_eq _ _ (fun _ _ => Array.size_modify ..),
             Array.size_replicate]; simp)) := by
   unfold bincountWeights?
   cases x.binValues? <;> rfl
@@ -457,7 +457,7 @@ whose entry is in `[first, last]` with bin `i`. -/
 theorem size_histWeighted (edges : Array Float) (first last denom : Float) (n : Nat)
     (xs ws : List Float) : (histWeighted edges first last denom n xs ws).size = n := by
   simp only [histWeighted]
-  exact size_foldl_of_size_eq _ _ (fun _ _ => by simp) _ (by simp)
+  exact List.size_foldl_eq_of_size_eq _ _ (fun _ _ => by simp) _ (by simp)
 
 /-- Entry `i` of `histWeighted` is the sum, over the blocks of `65536` pairs (entry, weight) and from
 `0`, of the sums of each block (`histBlockSum`): the weights of the entries in `[first, last]` with
@@ -476,7 +476,7 @@ theorem getElem_histWeighted (edges : Array Float) (first last denom : Float) (n
       (histBlocks (xs.zip ws)).foldl step (Array.replicate n 0) := rfl
   have key : ∀ (blocks : List (List (Float × Float))) (acc : Array Float) (ha : acc.size = n),
       (blocks.foldl step acc)[i]'(by
-        rw [size_foldl_of_size_eq _ _ (fun _ _ => by simp [step]) _ ha]; exact hi') =
+        rw [List.size_foldl_eq_of_size_eq _ _ (fun _ _ => by simp [step]) _ ha]; exact hi') =
         blocks.foldl (fun a blk => a + histBlockSum edges first last denom n i blk)
           (acc[i]'(by lia)) := by
     intro blocks
@@ -492,7 +492,7 @@ theorem getElem_histWeighted (edges : Array Float) (first last denom : Float) (n
       congr 1
       have hw : i < (weightedCounts ((blk.filter fun p => first ≤ p.1 && p.1 ≤ last).map
           fun p => (histBin edges first denom n p.1, p.2)) n).size := by
-        rw [weightedCounts, size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..)]; simpa
+        rw [weightedCounts, List.size_foldl_eq_size_of_size_eq _ _ (fun _ _ => Array.size_modify ..)]; simpa
       rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hw, Option.getD_some,
         getElem_weightedCounts, histBlockSum, List.filter_map, List.map_map, List.filter_filter]
       congr 2

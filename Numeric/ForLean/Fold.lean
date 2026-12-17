@@ -256,7 +256,7 @@ namespace Numeric
 theorem getElem_foldl_weighted (xs : List (Nat × Float)) (v : Nat) :
     ∀ (init : Array Float) (hv : v < init.size),
       (xs.foldl (fun acc p => acc.modify p.1 (· + p.2)) init)[v]'(by
-        rwa [size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..)]) =
+        rwa [List.size_foldl_eq_size_of_size_eq _ _ (fun _ _ => Array.size_modify ..)]) =
         ((xs.filter (·.1 == v)).map (·.2)).foldl (· + ·) init[v] := by
   induction xs with
   | nil => intro init hv; simp

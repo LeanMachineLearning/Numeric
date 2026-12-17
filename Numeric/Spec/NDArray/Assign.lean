@@ -251,7 +251,7 @@ theorem getElem_writeCyclic_of_not_mem {α : Type u} (xs : Array α) (ps : List 
     (p : Nat) (hp : p ∉ ps) (h : p < (writeCyclic xs ps vs).size) :
     (writeCyclic xs ps vs)[p] = xs[p]'(by rwa [size_writeCyclic] at h) := by
   unfold writeCyclic
-  apply getElem_foldl_writes_of_not_mem
+  apply List.getElem_foldl_set!_of_forall_ne
   intro x hx he
   apply hp
   obtain ⟨hi, hx1⟩ := List.mem_zipIdx' hx
@@ -278,7 +278,7 @@ theorem getElem_writeCyclic_of_last {α : Type u} (xs : Array α) (ps : List Nat
     unfold writeCyclic
     rw [List.zipIdx_append, List.foldl_append, htr, Nat.zero_add]
   rw [_root_.getElem_congr_coll e]
-  refine (getElem_foldl_writes_of_not_mem vs ps[r] _ _ ?_ (by
+  refine (List.getElem_foldl_set!_of_forall_ne vs ps[r] _ _ ?_ (by
     rw [size_writeCyclic]; exact hxs)).trans ?_
   · rintro ⟨x, i⟩ hx he
     obtain ⟨h1, h2, h3⟩ := List.mem_zipIdx hx
@@ -479,7 +479,7 @@ theorem isSome_place?_iff {a : NDArray α} {mask : NDArray Bool} {vals : NDArray
 theorem vals_pos_of_place? {a b : NDArray α} {mask : NDArray Bool} {vals : NDArray α}
     (h : a.place? mask vals = some b) {p : Nat} (hm : mask.toArray.getD p false = true) :
     0 < vals.toArray.size := by
-  have hp := lt_of_getD_eq_true hm
+  have hp := Array.lt_size_of_getD_eq_true hm
   unfold place? at h
   split at h
   · cases h
@@ -521,7 +521,7 @@ theorem getElem_of_place? {a b : NDArray α} {mask : NDArray Bool} {vals : NDArr
       simp only [shape_ofArray]
       split
       · rename_i hm
-        have hp := lt_of_getD_eq_true hm
+        have hp := Array.lt_size_of_getD_eq_true hm
         obtain ⟨hl, he⟩ := List.getElem_filter_range_length_filter_range (P := fun q => mask.toArray.getD q false) hp hm
         have hnd : ((List.range mask.toArray.size).filter fun q => mask.toArray.getD q false).Nodup :=
           List.nodup_range.filter _

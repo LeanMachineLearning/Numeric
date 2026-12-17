@@ -89,7 +89,7 @@ def bincount? [AsType α Int64] (x : NDArray α) (minlength : Nat := 0) : Option
   let vs ← x.binValues?
   let len := bincountLength vs minlength
   return ofArray [len] (counts vs len) (by
-    rw [counts, size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..), Array.size_replicate]; simp)
+    rw [counts, List.size_foldl_eq_size_of_size_eq _ _ (fun _ _ => Array.size_modify ..), Array.size_replicate]; simp)
 
 /-- NumPy's `bincount(x, weights, minlength)`: the weights converted to `float64`. `none` where
 NumPy raises, or if the weights do not have the length of `x`. NumPy ignores the weights of an empty
@@ -102,7 +102,7 @@ def bincountWeights? {β : Type} [Storage β] [AsType α Int64] [AsType β Float
     let len := bincountLength vs minlength
     return ofArray [len] (weightedCounts (vs.zip (w.toList.map AsType.cast)) len)
       (by
-        rw [weightedCounts, size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..),
+        rw [weightedCounts, List.size_foldl_eq_size_of_size_eq _ _ (fun _ _ => Array.size_modify ..),
           Array.size_replicate]; simp)
 
 /-- NumPy's `digitize(x, bins, right)`. `none` where NumPy raises: `bins` not 1-dimensional or not

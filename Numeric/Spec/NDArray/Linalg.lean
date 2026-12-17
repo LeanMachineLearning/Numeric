@@ -256,7 +256,7 @@ theorem toArray_pack4Loop (b : Buf α) (n : Nat) (nU qU : UInt32) (bo : Nat) (hn
     have e2 : (ib.toUInt64 + 2).toNat = ib.toNat + 2 := UInt32.toNat_toUInt64_add_of_lt _ _ (by decide)
     have e3 : (ib.toUInt64 + 3).toNat = ib.toNat + 3 := UInt32.toNat_toUInt64_add_of_lt _ _ (by decide)
     have hib' := hib (by lia)
-    rw [toArray_push, toArray_push, toArray_push, toArray_push, push4_eq_append,
+    rw [toArray_push, toArray_push, toArray_push, toArray_push, Array.push_push_push_push_eq_append,
       Array.append_assoc]
     congr 1
     apply Array.ext (by simp; lia)
@@ -481,7 +481,7 @@ theorem toArray_dot4RowsLoop [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU :
   | 0, k, ia, ib, hia, hib, c0, c1, c2, c3, out, hm => by
     rw [dot4RowsLoop]
     have h : ¬ k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
-    simp only [h, ↓reduceDIte, toArray_push, Fin.foldl_zero, push4_eq_append]
+    simp only [h, ↓reduceDIte, toArray_push, Fin.foldl_zero, Array.push_push_push_push_eq_append]
   | m + 1, k, ia, ib, hia, hib, c0, c1, c2, c3, out, hm => by
     rw [dot4RowsLoop]
     have h : k < nU := by rw [UInt32.lt_iff_toNat_lt]; lia
