@@ -68,9 +68,8 @@ theorem ofFn_inj {s : Shape} {f g : (i : List Nat) → InBounds i s → α} :
 @[simp] theorem shape_full (s : Shape) (x : α) : (full s x).shape = s := by rfl
 
 @[simp] theorem getElem_full (s : Shape) (x : α) (i : List Nat) (h : InBounds i (full s x).shape) :
-    (full s x)[i] = x := by
-  rw [getElem_eq_toArray]
-  simp [toArray, full]
+    (full s x)[i] = x :=
+  getElem_ofFn s (fun _ _ => x) i h
 
 @[simp] theorem shape_scalar (x : α) : (scalar x).shape = [] := by rfl
 
@@ -187,10 +186,7 @@ theorem foldFirst_eq (f : α → α → α) (init : α) (a : NDArray α) :
   rfl
 
 theorem mapSame_eq_map (f : α → α) (a : NDArray α) : mapSame f a = map f a := by
-  apply ext (by rfl)
-  intro i ha hb
-  rw [getElem_eq_toArray, getElem_eq_toArray]
-  simp [toArray, mapSame, map]
+  rfl
 
 @[simp] theorem getElem_mapSame (f : α → α) (a : NDArray α) (i : List Nat)
     (h : InBounds i (mapSame f a).shape) : (mapSame f a)[i] = f (a[i]'h) := by
@@ -204,10 +200,7 @@ theorem mapSame_eq_map (f : α → α) (a : NDArray α) : mapSame f a = map f a 
 theorem zipWithSameShapeSame_eq (f : α → β → α) (a : NDArray α)
     (b : NDArray β) (h : a.shape = b.shape) :
     zipWithSameShapeSame f a b h = zipWithSameShape f a b h := by
-  apply ext (by rfl)
-  intro i ha hb
-  rw [getElem_eq_toArray, getElem_eq_toArray]
-  simp [toArray, zipWithSameShapeSame, zipWithSameShape]
+  rfl
 
 @[simp] theorem getElem_zipWithSameShapeSame (f : α → β → α)
     (a : NDArray α) (b : NDArray β) (h : a.shape = b.shape) (i : List Nat)
