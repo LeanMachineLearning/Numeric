@@ -39,11 +39,12 @@ def ops : List Op := [
       let some widths := parseWidths widths | reject s!"bad widths {widths}"
       let some mode := parseMode mode | reject s!"bad mode {mode}"
       let some cv := HasDType.ofAny? (α := α) c | reject "the constant has another data type"
-      if h : 0 < Storage.size cv.buf then
-        match x.pad? widths mode (Storage.get cv.buf 0 h) with
+      match cv.toArray[0]? with
+      | some v =>
+        match x.pad? widths mode v with
         | some r => write out r
         | none => reject "invalid widths"
-      else reject "empty constant"
+      | none => reject "empty constant"
     | _, _ => reject "expected two inputs and the arguments widths and mode"⟩]
 
 end NumericCli.Pad

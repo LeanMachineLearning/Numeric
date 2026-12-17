@@ -43,6 +43,14 @@ jobs:
             echo "ERROR: native_decide or sorry found"; exit 1; fi
           echo "OK"
 
+      # Outside Numeric's own modules, arrays are used through their API only (AGENTS.md, "Hex's
+      # standards"): no field `buf` or `size_buf`, no constructor `NDArray.mk`.
+      - name: Check that the tools and tests use the array API
+        run: |
+          if grep -rnE '\.buf\b|size_buf|NDArray\.mk\b' scripts NumericTests; then
+            echo "ERROR: scripts/ and NumericTests/ must use the NDArray API"; exit 1; fi
+          echo "OK"
+
       - name: Build numeric-cli
         run: lake build numeric-cli
 
