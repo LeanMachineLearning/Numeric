@@ -34,6 +34,9 @@ NumPy's `quantile` rejects booleans; its `median` accepts them.
 Departure: NumPy selects the entries with `partition`, which is not stable; when a fiber holds both
 `0.0` and `-0.0`, the zero it picks, and so the sign of a zero result, depends on its algorithm.
 Numeric sorts stably.
+
+These operations are compositions of `reduce` and `sortBy`, exposed so that the kernel evaluates
+them where their arithmetic reduces.
 -/
 
 public section
@@ -160,12 +163,12 @@ namespace NDArray
 variable [Storage α] [SortOrder α]
 
 /-- The entries of `a` sorted in NumPy's order, as a list (`sortedList_eq`). -/
-def sortedList (a : NDArray α) : List α :=
+@[expose] def sortedList (a : NDArray α) : List α :=
   (a.flatten.sortBy SortOrder.le 0 (by simp [flatten, reshape, ndim])).toList
 
 /-- NumPy's `median(a, axis, keepdims)`: the median of the entries along the axes `axis` (all of them
 if `none`). `none` if an axis is out of range or repeated. -/
-def median? [Storage β] [MedianOps α β] (a : NDArray α) (axis : Option (List Int) := none)
+@[expose] def median? [Storage β] [MedianOps α β] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : Option (NDArray β) :=
   match h : axisMask a.ndim axis with
   | none => none
@@ -174,7 +177,7 @@ def median? [Storage β] [MedianOps α β] (a : NDArray α) (axis : Option (List
 /-- NumPy's `quantile(a, q, axis, keepdims)` for a scalar `q ∈ [0, 1]`, with the `linear` method.
 `none` where NumPy raises: `q` outside `[0, 1]`, an axis out of range or repeated, or no entries
 along the axes. -/
-def quantile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
+@[expose] def quantile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   if !validQuantile q then none
   else
@@ -185,12 +188,12 @@ def quantile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
       else some (a.reduce (fun f => quantileSorted f.sortedList q) m (length_axisMask h) keepdims)
 
 /-- NumPy's `percentile(a, q, axis, keepdims)`: `quantile` at `q / 100`. -/
-def percentile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
+@[expose] def percentile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   a.quantile? (q / 100) axis keepdims
 
 /-- The non-NaN entries of `a` sorted in NumPy's order. -/
-def sortedNonNaN [MedianOps α β] (a : NDArray α) : List α :=
+@[expose] def sortedNonNaN [MedianOps α β] (a : NDArray α) : List α :=
   a.sortedList.filter fun x => !MedianOps.isNaN (β := β) x
 
 /-- Whether NumPy's `nanmedian` takes its masked-array path: along given axes (not all of them),
@@ -201,7 +204,7 @@ when the reduced fibers have fewer than `600` entries. -/
 /-- NumPy's `nanmedian(a, axis, keepdims)`: the median of the non-NaN entries of each fiber, NaN if
 there are none (`medianSorted`, or `medianPairSorted` on NumPy's masked-array path). NaNs everywhere
 for an empty array. `none` if an axis is out of range or repeated. -/
-def nanmedian? [Storage β] [MedianOps α β] (a : NDArray α) (axis : Option (List Int) := none)
+@[expose] def nanmedian? [Storage β] [MedianOps α β] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : Option (NDArray β) :=
   match h : axisMask a.ndim axis with
   | none => none
@@ -218,7 +221,7 @@ def nanmedian? [Storage β] [MedianOps α β] (a : NDArray α) (axis : Option (L
 quantile of the non-NaN entries of each fiber, NaN if there are none. NaNs everywhere for an empty
 array. `none` where NumPy raises: `q` outside `[0, 1]`, or an axis out of range or repeated. (NumPy
 also returns NaNs for an empty boolean array, which has no `QuantileOps`: that is `nanmedian?`.) -/
-def nanquantile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
+@[expose] def nanquantile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   if !validQuantile q then none
   else
@@ -231,7 +234,7 @@ def nanquantile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
           keepdims)
 
 /-- NumPy's `nanpercentile(a, q, axis, keepdims)`: `nanquantile` at `q / 100`. -/
-def nanpercentile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
+@[expose] def nanpercentile? [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   a.nanquantile? (q / 100) axis keepdims
 

@@ -55,7 +55,8 @@ lane in the same way (`Storage.laneA_argsortLanes`).
 
 `mapLanes`, `sortBy` and `argsortBy` are specifications, which the kernel evaluates: each entry is
 read from the lane through it, sorted with `List.mergeSortFuel` (`argsortListFuel` for `argsortBy`).
-Their code is in the twins `mapLanesImpl`, `sortByImpl` and `argsortByImpl`. -/
+Their code is in the twins `mapLanesImpl`, `sortByImpl` and `argsortByImpl`. `sort`, `argsort`,
+`sort?` and `argsort?` are compositions of them, exposed so that the kernel evaluates them too. -/
 
 public section
 
@@ -410,14 +411,14 @@ variable {α : Type u} [Storage α] [SortOrder α]
 /-- Sorts every lane of `a` along `axis`, in NumPy's ascending order, or descending order if
 `descending`. The sort is stable: entries that compare as equal keep their order, also in
 descending sorts, as in NumPy. For floats, NaNs come last in both orders. -/
-@[specialize]
+@[expose, specialize]
 def sort (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) (descending : Bool := false) :
     NDArray α :=
   if descending then a.sortBy SortOrder.ge axis hax else a.sortBy SortOrder.le axis hax
 
 /-- The positions of the entries of every lane of `a` along `axis` in the order of `sort`, as NumPy's
 `argsort` (whose result has the data type `int64`). -/
-@[specialize]
+@[expose, specialize]
 def argsort (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) (descending : Bool := false) :
     NDArray Nat :=
   if descending then a.argsortBy SortOrder.ge axis hax else a.argsortBy SortOrder.le axis hax
@@ -425,7 +426,7 @@ def argsort (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) (descending : Bo
 /-- `sort` as in NumPy: along `axis`, possibly negative, or of the flattened array if `axis` is
 `none`. Returns `none` for an axis out of range, in particular for 0-dimensional arrays. The sort is
 always stable, which the array API allows when `stable` is `false`. -/
-@[specialize]
+@[expose, specialize]
 def sort? (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false)
     (_stable : Bool := true) : Option (NDArray α) :=
   match axis with
@@ -438,7 +439,7 @@ def sort? (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool :
 /-- `argsort` as in NumPy: along `axis`, possibly negative, or of the flattened array if `axis` is
 `none`. Returns `none` for an axis out of range. As NumPy, a 0-dimensional array is treated as a
 1-dimensional array with one entry. -/
-@[specialize]
+@[expose, specialize]
 def argsort? (a : NDArray α) (axis : Option Int := some (-1)) (descending : Bool := false)
     (_stable : Bool := true) : Option (NDArray Nat) :=
   match axis with
