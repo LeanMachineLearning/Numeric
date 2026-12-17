@@ -44,6 +44,38 @@ Read them before a design change. The rules they add to the ones below:
 Two of Numeric's own rules are stricter than Hex's and stay: no `@[extern]` (Hex admits audited
 ones with a written contract) and no `sorry` on `main` (Hex admits it in proof skeletons).
 
+### Specifications with a `@[csimp]` twin
+
+Settled by the pilot of `PLAN-specs-as-definitions.md` (`permuteDims`, `transpose`, `setIndex`,
+`sortBy`); copy one of them.
+
+* **Layering.** The code module holds, in this order: the specification `foo`, its twin `fooImpl`
+  (the fast code), the theorem giving the twin's entries, `@[csimp] theorem foo_eq_fooImpl :
+  @foo = @fooImpl`, then every caller of `foo`. A module compiles a call to `foo` only if it sees
+  the `@[csimp]` theorem, so it cannot wait for the properties module: the module's own wrappers
+  (`foo?`, `foo!`) would each need a twin, and a module importing only the code module could not
+  call `foo`. The proof uses lemmas available in the code module; a kernel whose proofs are long
+  gets its own module pair below it (`Numeric/Storage/Sort.lean` and
+  `Numeric/Spec/Storage/Sort.lean` for `sortBy`), which the code module imports. The properties
+  module keeps the public theorems about `foo`, statements unchanged, proved from the specification
+  (`getElem_ofFn`, `getElem_gather`) or by rewriting with `foo_eq_fooImpl`.
+* **Compilation.** A specification is `noncomputable`: it emits no code, and a missing `@[csimp]`
+  is a compile error, never a slow path. The compiler replaces `foo` by `fooImpl` before
+  specializing, so the C code of the callers is the code they had before, `fooImpl` for `foo`.
+  `lakefile.toml` turns on `linter.csimpNoncomputable`, so a `@[csimp]` theorem about a computable
+  definition fails `lake build --wfail`.
+* **Visibility.** A specification is `@[expose] noncomputable def`, and so is every definition its
+  body uses (`gather`, `scatter`, `lane`, index maps, shapes): the kernel unfolds only exposed
+  definitions of other modules. Twins and buffer kernels are not exposed. Exposing a specification
+  is for the kernel: proofs in other modules still use its theorems, not `unfold`.
+* **Kernel evaluation.** `NumericTests/Decide.lean`, a `module` as users' files are, evaluates the
+  specifications by `decide +kernel` on small integer arrays. Plain `decide` fails on every array:
+  the elaborator does not unfold the well-founded loop of `Storage.ofFn`. A specification uses no
+  well-founded recursion (use fuel, as `List.mergeSortFuel`), and none of the core definitions that
+  do not reduce in other modules: `Nat.fold` (not exposed; use `Fin.foldl` or a fold over
+  `List.finRange`) and `List.mergeSort`/`List.merge` (well-founded; use `List.mergeSortFuel`). A
+  derived instance it uses must be `deriving @[expose] DecidableEq`.
+
 ## Lean conventions
 
 * Every file starts with the copyright header, `module`, `public import`s, a module docstring, then
@@ -59,16 +91,19 @@ ones with a written contract) and no `sorry` on `main` (Hex admits it in proof s
 ## Code and properties
 
 * `Numeric/<Area>.lean` and `Numeric/NDArray/<Area>.lean` hold the code: the definitions, and only
-  the lemmas the code needs to compile (index bounds, affine certificates, sizes).
+  the lemmas the code needs to compile (index bounds, affine certificates, sizes, and the
+  `@[csimp]` theorems of twins with the lemmas they use).
 * `Numeric/Spec/<same path>` holds the properties of that code: the `shape_*` and `getElem_*`
   theorems, when `?` versions succeed, and the other properties (sorting permutes and sorts each
   lane, …). A simple definition used only to state or prove a property also goes there. The
   properties file starts with `public import Numeric.<Area>` and `import all Numeric.<Area>`, so
   that its proofs can unfold the code.
 * The operations on arrays (definitions whose type mentions `NDArray` or `AnyNDArray`) are not
-  exposed: other modules and packages cannot unfold them and use their properties instead. The
-  other definitions of these files (predicates, shapes, index maps, instances) are `@[expose]`.
-  `Shape`, `Storage`, `NDArray/Basic`, `NDArray/Affine` and the data types stay exposed.
+  exposed, except the specifications of twins and the definitions they use, which the kernel must
+  unfold ("Specifications with a `@[csimp]` twin" above). Other modules and packages use the
+  properties of the operations, exposed or not, rather than unfolding them. The other definitions
+  of these files (predicates, shapes, index maps, instances) are `@[expose]`. `Shape`, `Storage`,
+  `NDArray/Basic`, `NDArray/Affine` and the data types stay exposed.
 * A statement must typecheck without unfolding an operation: a bound about the result
   (`hj : InBounds j (op a).shape`) passed where a bound about the argument is expected is converted
   through the operation's shape lemma, `(by simpa using hj)`. Proofs of theorems about hidden
@@ -101,7 +136,8 @@ ones with a written contract) and no `sorry` on `main` (Hex admits it in proof s
 * A panicking version `f!` gets `f!_eq (h : f? = some r) : f! = r` (or `.ok r`).
 * `lake test` runs `NumericTests/SpecCoverage.lean`, which fails when an array operation has no
   theorem: a new operation needs its theorems in the same change. It prints the operations whose
-  theorems neither give entries nor reduce them to specified operations.
+  theorems neither give entries nor reduce them to specified operations, and the specifications
+  with a `@[csimp]` twin.
 * Follow NumPy's behavior, which the differential tests check, also where it departs from the array
   API standard; say so in the docstring.
 

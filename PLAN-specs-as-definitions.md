@@ -36,57 +36,108 @@ the shape theorem, then the entry theorem of the fast version against `getElem_o
 
 ## The pattern
 
+As the pilot wrote it for `transpose` (`Numeric/NDArray/Manipulation.lean`):
+
 ```lean
-/-- NumPy's `transpose`: the entry at `j` is the entry of `a` at `j` reversed. -/
+/-- NumPy's `a.T`: the entry at `j` is the entry of `a` at `j.reverse`. This is the specification;
+the code is `transposeImpl` (`transpose_eq_transposeImpl`). -/
 @[expose] noncomputable def transpose (a : NDArray α) : NDArray α :=
-  a.gather (fun j _ => j.reverse) (…)
+  a.gather a.shape.reverse List.reverse fun _ hj => by simpa using hj.reverse
 
-/-- `transpose` as an affine gather, row by row. -/
-def transposeImpl (a : NDArray α) : NDArray α := …   -- today's definition
+/-- `transpose` as `permuteDimsImpl` with the axes in reverse order. -/
+def transposeImpl (a : NDArray α) : NDArray α :=          -- today's definition
+  a.permuteDimsImpl (List.range a.ndim).reverse (isPermutation_reverse_range _)
 
+theorem transpose_eq (a : NDArray α) : a.transpose = a.permuteDims … := by
+  apply NDArray.ext …                                      -- shapes, then entries
+
+/-- The code of `transpose` computes `transpose`. -/
 @[csimp] theorem transpose_eq_transposeImpl : @transpose = @transposeImpl := by
-  funext α _ a; exact NDArray.ext … (getElem_transposeImpl …)
+  funext α _ a
+  rw [transposeImpl, ← permuteDims_eq_permuteDimsImpl, transpose_eq]
+
+-- then the callers of `transpose`, unchanged
 ```
 
-- **What a specification may use:** `ofFn`, `gather`, `map`, `full`, other specified operations,
-  folds over a fiber or a lane in a fixed order (`List.foldl`, `Fin.foldl`, the pairwise sum),
-  `List.mergeSort` on a lane, `Option` for failure. Floating-point operations appear in exactly the
-  order of the fast code, since the two must be equal as Lean terms.
-- **What it may not use:** buffers, `Storage`, `ufold`, affine certificates, or case splits that
-  exist only for speed (`if k + 1 = a.ndim then a else …`).
-- **`?` operations:** the specification is `if <success condition> then some (…) else none`; the
-  `isSome_*_iff` theorems give the twin's `none` case.
-- **Names:** the specification takes the public name; the twin is `fooImpl`. Kernels that are
-  already internal (`zipWithRows`, `reduceBlockWith`, …) keep their names as twins of new
-  specifications (`zipWith`, `reduce`).
+- **Where:** all of this in the code module, in this order, before the first caller
+  (`AGENTS.md`, "Specifications with a `@[csimp]` twin"). The properties module keeps the public
+  theorems, statements unchanged, proved from the specification or by rewriting with the
+  `@[csimp]` theorem (`lane_sortBy` is `rw [sortBy_eq_sortByImpl]; exact lane_sortByImpl …`).
+- **What a specification may use:** `ofFn`, `gather`, `scatter` (the counterpart of `gather` for
+  writes: `f j` written at `g j` for each `j` in row-major order, the last write winning), `map`,
+  `full`, `lane`, other specified operations, `Fin.foldl` or folds over `List.finRange`,
+  `List.mergeSortFuel` on a lane, the pairwise sum, `Option` for failure. Floating-point
+  operations appear in exactly the order of the fast code, since the two must be equal as Lean
+  terms. Every definition it uses is exposed, structurally recursive, and reduces in the kernel
+  from another module.
+- **What it may not use:** buffers, `Storage`, `ufold`, affine certificates, case splits that
+  exist only for speed (`if k + 1 = a.ndim then a else …`), well-founded recursion, core's
+  `Nat.fold` (not exposed) and `List.mergeSort`/`List.merge` (well-founded) directly.
+- **`?` and `!` operations, and other callers:** they call the specification and compile through
+  the `@[csimp]` theorem, so they need no twin. The specification goes on the operation that does
+  the work: for assignments, `setIndex` on a resolved index is a `scatter`, and `setIndex?` stays
+  a composition (resolve the items, check NumPy's errors, `setIndex`).
+- **Names:** the specification takes the public name; the twin is `fooImpl`, its entry theorem
+  `getElem_fooImpl` or `toArray_fooImpl` (or `lane_fooImpl`), the `@[csimp]` theorem
+  `foo_eq_fooImpl`. Kernels that are already internal (`zipWithRows`, `reduceBlockWith`, …) keep
+  their names inside the twins of new specifications (`zipWith`, `reduce`).
 - **Theorems:** existing statements stay, so NumericTheory and users see no change. The entry
   theorems of the old definitions become theorems about `fooImpl`, used once in the `@[csimp]`
-  proof; the public theorems follow from the specification, often by `getElem_ofFn`.
+  proof.
+- **Checks:** a `decide +kernel` example per specification in `NumericTests/Decide.lean`;
+  `NumericTests/SpecCoverage.lean` lists the specification with its twin.
 
-## Questions the pilot settles
+## Phase 0: what the pilot settled
 
-1. **Module layering.** A `@[csimp]` theorem must be imported wherever a caller is compiled, so it
-   cannot live only in a `Numeric/Spec/` file that code modules do not import, and its proof uses
-   the twin's entry theorems from that file. Options: an `Impl` module and its properties below the
-   public module that states the specification and the `@[csimp]` theorem; or `@[csimp]` theorems in
-   the code module with proofs from lemmas placed there. The pilot picks one and `AGENTS.md`
-   records it.
-2. **Compilation.** `noncomputable` specifications with `@[specialize]` and `@[inline]` twins: check
-   in `.lake/build/ir/*.c` that hot loops still have `double` locals and no `lean_apply_*`, and
-   that `python/bench.py` is unchanged. `noncomputable` also guarantees that no compiled code runs
-   a specification: a missing `@[csimp]` is a compile error, not a slow path.
-3. **Visibility.** Specifications must be `@[expose]` for `decide` in other modules, which changes
-   `AGENTS.md`'s rule that array operations are not exposed; twins stay unexposed.
-4. **Kernel evaluation.** `NumericTests/Decide.lean` evaluates a few specifications by `decide` on
-   small integer arrays, to keep them kernel-friendly.
+The pilot (branch `csimp-pilot`) moved `permuteDims`, `transpose`, `setIndex` and `sortBy` to the
+pattern; the answers are rules in `AGENTS.md`, "Specifications with a `@[csimp]` twin".
+
+1. **Module layering.** The `@[csimp]` theorem goes in the code module, after the twin and before
+   the callers. In the properties module, as the first version of the pairwise sum has it, every
+   caller compiled in the code module itself would need its own twin (`sumMap?` got `sumMapImpl?`;
+   `permuteDims` would add three, for `permuteDims?`, `matrixTranspose` and `moveaxis?`, and
+   `sortBy` three, for `sort`, `sort?` and `sort!`), and a module importing only the code module
+   could not call the specification. The cost is moving the twin's entry theorem before the
+   `@[csimp]` theorem: none for `permuteDims` (`getElem_gatherCert` is in `NDArray/Affine`), about
+   70 lines of index-map lemmas for `transpose` and 100 for `setIndex`, and for `sortBy` the buffer
+   sort (270 lines of code, 720 of proofs), which moved unchanged to the new pair `Numeric/Storage/Sort.lean`,
+   `Numeric/Spec/Storage/Sort.lean`. The pairwise sum would move `reduceRuns_eq` and the
+   `Reduce` lemmas it uses before `sum_eq_sumImpl`, or into a module pair below `Reduce`.
+2. **Compilation.** The specifications emit no code; every caller now calls the twin, and the C
+   code of the twins and of their callers is the code they had before (the IR of `NumericBench`:
+   1576 functions, all identical up to the `Impl` names). Benchmarks (`numeric-bench`, best of 10
+   runs alternating with the baseline): `transpose (copy)` 2.77 → 2.77 ms, `set every other row`
+   (new, `setIndex!`) 2.36 → 2.36 ms, `sort along axis 1` 21.5 → 22.2 ms. The sort runs the same C
+   code, specialized in `NumericBench.c`; its hot functions sit at other offsets of the binary
+   (`mergeGo` at 48 instead of 0 modulo 64), a layout effect.
+3. **Visibility.** Specifications are `@[expose] noncomputable def`, with every definition their
+   body uses (`gather` is now exposed); twins and kernels are not. In a `module`, the kernel does
+   not unfold a definition that is not exposed: `matrixTranspose`, a wrapper of the exposed
+   `permuteDims`, does not evaluate. Wrappers that should evaluate are exposed in phase 2.
+   `lakefile.toml` turns on `linter.csimpNoncomputable`.
+4. **Kernel evaluation.** `NumericTests/Decide.lean` (a `module`) evaluates the four
+   specifications by `decide +kernel`; each check takes well under a second. Plain `decide` fails
+   on every array, since the elaborator does not unfold `Storage.ofFn`'s well-founded loop `uloop32`:
+   making it work would mean a specification for `ofFn` itself, a structural fold with `ufold` as
+   its twin. Two core definitions do not reduce from another module: `Nat.fold` (hence `scatter`
+   uses `Fin.foldl`) and `List.mergeSort` (hence `List.mergeSortFuel`, equal to it by
+   `List.mergeSortFuel_eq_mergeSort`). `setIndex?` does not evaluate yet: `resolveItems` is a
+   well-founded recursion, and `IndexItem`'s derived `DecidableEq` is not exposed
+   (`deriving @[expose] DecidableEq` fixes the latter).
+
+**Status:** done for the four operations, with `lake build --wfail`, `lake test`, the differential
+tests and the benchmarks. `NumericTests/SpecCoverage.lean` reads the `@[csimp]` theorems from
+`Lean.Compiler.CSimp.ext` and lists the specifications with a twin (4); the CI gate waits for
+phase 3. Before phase 1: the pairwise sum adopts the layering of question 1.
 
 ## Phases
 
 0. **Infrastructure and pilot.** The pairwise sum (in progress on branch `pairwise-sum`), then one
-   gather (`permuteDims`, `transpose`), one scatter (`setIndex?`) and one lane operation (`sortBy`).
+   gather (`permuteDims`, `transpose`), one scatter (`setIndex`) and one lane operation (`sortBy`).
    `NumericTests/SpecCoverage.lean` gains a level for operations with a `@[csimp]` twin (from
    `Lean.Compiler.CSimp`'s environment extension). Exit: the four questions answered in
-   `AGENTS.md`, benchmarks unchanged.
+   `AGENTS.md`, benchmarks unchanged. Done on branch `csimp-pilot`, except the pairwise sum
+   (see "Phase 0: what the pilot settled").
 1. **The six families,** one agent each, in parallel, in their own worktrees (the modules are
    disjoint): gathers and layout; zips, maps and broadcasting; reductions and scans; indexing and
    assignment; order, sets, search and histograms; linear algebra and creation. Each family ends
@@ -108,10 +159,11 @@ family by family so that other work is not blocked for long.
 
 | Risk | Sign | Response |
 |---|---|---|
-| The layering forces large file moves | The pilot's module structure | Decide it on four operations before the families start |
+| The layering forces large file moves | The pilot's module structure | Decided on four operations: kernels with long proofs get a module pair below the code module, moved unchanged |
 | A `@[csimp]` does not fire in some compiled caller | Compile error on the `noncomputable` specification | Import the `@[csimp]` module there; never make the specification computable |
 | Slower code | `bench.py`, the IR of hot loops | Twins keep today's code unchanged; fix before merging the family |
 | Specifications too slow for `decide` | `NumericTests/Decide.lean` times out | Simplify the specification, keeping it equal to the twin |
+| A specification does not reduce in the kernel | `decide +kernel` is stuck in `NumericTests/Decide.lean` | Expose what it uses; replace well-founded recursion, `Nat.fold` and `List.mergeSort` by structural forms |
 | Floating-point order differs between specification and twin | The `@[csimp]` proof fails | The specification states the twin's order (pairwise sums, row-major folds) |
 
 ## Appendix: the twins to write
