@@ -13,6 +13,7 @@ public import Numeric.ForLean.Float
 public import Numeric.Shape
 public import Numeric.Storage
 public import Numeric.Storage.Sort
+public import Numeric.Storage.Matmul
 public import Numeric.NDArray.Basic
 public import Numeric.NDArray.Broadcast
 public import Numeric.NDArray.Manipulation
@@ -96,6 +97,7 @@ public import Numeric.Spec.Promotion
 public import Numeric.Spec.Shape
 public import Numeric.Spec.Storage
 public import Numeric.Spec.Storage.Sort
+public import Numeric.Spec.Storage.Matmul
 
 /-!
 # Numeric
