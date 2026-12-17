@@ -82,6 +82,16 @@ def main():
     v = np.arange(r, dtype=np.float64)
     mm = np.arange(10000, dtype=np.float64).reshape(100, 100)
     idx = (np.arange(r) * 7919) % r
+    # The keys of the searches: `0, …, r * r - 1` in another order, divided by `r`, so in `[0, r)`.
+    keys = ((np.arange(r * r) * 7919) % (r * r)) / r
+    # `v` in another order, and the permutation that sorts it.
+    w = v[idx]
+    sorter = np.argsort(w)
+    # `0, …, r - 1` in another order, each `r` times, for `unique` and `isin`.
+    dup = ((np.arange(r * r) * 7919) % r).astype(np.float64)
+    small = np.arange(100, dtype=np.float64)
+    a3 = np.arange(10000, dtype=np.float64).reshape(100, 10, 10)
+    b3 = np.arange(10000, dtype=np.float64).reshape(10, 10, 100)
     numpy = {
         "elementwise add": lambda: (x + x).sum(),
         "multiply by a scalar": lambda: (x * 2).sum(),
@@ -92,9 +102,16 @@ def main():
         "sum of all entries": lambda: m.sum(),
         "slice [::2] (copy)": lambda: m[::2].copy().sum(),
         "matmul 100x100": lambda: (mm @ mm).sum(),
+        "tensordot (axes 2)": lambda: np.tensordot(a3, b3, axes=2).sum(),
+        "tensordot (axes [0], [0])": lambda: np.tensordot(mm, mm, axes=([0], [0])).sum(),
         "exp": lambda: np.exp(x).sum(),
         "mean along axis 1": lambda: m.mean(axis=1).sum(),
         "max along axis 0": lambda: m.max(axis=0).sum(),
+        "var along axis 0": lambda: m.var(axis=0).sum(),
+        "var along axis 1": lambda: m.var(axis=1).sum(),
+        "std along axis 1": lambda: m.std(axis=1).sum(),
+        "argmax along axis 0": lambda: m.argmax(axis=0).sum(),
+        "argmax along axis 1": lambda: m.argmax(axis=1).sum(),
         "cumulative sum along axis 1": lambda: np.cumulative_sum(m, axis=1).sum(),
         "where (matrix > row)": lambda: np.where(m > v, m, v).sum(),
         "flip along axis 0": lambda: np.flip(m, axis=0).copy().sum(),
@@ -102,6 +119,12 @@ def main():
         "concat along axis 0": lambda: np.concat([m, m], axis=0).sum(),
         "take 1000 rows": lambda: np.take(m, idx, axis=0).sum(),
         "sort along axis 1": lambda: np.sort(m, axis=1).sum(),
+        "searchsorted (keys in a row)": lambda: np.searchsorted(v, keys).sum(),
+        "searchsorted with sorter": lambda: np.searchsorted(w, keys, sorter=sorter).sum(),
+        "unique_values": lambda: np.unique_values(dup).sum(),
+        "unique_counts": lambda: sum(g.sum() for g in np.unique_counts(dup)),
+        "unique_inverse": lambda: sum(g.sum() for g in np.unique_inverse(dup)),
+        "isin (100 values)": lambda: np.isin(dup, small).sum(),
         "set every other row": lambda: set_rows(m, v),
         "arange (float)": lambda: np.arange(0.0, r * r, 1.0).sum(),
         "linspace": lambda: np.linspace(0.0, 1.0, r * r).sum(),
