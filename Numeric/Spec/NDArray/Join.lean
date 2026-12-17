@@ -30,9 +30,13 @@ their code needs, are in `Numeric.NDArray.Join`.
 * `getElem_stack`, `isSome_stack?`, `getElem_of_stack?_eq_some`: stacking along a new axis;
   `stack_unstack`: stacking the subarrays of `unstack` gives the array back.
 * `getElem_select`, `getElem_unstack`, `isSome_unstack?`.
-* `getElem_tile`, `tile?_eq`; `getElem_repeat`, `repeat?_eq`; `getElem_squeeze`, `squeeze?_eq`;
-  `getElem_flip`, `flip_flip`, `flip?_eq`; `getElem_roll`, `getElem_rollFlat`, `roll?_eq`;
-  `moveaxes?_eq`.
+* `getElem_tile`, `isSome_tile?`, `tile?_eq_of_isSome`.
+* `getElem_repeat`, `getElem_repeat_replicate` (a single repetition `r`: position `i` comes from
+  `i / r`), `repeat?_eq`, `repeat?_single`, `repeat?_none_eq`, `repeat?_none_single`.
+* `getElem_squeeze`, `squeeze?_eq`, `squeeze?_none` (`keptShape_map_beq_one`), `isSome_squeeze?`.
+* `getElem_flip`, `flip_flip`, `flip?_eq`, `isSome_flip?`.
+* `getElem_roll`, `getElem_rollFlat`, `roll?_none`, `roll?_eq_of_rollPairs`, `isSome_roll?`.
+* `moveaxes?_eq`.
 * `concat!_eq`, `stack!_eq`, `unstack!_eq`, … : each `!` version is its `?` version where that
   succeeds.
 -/
@@ -75,6 +79,35 @@ theorem locate_spec : {ns : List Nat} → {i : Nat} → i < ns.sum →
     · simp only [locate, hi, ↓reduceIte, List.take_succ_cons, List.sum_cons]
       have := locate_spec (ns := ns) (i := i - n) (by simp at h; lia)
       lia
+
+/-- A shape with an axis of length `0` has no entry. -/
+theorem size_eq_zero_of_mem : ∀ {s : Shape}, 0 ∈ s → Shape.size s = 0
+  | n :: s, h => by
+    rcases List.mem_cons.1 h with rfl | h
+    · simp
+    · simp [size_eq_zero_of_mem h]
+
+/-- Position `i` of the concatenation of `n` pieces of length `r` is position `i % r` of the piece
+`i / r`. -/
+theorem locate_replicate : ∀ {n r i : Nat}, i < n * r → locate (List.replicate n r) i = (i / r, i % r)
+  | 0, r, i, h => by simp at h
+  | n + 1, r, i, h => by
+    have hr : 0 < r := by
+      rcases Nat.eq_zero_or_pos r with h0 | h0
+      · subst h0; simp at h
+      · exact h0
+    simp only [List.replicate_succ, locate]
+    split
+    · rename_i hi
+      simp [Nat.div_eq_of_lt hi, Nat.mod_eq_of_lt hi]
+    · rename_i hi
+      rw [locate_replicate (n := n) (by rw [Nat.succ_mul] at h; lia)]
+      have e1 : (i - r) / r + 1 = i / r := by
+        rw [← Nat.add_div_right _ hr, Nat.sub_add_cancel (by lia)]
+      have e2 : (i - r) % r = i % r := by
+        conv => rhs; rw [show i = (i - r) + r by lia]
+        rw [Nat.add_mod_right]
+      rw [e1, e2]
 
 /-- The row-major position of `j.set k x` in `s.set k n`, from the parts of `j` before and after
 `k`. -/
@@ -697,6 +730,49 @@ theorem tile?_eq {a : NDArray α} {reps : List Int} (h : ∀ r ∈ reps, 0 ≤ r
       intro; lia
   simp only [tile?, hany, Bool.false_eq_true, ↓reduceIte]
 
+/-- Whenever it succeeds, `tile?` is `tile` with the repetitions converted to natural numbers
+(negative repetitions, accepted on axes of length `0`, become `0`). -/
+theorem tile?_eq_of_isSome {a : NDArray α} {reps : List Int} (h : (a.tile? reps).isSome) :
+    a.tile? reps = some (a.tile (reps.map Int.toNat)) := by
+  unfold tile? at h ⊢
+  dsimp only at h ⊢
+  split
+  · rename_i h'; simp [h'] at h
+  · rfl
+
+/-- `tile?` succeeds exactly when every negative repetition falls on an axis of length `0` of the
+shape padded on the left with `1`s. -/
+theorem isSome_tile? (a : NDArray α) (reps : List Int) :
+    (a.tile? reps).isSome ↔
+      ∀ p ∈ (padLeft a.shape reps.length).zip
+        (List.replicate (a.shape.length - reps.length) false ++ reps.map fun k => decide (k < 0)),
+        p.2 = true → p.1 = 0 := by
+  unfold tile?
+  dsimp only
+  split
+  · rename_i h
+    simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
+    intro hall
+    rw [List.any_eq_true] at h
+    obtain ⟨⟨n, neg⟩, hp, hb⟩ := h
+    simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, ne_eq] at hb
+    have h0 := hall (n, neg) hp hb.1
+    simp only at h0
+    rcases hb.2 with hn | hs
+    · exact hn h0
+    · apply hs
+      have hmem : n ∈ padLeft a.shape reps.length := (List.of_mem_zip hp).1
+      simp only [padLeft, List.mem_append, List.mem_replicate] at hmem
+      rcases hmem with ⟨-, rfl⟩ | hmem
+      · simp at h0
+      · subst h0
+        exact size_eq_zero_of_mem hmem
+  · rename_i h
+    simp only [Option.isSome_some, true_iff]
+    intro p hp hneg
+    rw [List.any_eq_true] at h
+    refine Classical.byContradiction fun hne => h ⟨p, hp, by simp [hneg, hne]⟩
+
 /-- `tile!` is `tile?` where it succeeds. -/
 theorem tile!_eq {a b : NDArray α} {reps : List Int} (h : a.tile? reps = some b) :
     a.tile! reps = b := by
@@ -766,12 +842,121 @@ theorem repeat?_eq {a : NDArray α} {repeats : List Int} {ax : Int} {k : Nat} (h
   simp only [repeat?, hnd, ↓reduceIte, hk, Option.map_some, hreps, hany, Bool.false_eq_true, hlen,
     ↓reduceDIte]
 
+/-- `repeat` with the same number `r` of repetitions for each position: position `i` along `axis`
+of the result is position `i / r` of `a`. -/
+theorem getElem_repeat_replicate (a : NDArray α) (axis r : Nat)
+    (h : (List.replicate (a.shape.getD axis 0) r).length = a.shape.getD axis 0) (j : List Nat)
+    (hj : InBounds j (a.repeat axis (List.replicate (a.shape.getD axis 0) r) h).shape) :
+    (a.repeat axis (List.replicate (a.shape.getD axis 0) r) h)[j] =
+      a[j.set axis (j.getD axis 0 / r)]'(by
+        have := repeat_inBounds h (by simpa using hj)
+        by_cases hax : axis < a.shape.length
+        · have hlt : j.getD axis 0 < a.shape.getD axis 0 * r := by
+            have hj' : InBounds j (a.shape.set axis (List.replicate (a.shape.getD axis 0) r).sum) := by
+              simpa using hj
+            have := hj'.getD_lt (k := axis) (by simpa using hax)
+            simpa [List.sum_replicate_nat] using this
+          rwa [locate_replicate hlt] at this
+        · have hj' : InBounds j a.shape := by
+            have := (show InBounds j (a.shape.set axis _) by simpa using hj)
+            rwa [List.set_eq_of_length_le (by lia)] at this
+          rwa [List.set_eq_of_length_le (by rw [hj'.length_eq]; lia)]) := by
+  rw [getElem_repeat]
+  by_cases hax : axis < a.shape.length
+  · have hj' : InBounds j (a.shape.set axis (List.replicate (a.shape.getD axis 0) r).sum) := by
+      simpa using hj
+    have hlt : j.getD axis 0 < a.shape.getD axis 0 * r := by
+      have := hj'.getD_lt (k := axis) (by simpa using hax)
+      simpa [List.sum_replicate_nat] using this
+    exact getElem_congr (by rw [locate_replicate hlt]) _
+  · have hj' : InBounds j a.shape := by
+      have := (show InBounds j (a.shape.set axis _) by simpa using hj)
+      rwa [List.set_eq_of_length_le (by lia)] at this
+    exact getElem_congr (by
+      rw [List.set_eq_of_length_le (by rw [hj'.length_eq]; lia),
+        List.set_eq_of_length_le (by rw [hj'.length_eq]; lia)]) _
+
+/-- `repeat?` along a valid axis of an array with axes, with a single nonnegative repetition `r`:
+each position is repeated `r` times. -/
+theorem repeat?_single {a : NDArray α} {r : Int} {ax : Int} {k : Nat} (hnd : a.ndim ≠ 0)
+    (hk : normalizeAxis a.ndim ax = some k) (hr : 0 ≤ r) :
+    a.repeat? [r] (some ax) =
+      some (a.repeat k (List.replicate (a.shape.getD k 0) r.toNat) (by simp)) := by
+  have hany : ((List.replicate (a.shape.getD k 0) r).any fun x => decide (x < 0)) = false := by
+    rw [List.any_eq_false]
+    intro x hx
+    rw [List.eq_of_mem_replicate hx]
+    simp only [decide_eq_true_eq]
+    lia
+  simp only [repeat?, hnd, ↓reduceIte, hk, Option.map_some, List.length_cons, List.length_nil,
+    List.headD_cons, hany, Bool.false_eq_true, List.map_replicate, List.length_replicate,
+    ↓reduceDIte]
+
+/-- `repeat?` without an axis repeats the entries of the flattened array, with one nonnegative
+repetition per entry. -/
+theorem repeat?_none_eq {a : NDArray α} {repeats : List Int} (hpos : ∀ r ∈ repeats, 0 ≤ r)
+    (hlen : (repeats.map Int.toNat).length = a.flatten.shape.getD 0 0) :
+    a.repeat? repeats none = some (a.flatten.repeat 0 (repeats.map Int.toNat) hlen) := by
+  have hreps : (if repeats.length = 1 then
+      List.replicate (a.flatten.shape.getD 0 0) (repeats.headD 0) else repeats) = repeats := by
+    split
+    · rename_i h1
+      match repeats, h1 with
+      | [r], _ =>
+        simp only [List.map_cons, List.map_nil, List.length_cons, List.length_nil] at hlen
+        rw [← hlen]; rfl
+    · rfl
+  have hany : (repeats.any fun x => decide (x < 0)) = false := by
+    rw [List.any_eq_false]
+    intro x hx
+    have := hpos x hx
+    simp only [decide_eq_true_eq]
+    lia
+  simp only [repeat?, hreps, hany, Bool.false_eq_true, ↓reduceIte, hlen, ↓reduceDIte]
+
+/-- `repeat?` without an axis and with a single nonnegative repetition `r` repeats each entry of the
+flattened array `r` times. -/
+theorem repeat?_none_single {a : NDArray α} {r : Int} (hr : 0 ≤ r) :
+    a.repeat? [r] none =
+      some (a.flatten.repeat 0 (List.replicate (a.flatten.shape.getD 0 0) r.toNat) (by simp)) := by
+  have hany : ((List.replicate (a.flatten.shape.getD 0 0) r).any fun x => decide (x < 0)) = false := by
+    rw [List.any_eq_false]
+    intro x hx
+    rw [List.eq_of_mem_replicate hx]
+    simp only [decide_eq_true_eq]
+    lia
+  simp only [repeat?, List.length_cons, List.length_nil, ↓reduceIte, List.headD_cons, hany,
+    Bool.false_eq_true, List.map_replicate, List.length_replicate, ↓reduceDIte]
+
 /-- `repeat!` is `repeat?` where it succeeds. -/
 theorem repeat!_eq {a b : NDArray α} {repeats : List Int} {axis : Option Int}
     (h : a.repeat? repeats axis = some b) : a.repeat! repeats axis = b := by
   simp [repeat!, h]
 
 end NDArray
+
+/-- The axes that `squeeze` removes without an axis argument have length `1`. -/
+theorem reducedShape_map_beq_one : ∀ (s : Shape), ∀ n ∈ reducedShape (s.map (· == 1)) s, n = 1
+  | [] => by simp [reducedShape]
+  | n :: s => by
+    intro x hx
+    by_cases h : n = 1
+    · simp only [List.map_cons, h, BEq.rfl, reducedShape, List.mem_cons] at hx
+      rcases hx with rfl | hx
+      · rfl
+      · exact reducedShape_map_beq_one s x hx
+    · have : (n == 1) = false := by simpa using h
+      simp only [List.map_cons, this, reducedShape] at hx
+      exact reducedShape_map_beq_one s x hx
+
+/-- Without an axis argument, `squeeze` keeps the axes of length other than `1`. -/
+theorem keptShape_map_beq_one : ∀ (s : Shape), keptShape (s.map (· == 1)) s = s.filter (· != 1)
+  | [] => by simp [keptShape]
+  | n :: s => by
+    by_cases h : n = 1
+    · simp [keptShape, h, keptShape_map_beq_one s]
+    · have : (n == 1) = false := by simpa using h
+      simp [keptShape, this, h, keptShape_map_beq_one s]
 
 /-- Inserting `0`s at axes of length `1` keeps the row-major position. -/
 theorem flatIndex_interleave_zeros : {m : List Bool} → {s : Shape} → {j : List Nat} →
@@ -825,6 +1010,39 @@ theorem squeeze?_eq {a : NDArray α} {axes : List Int} {m : List Bool}
     · rfl
     · contradiction
 
+/-- Without an axis argument, `squeeze?` removes all the axes of length `1`. -/
+theorem squeeze?_none (a : NDArray α) :
+    a.squeeze? none = some (a.squeeze (a.shape.map (· == 1)) (by simp [ndim])
+      (reducedShape_map_beq_one a.shape)) := by
+  simp only [squeeze?]
+  split
+  · rfl
+  · rename_i h; exact absurd (reducedShape_map_beq_one a.shape) h
+
+/-- `squeeze?` with axes succeeds exactly when they are valid, distinct axes of length `1`. -/
+theorem isSome_squeeze? (a : NDArray α) (axes : List Int) :
+    (a.squeeze? (some axes)).isSome ↔
+      ∃ m, axisMask a.ndim (some axes) = some m ∧ ∀ n ∈ reducedShape m a.shape, n = 1 := by
+  cases hm : axisMask a.ndim (some axes) with
+  | none =>
+    simp only [reduceCtorEq, false_and, exists_false, iff_false]
+    simp only [squeeze?]
+    split
+    · simp
+    · rename_i m h; rw [hm] at h; cases h
+  | some m =>
+    by_cases h1 : ∀ n ∈ reducedShape m a.shape, n = 1
+    · rw [squeeze?_eq hm h1]
+      simp only [Option.isSome_some, Option.some.injEq, exists_eq_left', true_iff]
+      exact h1
+    · simp only [Option.some.injEq, exists_eq_left', h1, iff_false]
+      simp only [squeeze?]
+      split
+      · simp
+      · rename_i m' h
+        rw [hm] at h; cases h
+        simp [h1]
+
 /-- `squeeze!` is `squeeze?` where it succeeds. -/
 theorem squeeze!_eq {a b : NDArray α} {axis : Option (List Int)} (h : a.squeeze? axis = some b) :
     a.squeeze! axis = b := by
@@ -867,6 +1085,11 @@ variable {α : Type u} [Storage α]
 theorem flip?_eq {a : NDArray α} {axis : Option (List Int)} {m : List Bool}
     (hm : axisMask a.ndim axis = some m) : a.flip? axis = some (a.flip m) := by
   simp [flip?, hm]
+
+/-- `flip?` succeeds exactly on valid, distinct axes (or `none`). -/
+theorem isSome_flip? (a : NDArray α) (axis : Option (List Int)) :
+    (a.flip? axis).isSome ↔ (axisMask a.ndim axis).isSome := by
+  simp [flip?]
 
 /-- `flip!` is `flip?` where it succeeds. -/
 theorem flip!_eq {a b : NDArray α} {axis : Option (List Int)} (h : a.flip? axis = some b) :
@@ -1100,6 +1323,69 @@ theorem roll?_eq {a : NDArray α} {shift axes : List Int} {ks : List Nat} (hnd :
     (hks : axes.mapM (normalizeAxis a.ndim) = some ks) (hlen : shift.length = ks.length) :
     a.roll? shift (some axes) = some (a.roll (rollShifts a.ndim (shift.zip ks))) := by
   simp only [roll?, hks, hlen, ↓reduceIte, hnd]
+
+/-- The pairs of a shift and an axis of `roll?`, from the shifts and the normalized axes, as NumPy
+broadcasts them: lists of the same length are paired, and a single shift (or a single axis) goes
+with every axis (or every shift). `none` when the lengths do not broadcast. -/
+@[expose] def rollPairs (shift : List Int) (axes : List Nat) : Option (List (Int × Nat)) :=
+  if shift.length = axes.length then some (shift.zip axes)
+  else if shift.length = 1 then some (axes.map fun ax => (shift.headD 0, ax))
+  else if axes.length = 1 then some (shift.map fun t => (t, axes.headD 0))
+  else none
+
+/-- `rollPairs` succeeds exactly when the lengths broadcast. -/
+theorem isSome_rollPairs (shift : List Int) (axes : List Nat) :
+    (rollPairs shift axes).isSome ↔
+      shift.length = axes.length ∨ shift.length = 1 ∨ axes.length = 1 := by
+  unfold rollPairs
+  split
+  · simp_all
+  · split
+    · simp_all
+    · split <;> simp_all
+
+/-- `roll?` with axes: the axes are normalized, paired with the shifts by `rollPairs`, and the
+total shift of each axis is rolled; `none` for a 0-dimensional array, as NumPy. -/
+theorem roll?_some (a : NDArray α) (shift axes : List Int) :
+    a.roll? shift (some axes) =
+      (axes.mapM (normalizeAxis a.ndim)).bind fun ks => (rollPairs shift ks).bind fun pairs =>
+        if a.ndim = 0 then none else some (a.roll (rollShifts a.ndim pairs)) := by
+  simp only [roll?]
+  cases axes.mapM (normalizeAxis a.ndim) with
+  | none => rfl
+  | some ks =>
+    simp only [Option.bind_some]
+    cases hp : rollPairs shift ks with
+    | none =>
+      unfold rollPairs at hp
+      rw [hp]
+      rfl
+    | some pairs =>
+      unfold rollPairs at hp
+      rw [hp]
+      rfl
+
+/-- `roll?` on valid axes whose number broadcasts with the number of shifts rolls `a` by the total
+shift of each axis. -/
+theorem roll?_eq_of_rollPairs {a : NDArray α} {shift axes : List Int} {ks : List Nat}
+    {pairs : List (Int × Nat)} (hnd : a.ndim ≠ 0) (hks : axes.mapM (normalizeAxis a.ndim) = some ks)
+    (hp : rollPairs shift ks = some pairs) :
+    a.roll? shift (some axes) = some (a.roll (rollShifts a.ndim pairs)) := by
+  simp [roll?_some, hks, hp, hnd]
+
+/-- `roll?` with axes succeeds exactly on an array with axes, valid axes, and numbers of shifts and
+axes that broadcast. Without axes, it always succeeds (`roll?_none`). -/
+theorem isSome_roll? (a : NDArray α) (shift axes : List Int) :
+    (a.roll? shift (some axes)).isSome ↔ a.ndim ≠ 0 ∧ ∃ ks, axes.mapM (normalizeAxis a.ndim) = some ks ∧
+      (shift.length = ks.length ∨ shift.length = 1 ∨ ks.length = 1) := by
+  rw [roll?_some]
+  cases hks : axes.mapM (normalizeAxis a.ndim) with
+  | none => simp
+  | some ks =>
+    simp only [Option.bind_some, Option.some.injEq, exists_eq_left', ← isSome_rollPairs]
+    cases hp : rollPairs shift ks with
+    | none => simp
+    | some pairs => by_cases hnd : a.ndim = 0 <;> simp [hnd]
 
 /-- `roll!` is `roll?` where it succeeds. -/
 theorem roll!_eq {a b : NDArray α} {shift : List Int} {axis : Option (List Int)}
