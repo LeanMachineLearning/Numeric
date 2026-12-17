@@ -32,10 +32,10 @@ an array is present):
 * the other items act as in basic indexing.
 
 `takeAxes c p xs B` is the core: it replaces the adjacent axes `p, …, p + m - 1` of `c` by `B`
-(`getElem_takeAxes`), with one gather along a merged axis (`take` of the flat positions
-`flatPositions`, which Horner's scheme computes once per entry of `B`). `advIndex?` resolves the
-other items as a basic index, moves the indexed axes to the front when the arrays are not adjacent,
-and calls `takeAxes`.
+(`getElem_takeAxes`). It is specified as a gather (`takeAxesSource`); its code, `takeAxesImpl`, is one
+gather along a merged axis (`take` of the flat positions `flatPositions`, which Horner's scheme
+computes once per entry of `B`). `indexArraysCore?` resolves the other items as a basic index, moves
+the indexed axes to the front when the arrays are not adjacent, and calls `takeAxes?`.
 -/
 
 public section
@@ -200,11 +200,126 @@ theorem size_three (c : NDArray α) (p m : Nat) :
   conv => rhs; rw [← List.take_append_drop p c.shape, ← List.take_append_drop m (c.shape.drop p)]
   simp only [size_cons, size_nil, Nat.mul_one, size_append, List.drop_drop]
 
+/-- The indices that the arrays `xs`, broadcast to `B`, hold at `b ∈ B`, along the axes of lengths
+`ns`, counted from the end when negative. -/
+@[expose] def bcastIndices (xs : List (NDArray Int)) (ns : List Nat) (b : List Nat) : List Nat :=
+  (xs.zip ns).map fun xn => bcastIndexAt xn.1 xn.2 b
+
+theorem inBounds_bcastIndices {xs : List (NDArray Int)} {ns : List Nat} {B : Shape}
+    (hB : ∀ x ∈ xs, BroadcastsTo x.shape B) (hlen : xs.length = ns.length)
+    (hin : ∀ (t : Nat) (ht : t < xs.length), IndicesIn xs[t] (ns[t]'(hlen ▸ ht))) {b : List Nat}
+    (hb : InBounds b B) : InBounds (bcastIndices xs ns b) ns := by
+  refine inBounds_iff.2 ⟨by simp [bcastIndices, hlen], fun t ht => ?_⟩
+  simp only [bcastIndices, List.length_map, List.length_zip] at ht
+  have ht1 : t < xs.length := by lia
+  simp only [bcastIndices, List.getElem_map, List.getElem_zip, bcastIndexAt]
+  have hmem := mem_toList_of_bcast (hB _ (List.getElem_mem ht1)) hb
+  have := hin t ht1 _ hmem
+  exact wrapIndex_lt this.1 this.2
+
+theorem shape_split (s : Shape) (p m : Nat) : s.take p ++ (s.drop p).take m ++ s.drop (p + m) = s := by
+  rw [← List.drop_drop, List.append_assoc, List.take_append_drop, List.take_append_drop]
+
+theorem toArray_getElem_eq (a : NDArray α) {k : Nat} (hk : k < a.shape.size) :
+    a.toArray[k]'(by rw [size_toArray]; exact hk) =
+      a[unflattenIndex a.shape k]'(inBounds_unflattenIndex hk) := by
+  rw [getElem_eq_toArray]
+  exact getElem_congr_idx (flatIndex_unflattenIndex hk).symm
+
+/-- `take` along the middle axis of an array of shape `[n₀, n₁, n₂]`, as a position in its buffer. -/
+theorem getElem_take_mid (y : NDArray α) (pos : NDArray Int) (h1 : 1 < y.ndim)
+    (h2 : IndicesIn pos (y.shape.getD 1 0)) {n₀ n₁ n₂ : Nat} (hy : y.shape = [n₀, n₁, n₂])
+    {i₀ i₂ : Nat} {bb : List Nat} (hi₀ : i₀ < n₀) (hbb : InBounds bb pos.shape) (hi₂ : i₂ < n₂)
+    (hj : InBounds ([i₀] ++ (bb ++ [i₂])) (y.take pos 1 h1 h2).shape) :
+    (y.take pos 1 h1 h2)[[i₀] ++ (bb ++ [i₂])] =
+      y.toArray[(i₀ * n₁ + wrapIndex n₁ pos[bb]) * n₂ + i₂]'(by
+        have hw : wrapIndex n₁ pos[bb] < n₁ := by
+          have hm : pos[bb] ∈ pos.toList := by
+            rw [getElem_eq_toArray, toList]; exact Array.getElem_mem_toList _
+          have := h2 _ hm
+          rw [hy] at this
+          exact wrapIndex_lt this.1 this.2
+        rw [size_toArray, hy]
+        simp only [size_cons, size_nil, Nat.mul_one]
+        have := Nat.mul_add_lt_mul_of_lt_of_lt' (Nat.mul_add_lt_mul_of_lt_of_lt' hi₀ hw) hi₂
+        rwa [Nat.mul_assoc] at this) := by
+  rw [getElem_take]
+  have hl : bb.length = pos.ndim := hbb.length_eq
+  rw [getElem_eq_toArray]
+  have hd : ([i₀] ++ (bb ++ [i₂])).drop 1 = bb ++ [i₂] := rfl
+  have ht : (bb ++ [i₂]).take pos.ndim = bb := by rw [← hl]; simp
+  have hdd : ([i₀] ++ (bb ++ [i₂])).drop (1 + pos.ndim) = [i₂] := by
+    rw [← hl, Nat.add_comm, ← List.drop_drop]; simp
+  have htk : ([i₀] ++ (bb ++ [i₂])).take 1 = [i₀] := rfl
+  apply _root_.getElem_congr_idx
+  simp only [hd, ht, hdd, htk, hy]
+  simp only [List.singleton_append, List.getD_cons_succ, List.getD_cons_zero, flatIndex_cons_cons,
+    size_cons, size_nil, Nat.mul_one]
+  generalize wrapIndex n₁ pos[bb] = w
+  simp only [flatIndex, Nat.add_zero]
+  rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+
+/-- The multi-index of `c` that `takeAxes c p xs B` reads at `j`: `j` with its coordinates `b` along
+the axes `p, …, p + B.length - 1` replaced by the indices that the arrays `xs` hold at `b`
+(`bcastIndices`), along axes of the lengths `K`. -/
+@[expose] def takeAxesSource (p : Nat) (xs : List (NDArray Int)) (K B : Shape) (j : List Nat) :
+    List Nat :=
+  j.take p ++ bcastIndices xs K ((j.drop p).take B.length) ++ j.drop (p + B.length)
+
+theorem takeAxesSource_append {p : Nat} {xs : List (NDArray Int)} {K B : Shape} {jp b jq : List Nat}
+    (hjp : jp.length = p) (hb : b.length = B.length) :
+    takeAxesSource p xs K B (jp ++ b ++ jq) = jp ++ bcastIndices xs K b ++ jq := by
+  have e : p + B.length = (jp ++ b).length := by simp [hjp, hb]
+  have h1 : (jp ++ b ++ jq).take p = jp := by rw [List.append_assoc, List.take_left' hjp]
+  have h2 : ((jp ++ b ++ jq).drop p).take B.length = b := by
+    rw [List.append_assoc, List.drop_left' hjp, List.take_left' hb]
+  have h3 : (jp ++ b ++ jq).drop (p + B.length) = jq := by rw [e, List.drop_left]
+  rw [takeAxesSource, h1, h2, h3]
+
+/-- A multi-index of the shape of `takeAxes`, in its three parts. -/
+theorem inBounds_split_takeAxes {c : NDArray α} {p n : Nat} {B : Shape} (hp : p + n ≤ c.ndim)
+    {j : List Nat} (hj : InBounds j (c.shape.take p ++ B ++ c.shape.drop (p + n))) :
+    InBounds (j.take p) (c.shape.take p) ∧ InBounds ((j.drop p).take B.length) B ∧
+      InBounds (j.drop (p + B.length)) (c.shape.drop (p + n)) := by
+  have hpl : p + n ≤ c.shape.length := hp
+  have hjl := hj.length_eq
+  simp only [List.length_append, List.length_take, List.length_drop] at hjl
+  have hl : (j.take p ++ (j.drop p).take B.length).length = (c.shape.take p ++ B).length := by
+    simp only [List.length_append, List.length_take, List.length_drop]; lia
+  rw [← shape_split j p B.length] at hj
+  have h12 := hj.append_left hl
+  exact ⟨h12.append_left (by simp only [List.length_take]; lia),
+    h12.append_right (by simp only [List.length_take]; lia), hj.append_right hl⟩
+
+theorem inBounds_takeAxesSource {c : NDArray α} {p : Nat} {xs : List (NDArray Int)} {B : Shape}
+    (hp : p + xs.length ≤ c.ndim) (hB : ∀ x ∈ xs, BroadcastsTo x.shape B)
+    (hin : ∀ (t : Nat) (ht : t < xs.length),
+      IndicesIn xs[t] (((c.shape.drop p).take xs.length)[t]'(by simp [ndim] at hp ⊢; lia)))
+    {j : List Nat} (hj : InBounds j (c.shape.take p ++ B ++ c.shape.drop (p + xs.length))) :
+    InBounds (takeAxesSource p xs ((c.shape.drop p).take xs.length) B j) c.shape := by
+  have hK : xs.length = ((c.shape.drop p).take xs.length).length := by
+    simp [ndim] at hp ⊢; lia
+  obtain ⟨hjp, hb, hjq⟩ := inBounds_split_takeAxes hp hj
+  have := inBounds_append (inBounds_append hjp (inBounds_bcastIndices hB hK hin hb)) hjq
+  rwa [shape_split] at this
+
 /-- `take` of the adjacent axes `p, …, p + m - 1` of `c` by the index arrays `xs` (one per axis),
 broadcast to `B`: the result has the shape of `c` with those axes replaced by `B`, and its entry at
 `jp ++ b ++ jq` is the entry of `c` at `jp ++ w ++ jq`, where `w[t]` is the entry of `xs[t]` at `b`
-counted from the end when negative (`getElem_takeAxes`). One gather along a merged axis. -/
-@[specialize] def takeAxes (c : NDArray α) (p : Nat) (xs : List (NDArray Int)) (B : Shape)
+counted from the end when negative (`takeAxesSource`, `getElem_takeAxes`). This is the
+specification; the code is `takeAxesImpl` (`takeAxes_eq_takeAxesImpl`). -/
+@[expose] noncomputable def takeAxes (c : NDArray α) (p : Nat) (xs : List (NDArray Int)) (B : Shape)
+    (hp : p + xs.length ≤ c.ndim) (hB : ∀ x ∈ xs, BroadcastsTo x.shape B)
+    (hin : ∀ (t : Nat) (ht : t < xs.length),
+      IndicesIn xs[t] (((c.shape.drop p).take xs.length)[t]'(by simp [ndim] at hp ⊢; lia))) :
+    NDArray α :=
+  c.gather (c.shape.take p ++ B ++ c.shape.drop (p + xs.length))
+    (takeAxesSource p xs ((c.shape.drop p).take xs.length) B)
+    fun _ hj => inBounds_takeAxesSource hp hB hin hj
+
+/-- `takeAxes`, as one gather along a merged axis: the take of the flat positions `flatPositions`
+along the middle axis of `c` reshaped to three axes. -/
+@[specialize] def takeAxesImpl (c : NDArray α) (p : Nat) (xs : List (NDArray Int)) (B : Shape)
     (hp : p + xs.length ≤ c.ndim) (hB : ∀ x ∈ xs, BroadcastsTo x.shape B)
     (hin : ∀ (t : Nat) (ht : t < xs.length),
       IndicesIn xs[t] (((c.shape.drop p).take xs.length)[t]'(by simp [ndim] at hp ⊢; lia))) :
@@ -221,6 +336,111 @@ counted from the end when negative (`getElem_takeAxes`). One gather along a merg
       List.drop_succ_cons, List.drop_zero, size_append, size_cons, size_nil, Nat.mul_one, pos,
       shape_flatPositions xs K B hB]
     rw [Nat.mul_assoc])
+
+@[simp] theorem shape_takeAxesImpl (c : NDArray α) (p : Nat) (xs : List (NDArray Int)) (B : Shape)
+    (hp : p + xs.length ≤ c.ndim) (hB : ∀ x ∈ xs, BroadcastsTo x.shape B)
+    (hin : ∀ (t : Nat) (ht : t < xs.length),
+      IndicesIn xs[t] (((c.shape.drop p).take xs.length)[t]'(by simp [ndim] at hp ⊢; lia))) :
+    (c.takeAxesImpl p xs B hp hB hin).shape = c.shape.take p ++ B ++ c.shape.drop (p + xs.length) := by
+  rfl
+
+/-- The entries of `takeAxesImpl`: the entry at `jp ++ b ++ jq` is the entry of `c` at
+`jp ++ w ++ jq`, where `w` holds the indices of the arrays `xs` at `b`, counted from the end when
+negative. -/
+theorem getElem_takeAxesImpl (c : NDArray α) (p : Nat) (xs : List (NDArray Int)) (B : Shape)
+    (hp : p + xs.length ≤ c.ndim) (hB : ∀ x ∈ xs, BroadcastsTo x.shape B)
+    (hin : ∀ (t : Nat) (ht : t < xs.length),
+      IndicesIn xs[t] (((c.shape.drop p).take xs.length)[t]'(by simp [ndim] at hp ⊢; lia)))
+    {jp b jq : List Nat} (hjp : InBounds jp (c.shape.take p)) (hb : InBounds b B)
+    (hjq : InBounds jq (c.shape.drop (p + xs.length))) :
+    (c.takeAxesImpl p xs B hp hB hin)[jp ++ b ++ jq]'(by
+        rw [shape_takeAxesImpl]; exact inBounds_append (inBounds_append hjp hb) hjq) =
+      c[jp ++ bcastIndices xs ((c.shape.drop p).take xs.length) b ++ jq]'(by
+        have hK : xs.length = ((c.shape.drop p).take xs.length).length := by
+          simp [ndim] at hp ⊢; lia
+        have := inBounds_append (inBounds_append hjp (inBounds_bcastIndices hB hK hin hb)) hjq
+        rwa [shape_split] at this) := by
+  have hK : xs.length = ((c.shape.drop p).take xs.length).length := by
+    simp [ndim] at hp ⊢; lia
+  have hw := inBounds_bcastIndices hB hK hin hb
+  -- The positions in the buffer of `c`.
+  have hfP := flatIndex_lt hjp
+  have hfQ := flatIndex_lt hjq
+  have hfK := flatIndex_lt hw
+  have hfB := flatIndex_lt hb
+  have hjpl := hjp.length_eq
+  have hbl := hb.length_eq
+  have hwl := hw.length_eq
+  -- The entry of the flat positions at `b`.
+  have hpos : (flatPositions xs ((c.shape.drop p).take xs.length) B)[b]'(by
+      rw [shape_flatPositions _ _ B hB]; exact hb) =
+      (flatIndex ((c.shape.drop p).take xs.length)
+        (bcastIndices xs ((c.shape.drop p).take xs.length) b) : Int) := by
+    have hm : (xs.zip ((c.shape.drop p).take xs.length)).map (·.2) =
+        (c.shape.drop p).take xs.length := List.map_snd_zip (by lia)
+    rw [getElem_flatPositions _ _ B hB, hm]
+    rfl
+  -- The right-hand side as a position in the buffer of `c`.
+  rw [getElem_eq_toArray (a := c)]
+  have hc : flatIndex c.shape (jp ++ bcastIndices xs ((c.shape.drop p).take xs.length) b ++ jq) =
+      (flatIndex (c.shape.take p) jp * Shape.size ((c.shape.drop p).take xs.length) +
+        flatIndex ((c.shape.drop p).take xs.length)
+          (bcastIndices xs ((c.shape.drop p).take xs.length) b)) *
+        Shape.size (c.shape.drop (p + xs.length)) + flatIndex (c.shape.drop (p + xs.length)) jq := by
+    calc flatIndex c.shape (jp ++ bcastIndices xs ((c.shape.drop p).take xs.length) b ++ jq)
+        = flatIndex (c.shape.take p ++ (c.shape.drop p).take xs.length ++ c.shape.drop (p + xs.length))
+            (jp ++ bcastIndices xs ((c.shape.drop p).take xs.length) b ++ jq) := by
+          rw [shape_split]
+      _ = _ := by
+          rw [flatIndex_append (by simp only [List.length_append, hjpl, hwl]),
+            flatIndex_append hjpl]
+  rw [_root_.getElem_congr_idx hc]
+  -- The left-hand side: the final reshape keeps the buffer of the `take`.
+  rw [getElem_eq_toArray]
+  simp only [takeAxesImpl, toArray_reshape, shape_reshape]
+  -- The position in the buffer of the `take`, as an entry of it.
+  have hflat : flatIndex (c.shape.take p ++ B ++ c.shape.drop (p + xs.length)) (jp ++ b ++ jq) =
+      flatIndex ([Shape.size (c.shape.take p)] ++ (B ++ [Shape.size (c.shape.drop (p + xs.length))]))
+        ([flatIndex (c.shape.take p) jp] ++ (b ++ [flatIndex (c.shape.drop (p + xs.length)) jq])) := by
+    rw [flatIndex_append (by simp [hjpl, hbl]), flatIndex_append hjpl]
+    simp only [List.singleton_append, flatIndex_cons_cons, size_append, size_cons, size_nil,
+      Nat.mul_one, flatIndex_append hbl]
+    simp only [flatIndex, Nat.add_zero]
+    rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+  rw [_root_.getElem_congr_idx hflat, toArray_getElem_eq]
+  rotate_left
+  · simp only [shape_take, shape_reshape, shape_flatPositions _ _ B hB, takeShape]
+    exact flatIndex_lt (inBounds_append ⟨hfP, trivial⟩ (inBounds_append hb ⟨hfQ, trivial⟩))
+  have hin3 : InBounds ([flatIndex (c.shape.take p) jp] ++
+      (b ++ [flatIndex (c.shape.drop (p + xs.length)) jq])) ([Shape.size (c.shape.take p)] ++
+        (B ++ [Shape.size (c.shape.drop (p + xs.length))])) :=
+    inBounds_append ⟨hfP, trivial⟩ (inBounds_append hb ⟨hfQ, trivial⟩)
+  simp only [shape_take, shape_reshape, shape_flatPositions _ _ B hB, takeShape,
+    List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero,
+    unflattenIndex_flatIndex hin3]
+  rw [getElem_take_mid _ _ _ _ (shape_reshape _ _ _) hfP
+    (by rw [shape_flatPositions _ _ B hB]; exact hb) hfQ]
+  simp only [toArray_reshape]
+  apply _root_.getElem_congr_idx
+  rw [hpos]
+  generalize flatIndex ((c.shape.drop p).take xs.length)
+    (bcastIndices xs ((c.shape.drop p).take xs.length) b) = k
+  have hk : ¬ ((k : Int) < 0) := by lia
+  simp [wrapIndex, hk]
+
+/-- The code of `takeAxes` computes `takeAxes`. -/
+@[csimp] theorem takeAxes_eq_takeAxesImpl : @takeAxes = @takeAxesImpl := by
+  funext α _ c p xs B hp hB hin
+  apply NDArray.ext (by rw [shape_takeAxesImpl]; rfl)
+  intro j hj1 hj2
+  have hj : InBounds j (c.shape.take p ++ B ++ c.shape.drop (p + xs.length)) := hj1
+  obtain ⟨hjp, hb, hjq⟩ := inBounds_split_takeAxes hp hj
+  have e : j = j.take p ++ (j.drop p).take B.length ++ j.drop (p + B.length) :=
+    (shape_split j p B.length).symm
+  rw [getElem_congr e hj1, getElem_congr e hj2, getElem_takeAxesImpl c p xs B hp hB hin hjp hb hjq]
+  simp only [takeAxes, getElem_gather]
+  refine getElem_congr ?_ _
+  exact takeAxesSource_append (by rw [hjp.length_eq]; simp [ndim] at hp ⊢; lia) hb.length_eq
 
 end NDArray
 
@@ -333,13 +553,6 @@ them. -/
   let rest := (ps.dropWhile (!·.isArr)).dropWhile (·.isArr)
   !rest.any (·.isArr)
 
-/-- Whether a resolved index selects every entry in place: full slices only. -/
-@[expose] def AxisSel.isIdentity : List AxisSel → Shape → Bool
-  | [], [] => true
-  | .range start step len :: ops, n :: s =>
-    start == 0 && step == 1 && len == n && AxisSel.isIdentity ops s
-  | _, _ => false
-
 /-- The shape to which arrays broadcast together, if they do. -/
 @[expose] def broadcastAll : List Shape → Option Shape
   | [] => some []
@@ -380,8 +593,9 @@ def indexArraysCore? (a : NDArray α) (items : List AdvItem) : Except String (ND
   match h : resolveIndex (basicItems ps) a.shape with
   | .error e => .error e
   | .ok ops =>
-    -- No copy when the basic part selects every entry in place (as in `a[i, j]` or `a[:, j]`).
-    let c := if AxisSel.isIdentity ops a.shape then a else a.index ops (resolveIndex_valid h)
+    -- `indexImpl` copies nothing when the basic part selects every entry in place (as in `a[i, j]`
+    -- or `a[:, j]`).
+    let c := a.index ops (resolveIndex_valid h)
     if !(maskAxes ps 0).all fun (k, n) => c.shape.getD k 0 == n || n == 0 then
       .error "boolean index did not match indexed array"
     else if !(intAxes ps 0).all fun (i, k) => (normalizeIndex (c.shape.getD k 0) i).isSome then

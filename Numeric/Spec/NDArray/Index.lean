@@ -64,8 +64,8 @@ variable {α : Type u} [Storage α]
 
 @[simp] theorem getElem_index (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
     (j : List Nat) (hj : InBounds j (a.index ops h).shape) :
-    (a.index ops h)[j] = a[AxisSel.source ops j]'(AxisSel.inBounds_source h (by simpa using hj)) :=
-  getElem_gatherCert ..
+    (a.index ops h)[j] = a[AxisSel.source ops j]'(AxisSel.inBounds_source h (by simpa using hj)) := by
+  simp only [index, getElem_gather]
 
 /-- `index?` succeeds on an index that resolves. -/
 theorem index?_eq {a : NDArray α} {items : List IndexItem} {ops : List AxisSel}
@@ -146,20 +146,20 @@ theorem Slice.normalize_step_ne_zero {sl : Slice} {n : Nat} {start step : Int} {
     · simp only [hneg, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
       rw [← h.2.1]; exact h0
 
+theorem AxisSel.injective_fullSlices : (s : Shape) → Injective (fullSlices s)
+  | [] => trivial
+  | _ :: s => ⟨Or.inl (by decide), injective_fullSlices s⟩
+
 theorem resolveItems_injective {items : List IndexItem} {s : Shape} {ops : List AxisSel}
     (h : resolveItems items s = .ok ops) : AxisSel.Injective ops := by
   induction items generalizing s ops with
   | nil =>
-    induction s generalizing ops with
+    cases s with
     | nil => simp [resolveItems] at h; cases h; trivial
-    | cons n s ih =>
-      simp only [resolveItems] at h
-      cases hr : resolveItems [] s with
-      | error e => simp [hr, Except.map] at h
-      | ok rest =>
-        simp only [hr, Except.map, Except.ok.injEq] at h
-        subst h
-        exact ⟨Or.inl (by decide), ih hr⟩
+    | cons n s =>
+      simp only [resolveItems, Except.ok.injEq] at h
+      subst h
+      exact AxisSel.injective_fullSlices (n :: s)
   | cons it items ih =>
     cases it with
     | newaxis =>
@@ -329,40 +329,7 @@ theorem flatIndex_replicate_append : (m : Nat) → (s : Shape) → (i : List Nat
 
 @[simp] theorem shape_fillIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
     (x : α) : (a.fillIndex ops h x).shape = a.shape := by
-  unfold fillIndex
-  split <;> rfl
-
-
-
-/-- `fillIndex` writes `x` at the selected positions of `a`. -/
-theorem toArray_fillIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
-    (x : α) :
-    (a.fillIndex ops h x).toArray =
-      Nat.fold (Shape.size (AxisSel.outShape ops)) (fun k _ acc =>
-        acc.setIfInBounds (flatIndex a.shape (AxisSel.source ops (unflattenIndex (AxisSel.outShape ops) k)))
-          x) a.toArray := by
-  unfold fillIndex
-  split
-  · rename_i ht
-    have h1 : Shape.size (AxisSel.outShape ops) = 1 := by rw [ht]; rfl
-    rw [Nat.fold_congr h1]
-    simp only [Nat.fold_succ, Nat.fold_zero]
-    have hu : unflattenIndex (AxisSel.outShape ops) 0 = [] := by rw [ht]; rfl
-    have hpos := index_cert h [] (by rw [ht]; trivial)
-    simp only [dot_nil_left, Int.add_zero] at hpos
-    have hp : flatIndex a.shape (AxisSel.source ops []) = (AxisSel.affine ops (cstrides a.shape)).1.toNat := by
-      lia
-    have hlt := index_pos_lt h ht
-    simp only [toArray, setFlat, Storage.toArray_set, hu, hp,
-      Array.setIfInBounds_def, ← Storage.size_eq, a.size_buf, hlt, ↓reduceDIte]
-  · rename_i ht
-    simp only [toArray, scatterIndex, Storage.toArray_scatterRows]
-    rw [Nat.fold_congr (size_eq_size_dropLast_mul ht)]
-    congr 1
-    funext k hk acc
-    have hk' : k < Shape.size (AxisSel.outShape ops) := by
-      rw [size_eq_size_dropLast_mul ht]; exact hk
-    rw [affineRowOf_at_index h ht hk']
+  rfl
 
 /-- The entry of `scatter` at `g j`, for an injective `g`: the entry `f j` written there. -/
 theorem getElem_scatter_of_injective (a : NDArray α) (t : Shape) (g : List Nat → List Nat)

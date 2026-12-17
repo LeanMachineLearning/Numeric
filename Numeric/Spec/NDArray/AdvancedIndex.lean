@@ -59,8 +59,7 @@ variable {α : Type u} [Storage α]
 @[simp] theorem shape_take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
     (h : IndicesIn ind (a.shape.getD axis 0)) :
     (a.take ind axis hax h).shape = takeShape a.shape ind.shape axis := by
-  unfold take takeBy
-  exact shape_gatherAxis ..
+  rfl
 
 theorem getElem_take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
     (h : IndicesIn ind (a.shape.getD axis 0)) (j : List Nat) (hj : InBounds j (a.take ind axis hax h).shape) :
@@ -68,14 +67,8 @@ theorem getElem_take (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : ax
       a[j.take axis ++ wrapIndex (a.shape.getD axis 0)
           (ind[(j.drop axis).take ind.ndim]'(takeShape_parts hax (by simpa using hj)).2.1) ::
         j.drop (axis + ind.ndim)]'(take_inBounds hax h (by simpa using hj) (takeShape_parts hax (by simpa using hj)).2.1) := by
-  have hax' : axis < a.shape.length := hax
-  have hn : a.shape.getD axis 0 = a.shape[axis] := by
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax', Option.getD_some]
-  have e : a.take ind axis hax h = a.takeBy ind axis hax' (a.shape.getD axis 0) hn h := rfl
-  rw [getElem_of_eq e]
-  refine (getElem_gatherAxis a axis hax' ind.shape _ rfl _ j _).trans ?_
-  refine getElem_congr ?_ _
-  simp only [ndim, getElem_eq_toArray]
+  simp only [take, getElem_gather]
+  exact getElem_congr (takeSource_eq hax _ hj) _
 
 /-- `take?` succeeds along a valid axis of an array with axes, with valid indices. -/
 theorem take?_eq {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} (hnd : a.ndim ≠ 0)
@@ -99,43 +92,7 @@ variable {α : Type u} [Storage α]
     (ha : BroadcastCompat (a.shape.set axis 1) r) (hi : BroadcastCompat (ind.shape.set axis 1) r)
     (hax : axis < a.ndim) (h : IndicesIn ind (a.shape.getD axis 0)) :
     (a.takeAlongAxis ind axis r ha hi hax h).shape = r.set axis (ind.shape.getD axis 0) := by
-  unfold takeAlongAxis
-  split <;> rfl
-
-@[simp] theorem shape_takeAlongSame (a : NDArray α) (ind : NDArray Int) (t : Shape) (P M B N : Nat)
-    (ht : t.size = P * (M * B)) (hind : ind.shape.size = P * (M * B))
-    (ha : a.shape.size = P * (N * B)) (h : IndicesIn ind N) :
-    (a.takeAlongSame ind t P M B N ht hind ha h).shape = t := by rfl
-
-theorem getElem_toArray_takeAlongSame (a : NDArray α) (ind : NDArray Int) (t : Shape) (P M B N : Nat)
-    (ht : t.size = P * (M * B)) (hind : ind.shape.size = P * (M * B))
-    (ha : a.shape.size = P * (N * B)) (h : IndicesIn ind N) (k : Nat)
-    (hk : k < (a.takeAlongSame ind t P M B N ht hind ha h).toArray.size) :
-    (a.takeAlongSame ind t P M B N ht hind ha h).toArray[k] =
-      a.toArray[k / (M * B) * (N * B) + wrapIndex N (ind.toArray[k]'(by
-          rw [size_toArray, hind]; simpa [ht] using hk)) * B + k % B]'(by
-        rw [size_toArray, ha]
-        have hk' : k < P * (M * B) := by simpa [ht] using hk
-        have h1 := Nat.div_lt_of_lt_mul' hk'
-        have h2 := Nat.mod_lt_of_lt_mul (Nat.mod_lt_of_lt_mul hk')
-        have := Nat.mul_mul_add_mul_add_lt_mul_mul h1 (IndicesIn.wrapIndex_lt_toArray h (i := k) (by
-          rw [size_toArray, hind]; exact hk')) h2
-        rw [Nat.mod_mul_left_mod] at this
-        exact this) := by
-  unfold takeAlongSame
-  simp only [NDArray.toArray, toArray_takeAlongBuf, Array.getElem_ofFn]
-
-theorem broadcastIndexAux_of_inBounds : {s : Shape} → {j : List Nat} → InBounds j s →
-    broadcastIndexAux s j = j
-  | [], [], _ => rfl
-  | n :: s, x :: js, h => by
-    simp only [broadcastIndexAux, List.cons.injEq]
-    refine ⟨?_, broadcastIndexAux_of_inBounds h.2⟩
-    split
-    · have := h.1; lia
-    · rfl
-  | [], _ :: _, h => h.elim
-  | _ :: _, [], h => h.elim
+  rfl
 
 theorem getElem_takeAlongAxis (a : NDArray α) (ind : NDArray Int) (axis : Nat) (r : Shape)
     (ha : BroadcastCompat (a.shape.set axis 1) r) (hi : BroadcastCompat (ind.shape.set axis 1) r)
@@ -146,68 +103,7 @@ theorem getElem_takeAlongAxis (a : NDArray α) (ind : NDArray Int) (axis : Nat) 
         (wrapIndex (a.shape.getD axis 0) (ind[broadcastIndexAux ind.shape j]'(takeAlongAxis_inBounds_ind hi
           (takeAlongAxis_axis_lt ha hi hax) (by simpa using hj))))]'(
         takeAlongAxis_inBounds ha hi hax h (by simpa using hj)) := by
-  have hj' : InBounds j (r.set axis (ind.shape.getD axis 0)) := by simpa using hj
-  by_cases hs : a.shape.set axis 1 = r ∧ ind.shape.set axis 1 = r
-  · have hax' : axis < a.shape.length := hax
-    have hai := takeAlong_ind_lt hax hs
-    have har : axis < r.length := by rw [← hs.1, List.length_set]; exact hax'
-    have hjl : j.length = r.length := by rw [hj'.length_eq, List.length_set]
-    have hjax : axis < j.length := by lia
-    have e : a.takeAlongAxis ind axis r ha hi hax h = a.takeAlongSame ind
-        (r.set axis (ind.shape.getD axis 0)) (Shape.size (r.take axis)) (ind.shape.getD axis 0)
-        (Shape.size (r.drop (axis + 1))) (a.shape.getD axis 0)
-        (by rw [size_set_of_lt har]) (takeAlong_size hai hs.2) (takeAlong_size hax' hs.1) h := by
-      unfold takeAlongAxis
-      simp only [hs, and_self, ↓reduceDIte]
-    obtain ⟨hp, hb⟩ := hj'.take_drop_of_set har
-    have hjk : j[axis] < ind.shape.getD axis 0 := by
-      have := hj'.getElem_lt axis hjax
-      simpa using this
-    have hk : flatIndex (r.set axis (ind.shape.getD axis 0)) j =
-        flatIndex (r.take axis) (j.take axis) * (ind.shape.getD axis 0 * Shape.size (r.drop (axis + 1))) +
-          (j[axis] * Shape.size (r.drop (axis + 1)) + flatIndex (r.drop (axis + 1)) (j.drop (axis + 1))) := by
-      conv => lhs; rw [← List.set_getElem_self (as := j) hjax]
-      rw [flatIndex_set_set har hjl, Nat.add_assoc]
-    have hind : ind.shape = r.set axis (ind.shape.getD axis 0) := shape_eq_set_of_set hai hs.2
-    have hsha : a.shape = r.set axis (a.shape.getD axis 0) := shape_eq_set_of_set hax' hs.1
-    have hiv : ind[broadcastIndexAux ind.shape j]'(takeAlongAxis_inBounds_ind hi
-        (takeAlongAxis_axis_lt ha hi hax) hj') =
-        ind.toArray[flatIndex (r.set axis (ind.shape.getD axis 0)) j]'(by
-          rw [size_toArray]; conv => rhs; rw [hind]
-          exact flatIndex_lt hj') := by
-      rw [getElem_eq_toArray]
-      congr 1
-      rw [broadcastIndexAux_of_inBounds (by rw [hind]; exact hj')]
-      conv => lhs; rw [hind]
-    have hB : j[axis] * Shape.size (r.drop (axis + 1)) + flatIndex (r.drop (axis + 1)) (j.drop (axis + 1)) <
-        ind.shape.getD axis 0 * Shape.size (r.drop (axis + 1)) := by
-      have := Nat.mul_add_le_mul_of_lt (n := Shape.size (r.drop (axis + 1))) hjk
-      have := flatIndex_lt hb
-      lia
-    rw [getElem_of_eq e, getElem_eq_toArray, getElem_eq_toArray, getElem_toArray_takeAlongSame]
-    congr 1
-    simp only [shape_takeAlongSame]
-    rw [hiv]
-    generalize wrapIndex (a.shape.getD axis 0) (ind.toArray[flatIndex (r.set axis (ind.shape.getD axis 0)) j]'(by
-      rw [size_toArray]; conv => rhs; rw [hind]
-      exact flatIndex_lt hj')) = x
-    have e3 : flatIndex (r.set axis (ind.shape.getD axis 0)) j =
-        (flatIndex (r.take axis) (j.take axis) * ind.shape.getD axis 0 + j[axis]) *
-          Shape.size (r.drop (axis + 1)) + flatIndex (r.drop (axis + 1)) (j.drop (axis + 1)) := by
-      rw [hk, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
-    rw [hk, Nat.mul_add_div_of_lt hB, ← hk, e3, Nat.mul_add_mod_of_lt (flatIndex_lt hb)]
-    rw [broadcastIndexAux_of_inBounds (s := a.shape.set axis 1) (by
-      have := hj'.set (k := axis) (x := 0) (n := 1) (by lia)
-      rwa [List.set_set, ← hs.1, List.set_set] at this), List.set_set]
-    conv => rhs; rw [hsha]
-    rw [flatIndex_set_set har hjl, Nat.add_assoc]
-  · have e : a.takeAlongAxis ind axis r ha hi hax h = ofFn (r.set axis (ind.shape.getD axis 0)) fun j hj =>
-        a[(broadcastIndexAux (a.shape.set axis 1) (j.set axis 0)).set axis
-          (wrapIndex (a.shape.getD axis 0) (ind[broadcastIndexAux ind.shape j]'(takeAlongAxis_inBounds_ind hi
-            (takeAlongAxis_axis_lt ha hi hax) hj)))]'(takeAlongAxis_inBounds ha hi hax h hj) := by
-      unfold takeAlongAxis
-      simp only [hs, ↓reduceDIte]
-    rw [getElem_of_eq e, getElem_ofFn]
+  simp only [takeAlongAxis, getElem_ofFn]
 
 /-- `takeAlongAxis?` succeeds along a valid axis, with shapes that broadcast and valid indices. -/
 theorem takeAlongAxis?_eq {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : Nat} {r : Shape}
@@ -228,41 +124,22 @@ theorem takeAlongAxis?_eq {a : NDArray α} {ind : NDArray Int} {ax : Int} {k : N
 @[simp] theorem shape_maskIndex (a : NDArray α) (mask : NDArray Bool)
     (h : a.shape.take mask.ndim = mask.shape) :
     (a.maskIndex mask h).shape = (nonzeroIndicesBy id mask).length :: a.shape.drop mask.ndim := by
-  show (maskPositions mask).size :: _ = _
-  rw [size_maskPositions]
+  rfl
 
 theorem getElem_maskIndex (a : NDArray α) (mask : NDArray Bool) (h : a.shape.take mask.ndim = mask.shape)
     (j : List Nat) (hj : InBounds j (a.maskIndex mask h).shape) :
     (a.maskIndex mask h)[j] =
       a[(nonzeroIndicesBy id mask)[j.headD 0]'(by
           match j, hj with
-          | _ :: _, hj => exact Nat.lt_of_lt_of_eq hj.1 (size_maskPositions mask)) ++ j.tail]'(
+          | _ :: _, hj => exact hj.1) ++ j.tail]'(
         maskIndex_inBounds h (by simpa using hj)) := by
   match j, hj with
   | k :: rest, hj =>
-    have hk : k < (maskPositions mask).size := hj.1
-    have hrest : InBounds rest (a.shape.drop mask.ndim) := hj.2
-    have hpos := maskPositions_lt mask k hk
-    have hsplit : mask.shape ++ a.shape.drop mask.ndim = a.shape := by
-      rw [← h, List.take_append_drop]
-    have hidx : (nonzeroIndicesBy id mask)[k]'(Nat.lt_of_lt_of_eq hk (size_maskPositions mask)) =
-        unflattenIndex mask.shape (maskPositions mask)[k] := by
-      simp only [nonzeroIndicesBy_eq_maskPositions, List.getElem_map, Array.getElem_toList]
-    have e1 : flatIndex (a.maskIndex mask h).shape (k :: rest) =
-        (0 * (maskPositions mask).size + k) * Shape.size (a.shape.drop mask.ndim) +
-          flatIndex (a.shape.drop mask.ndim) rest := by
-      rw [shape_maskIndex, flatIndex_cons_cons]
-      simp
-    have e2 : flatIndex a.shape (unflattenIndex mask.shape (maskPositions mask)[k] ++ rest) =
-        0 * a.shape.size + (maskPositions mask)[k] * Shape.size (a.shape.drop mask.ndim) +
-          flatIndex (a.shape.drop mask.ndim) rest := by
-      conv => lhs; rw [← hsplit]
-      rw [flatIndex_append (by simp), flatIndex_unflattenIndex hpos]
-      simp
-    rw [getElem_eq_toArray, getElem_eq_toArray]
-    simp only [List.headD_cons, List.tail_cons, hidx, e1, e2]
-    unfold maskIndex maskIndexBy
-    exact getElem_toArray_gatherMid _ _ _ _ _ _ _ _ _ (by lia) hk (flatIndex_lt hrest) _
+    simp only [maskIndex, getElem_gather]
+    have hk : k < (nonzeroIndicesBy id mask).length := hj.1
+    refine getElem_congr ?_ _
+    show (nonzeroIndicesBy id mask).getD k [] ++ rest = (nonzeroIndicesBy id mask)[k] ++ rest
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk, Option.getD_some]
 
 theorem maskIndex?_eq {a : NDArray α} {mask : NDArray Bool} (h : a.shape.take mask.ndim = mask.shape) :
     a.maskIndex? mask = some (a.maskIndex mask h) := by
@@ -278,21 +155,6 @@ theorem eq_of_mul_add_eq {R x y x' y' : Nat} (hy : y < R) (hy' : y' < R)
   have e4 := Nat.mul_add_mod_of_lt (a := x') hy'
   rw [h] at e1 e3
   exact ⟨e1.symm.trans e2, e3.symm.trans e4⟩
-
-@[simp] theorem shape_scatterBlocks (a : NDArray α) (C Q R : Nat) (hC : a.shape.size = C * R)
-    (blk : (q : Nat) → q < Q → {c : Nat // c < C})
-    (val : (q : Nat) → q < Q → (l : Nat) → l < R → α) :
-    (a.scatterBlocks C Q R hC blk val).shape = a.shape := by rfl
-
-/-- `scatterBlocks` writes the values block by block, in order. -/
-theorem toArray_scatterBlocks (a : NDArray α) (C Q R : Nat) (hC : a.shape.size = C * R)
-    (blk : (q : Nat) → q < Q → {c : Nat // c < C})
-    (val : (q : Nat) → q < Q → (l : Nat) → l < R → α) :
-    (a.scatterBlocks C Q R hC blk val).toArray = Nat.fold (Q * R) (fun k hk acc =>
-      acc.setIfInBounds ((blk (k / R) (Nat.div_lt_of_lt_mul' hk)).1 * R + k % R)
-        (val (k / R) (Nat.div_lt_of_lt_mul' hk) (k % R) (Nat.mod_lt_of_lt_mul hk)))
-      a.toArray := by
-  simp only [toArray, scatterBlocks, Storage.toArray_scatterRows]
 
 /-- An entry of a block written by `scatterBlocks` is the last value written to it. -/
 theorem getElem_toArray_scatterBlocks_of_last (a : NDArray α) (C Q R : Nat)
@@ -342,6 +204,33 @@ theorem getElem_toArray_scatterBlocks_of_forall_ne (a : NDArray α) (C Q R : Nat
   apply Nat.getElem_fold_setIfInBounds_of_forall_ne
   intro k hk e
   exact hne _ _ (eq_of_mul_add_eq (Nat.mod_lt_of_lt_mul hk) hr e).1
+
+/-- `scatterMask` writes the blocks of the subarrays at the positions `pos` of the true entries of a
+mask. -/
+theorem scatterMask_eq (a : NDArray α) (mask : NDArray Bool)
+    (h : a.shape.take mask.ndim = mask.shape) (pos : Array Nat)
+    (hpos : ∀ i (hi : i < pos.size), pos[i] < mask.shape.size)
+    (val : (k : Nat) → k < pos.size → (l : Nat) → l < Shape.size (a.shape.drop mask.ndim) → α) :
+    a.scatterMask mask h pos hpos val = a.scatterBlocks mask.shape.size pos.size
+      (Shape.size (a.shape.drop mask.ndim)) (mask_size_eq h) (fun k hk => ⟨pos[k], hpos k hk⟩) val := by
+  rfl
+
+/-- `scatterAxis` writes the blocks of the positions of `ind` along `axis`, for each position of the
+axes before `axis`. -/
+theorem scatterAxis_eq (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
+    (h : IndicesIn ind (a.shape.getD axis 0))
+    (val : (q : Nat) → q < Shape.size (a.shape.take axis) * ind.shape.size → (l : Nat) →
+      l < Shape.size (a.shape.drop (axis + 1)) → α) :
+    a.scatterAxis ind axis hax h val = a.scatterBlocks
+      (Shape.size (a.shape.take axis) * a.shape.getD axis 0) (Shape.size (a.shape.take axis) * ind.shape.size)
+      (Shape.size (a.shape.drop (axis + 1))) (indexArray_size_eq hax)
+      (fun q hq => ⟨q / ind.shape.size * a.shape.getD axis 0 + wrapIndex (a.shape.getD axis 0)
+        (ind.toArray[q % ind.shape.size]'(by rw [size_toArray]; exact Nat.mod_lt_of_lt_mul hq)), by
+          have h1 := Nat.div_lt_of_lt_mul' hq
+          have h2 := IndicesIn.wrapIndex_lt_toArray h (i := q % ind.shape.size) (by
+            rw [size_toArray]; exact Nat.mod_lt_of_lt_mul hq)
+          exact Nat.mul_add_lt_mul_of_lt_of_lt' h1 h2⟩) val := by
+  rfl
 
 /-! #### Boolean masks -/
 
@@ -428,20 +317,11 @@ theorem flatIndex_mask_split {a : NDArray α} {mask : NDArray Bool}
     (h : a.shape.take mask.ndim = mask.shape) (v : NDArray α)
     (hv : BroadcastsTo v.shape ((nonzeroIndicesBy id mask).length :: a.shape.drop mask.ndim)) :
     (a.setMask mask h v hv).shape = a.shape := by
-  unfold setMask setMaskBy
-  split <;> rfl
+  rfl
 
 @[simp] theorem shape_fillMask (a : NDArray α) (mask : NDArray Bool)
     (h : a.shape.take mask.ndim = mask.shape) (x : α) : (a.fillMask mask h x).shape = a.shape := by
   rfl
-
-/-- The entry of a 0-dimensional or one-entry array at any valid multi-index is its first entry. -/
-theorem getElem_of_size_eq_one {v : NDArray α} (h1 : v.shape.size = 1) {i : List Nat}
-    (hi : InBounds i v.shape) :
-    v[i] = v.toArray[0]'(by rw [size_toArray, h1]; exact Nat.one_pos) := by
-  rw [getElem_eq_toArray]
-  have := flatIndex_lt hi
-  exact _root_.getElem_congr_idx (by lia)
 
 /-- An entry of a subarray selected by the mask is the corresponding entry of the value: the entry at
 `r` of the `k`-th selected subarray is the entry at `k :: r` of the broadcast value. -/
@@ -462,7 +342,9 @@ theorem getElem_setMask_of_mem (a : NDArray α) (mask : NDArray Bool)
   have hlast : ∀ q' (hq' : q' < (maskPositions mask).size), k < q' →
       (maskPositions mask)[q'] ≠ (maskPositions mask)[k] :=
     fun q' hq' hkq e => Nat.lt_irrefl _ (e ▸ maskPositions_lt_of_lt mask hk' hq' hkq)
-  unfold setMask setMaskBy scatterMask
+  unfold setMask
+  simp only [setMaskBy_eq_setMaskByImpl]
+  unfold setMaskByImpl scatterMask
   split
   · rename_i h1
     refine (getElem_toArray_scatterBlocks_of_last _ _ _ _ _ _ _ hfr hk' rfl ?_ _).trans ?_
@@ -500,7 +382,9 @@ theorem getElem_setMask_of_not_mem (a : NDArray α) (mask : NDArray Bool)
     simp only [e] at ht
     rw [ht] at hm
     cases hm
-  unfold setMask setMaskBy scatterMask
+  unfold setMask
+  simp only [setMaskBy_eq_setMaskByImpl]
+  unfold setMaskByImpl scatterMask
   split <;> exact getElem_toArray_scatterBlocks_of_forall_ne _ _ _ _ _ _ _ hl hne _
 
 /-- An entry of a subarray selected by the mask is the scalar. -/
@@ -515,7 +399,8 @@ theorem getElem_fillMask_of_mem (a : NDArray α) (mask : NDArray Bool)
   rw [getElem_eq_toArray]
   simp only [shape_fillMask]
   rw [_root_.getElem_congr_idx (flatIndex_mask_append h hk')]
-  unfold fillMask scatterMask
+  simp only [fillMask_eq_fillMaskImpl]
+  unfold fillMaskImpl scatterMask
   refine getElem_toArray_scatterBlocks_of_last _ _ _ _ _ _ _ hfr hk' rfl ?_ _
   intro q' hq' hkq e
   have := maskPositions_lt_of_lt mask hk' hq' hkq
@@ -534,7 +419,8 @@ theorem getElem_fillMask_of_not_mem (a : NDArray α) (mask : NDArray Bool)
   simp only [shape_fillMask]
   rw [_root_.getElem_congr_idx (flatIndex_mask_split h hi'),
     _root_.getElem_congr_idx (c := a.toArray) (flatIndex_mask_split h hi')]
-  unfold fillMask scatterMask
+  simp only [fillMask_eq_fillMaskImpl]
+  unfold fillMaskImpl scatterMask
   refine getElem_toArray_scatterBlocks_of_forall_ne _ _ _ _ _ _ _ hl ?_ _
   intro q hq e
   simp only at e
@@ -634,8 +520,7 @@ theorem getD_lt_of_inBounds {s : Shape} {axis : Nat} (hax : axis < s.length) {i 
     (hax : axis < a.ndim) (h : IndicesIn ind (a.shape.getD axis 0)) (v : NDArray α)
     (hv : BroadcastsTo v.shape (takeShape a.shape ind.shape axis)) :
     (a.setIndexArray ind axis hax h v hv).shape = a.shape := by
-  unfold setIndexArray
-  split <;> rfl
+  rfl
 
 @[simp] theorem shape_fillIndexArray (a : NDArray α) (ind : NDArray Int) (axis : Nat)
     (hax : axis < a.ndim) (h : IndicesIn ind (a.shape.getD axis 0)) (x : α) :
@@ -703,7 +588,8 @@ theorem getElem_setIndexArray_of_last (a : NDArray α) (ind : NDArray Int) (axis
   rw [getElem_eq_toArray]
   simp only [shape_setIndexArray]
   rw [_root_.getElem_congr_idx (flatIndex_axis_split hax' hi')]
-  unfold setIndexArray scatterAxis
+  simp only [setIndexArray_eq_setIndexArrayImpl]
+  unfold setIndexArrayImpl scatterAxis
   split
   · rename_i h1
     refine (getElem_toArray_scatterBlocks_of_last _ _ _ _ _ _ _ hfr hq hblk ?_ _).trans ?_
@@ -750,7 +636,8 @@ theorem getElem_setIndexArray_of_forall_ne (a : NDArray α) (ind : NDArray Int) 
     rw [getElem_eq_toArray, ← e2]
     congr 2
     exact flatIndex_unflattenIndex hmod
-  unfold setIndexArray scatterAxis
+  simp only [setIndexArray_eq_setIndexArrayImpl]
+  unfold setIndexArrayImpl scatterAxis
   split <;> exact getElem_toArray_scatterBlocks_of_forall_ne _ _ _ _ _ _ _ hfr hne' _
 
 /-- An entry selected by the index array is the scalar. -/
@@ -791,7 +678,8 @@ theorem getElem_fillIndexArray_of_mem (a : NDArray α) (ind : NDArray Int) (axis
         rw [getElem_eq_toArray]
         simp only [shape_fillIndexArray]
         rw [_root_.getElem_congr_idx (flatIndex_axis_split hax' hi')]
-        unfold fillIndexArray scatterAxis
+        simp only [fillIndexArray_eq_fillIndexArrayImpl]
+        unfold fillIndexArrayImpl scatterAxis
         refine getElem_toArray_scatterBlocks_of_last _ _ _ _ _ _ _ hfr hq ?_ ?_ _
         · rw [← hx, getElem_eq_toArray]
           simp only [e1, e2]
@@ -865,7 +753,8 @@ theorem getElem_fillIndexArray_of_forall_ne (a : NDArray α) (ind : NDArray Int)
     rw [getElem_eq_toArray, ← e2]
     congr 2
     exact flatIndex_unflattenIndex hmod
-  unfold fillIndexArray scatterAxis
+  simp only [fillIndexArray_eq_fillIndexArrayImpl]
+  unfold fillIndexArrayImpl scatterAxis
   exact getElem_toArray_scatterBlocks_of_forall_ne _ _ _ _ _ _ _ hfr hne' _
 
 /-! ### When the operations succeed, and their `!` versions -/
