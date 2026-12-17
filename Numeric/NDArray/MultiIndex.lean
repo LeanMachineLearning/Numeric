@@ -32,10 +32,10 @@ an array is present):
 * the other items act as in basic indexing.
 
 `takeAxes c p xs B` is the core: it replaces the adjacent axes `p, …, p + m - 1` of `c` by `B`
-(`getElem_takeAxes`), with one gather along a merged axis (`take` of the flat positions
-`flatPositions`, which Horner's scheme computes once per entry of `B`). `advIndex?` resolves the
-other items as a basic index, moves the indexed axes to the front when the arrays are not adjacent,
-and calls `takeAxes`.
+(`getElem_takeAxes`). It is specified as a gather (`takeAxesSource`); its code, `takeAxesImpl`, is one
+gather along a merged axis (`take` of the flat positions `flatPositions`, which Horner's scheme
+computes once per entry of `B`). `indexArraysCore?` resolves the other items as a basic index, moves
+the indexed axes to the front when the arrays are not adjacent, and calls `takeAxes?`.
 -/
 
 public section

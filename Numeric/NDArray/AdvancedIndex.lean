@@ -33,15 +33,20 @@ Indexing by arrays of integers and by boolean masks:
   of `a`: the subarrays at the positions where `mask` is true, in row-major order.
 
 Each is specified as a gather: the entry of the result at `j` is the entry of `a` at an explicit
-multi-index. Integer indices may be negative, and then count from the end of the axis (`wrapIndex`).
+multi-index (`takeSource` for `take`). Integer indices may be negative, and then count from the end
+of the axis (`wrapIndex`). The specifications `take`, `takeAlongAxis` and `maskIndex` have their code
+in `@[csimp]` twins, `takeImpl`, `takeAlongAxisImpl` and `maskIndexImpl`, which copy contiguous
+blocks.
 
 ## Assignment
 
-NumPy's `a[mask] = v` and `a[:, …, :, ind] = v`, as functions returning the updated array, written in
-place when the buffer of `a` is not shared (`scatterBlocks`): `setMask?`, `fillMask?` (a scalar
-value), `setIndexArray?` and `fillIndexArray?`. The value `v` is broadcast to the shape of the
-selection after NumPy's reshaping (`fancyShape?`); with repeated indices, the last write wins, as in
-NumPy.
+NumPy's `a[mask] = v` and `a[:, …, :, ind] = v`, as functions returning the updated array: `setMask?`,
+`fillMask?` (a scalar value), `setIndexArray?` and `fillIndexArray?`. The value `v` is broadcast to the
+shape of the selection after NumPy's reshaping (`fancyShape?`); with repeated indices, the last write
+wins, as in NumPy. On valid indices, `setMaskBy`, `fillMask`, `setIndexArray` and `fillIndexArray`
+are specifications, scatters at `maskTarget` and `takeSource`; their code, in `@[csimp]` twins, writes
+block by block, in place when the buffer of `a` is not shared (`scatterBlocks`,
+`scatter_eq_scatterBlocks`).
 -/
 
 public section
@@ -157,7 +162,9 @@ theorem take_inBounds {a : NDArray α} {ind : NDArray Int} {axis : Nat} (hax : a
 
 /-- The multi-index of `a` read by `take a ind axis` at `j`, and written by the entry `j` of the
 selection of `a[:, …, :, ind] = v`: `j` with its coordinates along the axes of `ind` replaced by the
-entry of `ind` they designate, counted from the end of the axis (of length `n`) when negative. -/
+entry of `ind` they designate, counted from the end of the axis (of length `n`) when negative. The
+default `0` of the entry of `ind` is never read on the multi-indices of the selection
+(`takeSource_eq`). -/
 @[expose] def takeSource (n : Nat) (ind : NDArray Int) (axis : Nat) (j : List Nat) : List Nat :=
   j.take axis ++ wrapIndex n (ind[(j.drop axis).take ind.ndim]?.getD 0) :: j.drop (axis + ind.ndim)
 
@@ -722,7 +729,8 @@ def maskIndexBy (a : NDArray α) (mask : NDArray Bool) (h : a.shape.take mask.nd
 /-- Boolean-mask indexing `a[mask]`, for a mask with the shape of the leading axes of `a`: the
 subarrays of `a` at the positions where `mask` is true, in row-major order, along a new first axis.
 The entry at `k :: j` is the entry of `a` at the `k`-th multi-index of `nonzeroIndicesBy id mask`
-followed by `j`. This is the specification; the code is `maskIndexImpl`
+followed by `j` (the defaults are never read on the multi-indices of the result:
+`getElem_maskIndex`). This is the specification; the code is `maskIndexImpl`
 (`maskIndex_eq_maskIndexImpl`). -/
 @[expose] noncomputable def maskIndex (a : NDArray α) (mask : NDArray Bool)
     (h : a.shape.take mask.ndim = mask.shape) : NDArray α :=
@@ -837,9 +845,15 @@ each axis of the mask has the length of the corresponding axis, or length `0`. -
 
 /-- The multi-index, in an array of shape `s`, of the entry `j` of the subarrays selected by a boolean
 mask of shape `ms` (the leading axes of `s`) whose true entries are at the row-major positions `pos`:
-the multi-index of the mask at the position `pos[j.headD 0]`, followed by `j.tail`. -/
+the multi-index of the mask at the position `pos[j.headD 0]`, followed by `j.tail`. The defaults `0`
+are never read on the multi-indices of the selection (`maskTarget_cons`). -/
 @[expose] def maskTarget (ms : Shape) (pos : Array Nat) (j : List Nat) : List Nat :=
   unflattenIndex ms (pos.getD (j.headD 0) 0) ++ j.tail
+
+theorem maskTarget_cons (ms : Shape) {pos : Array Nat} {k : Nat} (hk : k < pos.size) (r : List Nat) :
+    maskTarget ms pos (k :: r) = unflattenIndex ms pos[k] ++ r := by
+  simp only [maskTarget, List.headD_cons, List.tail_cons, Array.getD_eq_getD_getElem?,
+    Array.getElem?_eq_getElem hk, Option.getD_some]
 
 theorem inBounds_maskTarget {s ms : Shape} {pos : Array Nat} (hs : s.take ms.length = ms)
     (hpos : ∀ i (hi : i < pos.size), pos[i] < ms.size) {j : List Nat}
@@ -847,9 +861,7 @@ theorem inBounds_maskTarget {s ms : Shape} {pos : Array Nat} (hs : s.take ms.len
   match j, hj with
   | k :: r, hj =>
     have hk : k < pos.size := hj.1
-    simp only [maskTarget, List.headD_cons, List.tail_cons, Array.getD_eq_getD_getElem?,
-      Array.getElem?_eq_getElem hk, Option.getD_some]
-    rw [← List.take_append_drop ms.length s, hs]
+    rw [maskTarget_cons ms hk, ← List.take_append_drop ms.length s, hs]
     exact inBounds_append (inBounds_unflattenIndex (hpos k hk)) hj.2
 
 /-- The row-major position written by the entry `q * R + l` of the selection of a mask: entry `l` of

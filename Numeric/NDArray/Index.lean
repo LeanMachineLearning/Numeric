@@ -30,15 +30,18 @@ The array API's basic indexing: a list of integers, slices `start:stop:step`, at
 * `newaxis` inserts an axis of length `1`.
 
 `resolveIndex_valid` proves that a resolved index only selects positions inside the array, and
-`getElem_index` gives the entries of the result.
+`getElem_index` gives the entries of the result. On a resolved index, `index` is a specification, the
+gather along `AxisSel.source`; its code is `indexImpl`, an affine gather (`index_eq_indexImpl`).
 
 ## Assignment
 
 NumPy's `a[idx] = v` changes `a` in place. Numeric arrays are values: `NDArray.setIndex? a items v`
 returns the array `a` with the entries selected by `items` replaced by those of `v`, broadcast to the
-shape of the selection, and `NDArray.fillIndex? a items x` replaces them by `x`. The entries are
-written in place when the buffer of `a` is not shared (`Storage.scatterRows`), so that a sequence of
-assignments to an array that is not used elsewhere copies nothing. As in NumPy:
+shape of the selection, and `NDArray.fillIndex? a items x` replaces them by `x`. On a resolved index,
+`setIndex` and `fillIndex` are specifications, scatters (`NDArray.scatter`); their code,
+`setIndexImpl` and `fillIndexImpl`, writes the entries in place when the buffer of `a` is not shared
+(`Storage.scatterRows`), so that a sequence of assignments to an array that is not used elsewhere
+copies nothing. As in NumPy:
 
 * `v` may have more axes than the selection, if the extra leading axes have length `1`
   (`stripOnes`);
