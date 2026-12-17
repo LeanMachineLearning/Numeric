@@ -130,15 +130,18 @@ Partly covered: each row names what is done and what is missing.
 
 ## Specifications
 
-`NumericTests/SpecCoverage.lean`, run by `lake test`, sorts the 533 array operations of the code
+`NumericTests/SpecCoverage.lean`, run by `lake test`, sorts the 538 array operations of the code
 modules by what their theorems say:
 
 | Level | Operations | Meaning |
 |---|---|---|
-| Entries | 312 | A theorem gives the entries of the result (`getElem_*`), next to its shape and when it succeeds. |
-| Reduced | 196 | A theorem equates the operation with an expression of specified operations: `?` versions and their kernels, `!` versions (`f! = r` when `f? = some r`), the `AnyNDArray` operations as their typed versions. |
-| Other theorems | 18 | Internal helpers (`setFlat`, `scatterIndex`, `tdLeft`, …) and `AnyNDArray.flatten`, `replaceNaN`, specified through the operations that use them; the twins `sumImpl` and `sumMapImpl`, equal to `sum` and `sumMap` by their `@[csimp]` theorems. |
+| Entries | 314 | A theorem gives the entries of the result (`getElem_*`), next to its shape and when it succeeds. |
+| Reduced | 201 | A theorem equates the operation with an expression of specified operations: `?` versions and their kernels, `!` versions (`f! = r` when `f? = some r`), the `AnyNDArray` operations as their typed versions. |
+| Other theorems | 16 | Internal helpers (`setFlat`, `scatterIndex`, `tdLeft`, …) and `AnyNDArray.flatten`, `replaceNaN`, specified through the operations that use them. |
 | Exceptions | 7 | Reading `.npy` files (input and output, checked by every differential test), and four kernels specified through their only operation. The check fails on any other operation without a theorem. |
+
+Six operations are specifications with a proved fast twin registered by `@[csimp]` (`sum`, `sumMap`,
+`permuteDims`, `transpose`, `sortBy`, `setIndex`); `PLAN-specs-as-definitions.md` plans the others.
 
 Sums are specified in NumPy's order (`Numeric/Pairwise.lean`, `python/PAIRWISE.md`): the runs of
 consecutive entries along the last reduced axes are summed pairwise (`pairwiseSum`, with NumPy's 8
