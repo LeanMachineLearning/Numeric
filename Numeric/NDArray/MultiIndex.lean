@@ -138,7 +138,7 @@ theorem getElem_hornerLoop (B : Shape) : ∀ (L : List (NDArray Int × Nat)) (ac
 theorem shape_flatPositions (xs : List (NDArray Int)) (ns : List Nat) (B : Shape)
     (hB : ∀ x ∈ xs, BroadcastsTo x.shape B) : (flatPositions xs ns B).shape = B := by
   rw [flatPositions]
-  exact shape_hornerLoop B _ _ (fun xn hxn => hB _ (List.of_mem_zip hxn).1) (by simp [full])
+  exact shape_hornerLoop B _ _ (fun xn hxn => hB _ (List.of_mem_zip hxn).1) (shape_full B 0)
 
 /-- The entries of `flatPositions`: row-major positions in `ns`. -/
 theorem getElem_flatPositions (xs : List (NDArray Int)) (ns : List Nat) (B : Shape)
@@ -148,11 +148,9 @@ theorem getElem_flatPositions (xs : List (NDArray Int)) (ns : List Nat) (B : Sha
       ((xs.zip ns).map fun xn => bcastIndexAt xn.1 xn.2 b) : Int) := by
   have hb' : InBounds b B := by rwa [shape_flatPositions xs ns B hB] at hb
   have := getElem_hornerLoop B (xs.zip ns) (NDArray.full B 0)
-    (fun xn hxn => hB _ (List.of_mem_zip hxn).1) (by simp [full]) b hb'
+    (fun xn hxn => hB _ (List.of_mem_zip hxn).1) (shape_full B 0) b hb'
   refine this.trans ?_
-  have h0 : (NDArray.full B (0 : Int))[b]'(by simp [full]; exact hb') = 0 := by
-    rw [getElem_eq_toArray]; simp [full, NDArray.toArray]
-  rw [h0]
+  rw [getElem_full]
   simp
 
 theorem mem_toList_of_bcast {x : NDArray Int} {B : Shape} (h : BroadcastsTo x.shape B) {b : List Nat}
