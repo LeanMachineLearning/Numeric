@@ -3,10 +3,11 @@
 Numeric aims at feature parity with NumPy: first the core of array operations, defined as the
 [Python array API standard](https://data-apis.org/array-api/2025.12/), then more of NumPy.
 
-As of 2026-12-16, Numeric covers 119 of the standard's 135 main-namespace functions. 15 are
-missing, and one (`from_dlpack`) does not apply to Lean. Several functions lack keyword arguments.
-None of the standard's extensions (`linalg`, `fft`) is covered. Beyond the standard, the core array
-functions of NumPy are partly covered (manipulation, statistics, comparison, products).
+As of 2026-12-17, Numeric covers all of the standard's 135 main-namespace functions except
+`from_dlpack`, which does not apply to Lean, with their keyword arguments, and assignment
+(`__setitem__`). Beyond the standard, it covers much of NumPy's core array functions (manipulation,
+statistics, comparison, products, indexing: see the last table). None of the standard's extensions
+(`linalg`, `fft`) is covered.
 
 Each covered function has theorems for the shape and the entries of its result. Each is also tested
 against NumPy 2.5.5 with `numeric-cli` and the hypothesis tests in `python/`, comparing floats bit
@@ -23,10 +24,10 @@ Statuses:
 | Topic | Status | Notes |
 |---|---|---|
 | Dtypes | done | bool, int8–int64, uint8–uint64, float32, float64, complex64, complex128 (`DType`, `AnyNDArray`). |
-| Dtypes in the tests | partial | Most functions are tested on float64 and int64 only. The other dtypes are tested through `astype`, promotion and arithmetic. |
-| Type promotion | partial | `result_type`, `can_cast` and the standard's table are done. Mixed dtypes are promoted only for `+ - * /` on `AnyNDArray`, not in the other binary functions. |
-| Complex dtypes | partial | Arithmetic, negation, `==`, `abs` and `conj` exist on complex scalars. The other elementwise functions (`exp`, `log`, `sqrt`, trigonometric and hyperbolic functions, `sign`, `isnan`, …) are missing for complex arrays. |
-| Narrow integer reductions | partial | `sum`, `prod`, `cumulative_sum` and `cumulative_prod` accumulate in the input type. NumPy accumulates int8–int32 in int64 and uint8–uint32 in uint64 by default (the `dtype` keyword). |
+| Dtypes in the tests | partial | The functions beyond the standard, the creation and assignment functions and the complex functions are tested on every dtype. Most other functions of the standard are tested on float64 and int64 only; the other dtypes are tested through `astype`, promotion and arithmetic. |
+| Type promotion | done | `result_type`, `can_cast`, the standard's table, and NumPy's promotion in every binary function on `AnyNDArray` (`AnyNDArray.add?`, `floorDivide?`, `equal?`, …). Departure: NumPy computes float functions of bool, int8 and uint8 in float16, which Numeric does not have; it rejects them. |
+| Complex dtypes | done | Every elementwise function of the standard, written in a clean room from the C standard's Annex G, published algorithms and NumPy's own code. Bit for bit with NumPy: `sqrt`, `log1p`, `sign`, `reciprocal`, `round`, `isnan`, `isinf`, `isfinite`, `maximum`, `minimum`, comparisons, and `exp`, `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh` on complex64. Within 4 ULP of NumPy (8 in the tests): the others, and complex128 `exp` … `tanh` (differing on about 0.06% of arguments). Departures: Lean's floats have a single NaN without a sign, so a few results built from NaNs differ in the sign of a zero or an infinity (`Complex.pow`). |
+| Narrow integer reductions | done | `AnyNDArray.sum?`, `prod?`, `cumulativeSum?` and `cumulativeProd?` accumulate as NumPy does by default (int8–int32 in int64, uint8–uint32 in uint64), or in the given `dtype`; `NDArray.sumAs` and the like in the typed API. `NDArray.sum` keeps the input type. |
 | Storage | partial | float64 is unboxed (`FloatArray`). The other dtypes are boxed `Array`s, which is correct but slower and larger. |
 
 ## Array object
@@ -39,8 +40,8 @@ Statuses:
 | `@` | `matmul` | done | A named function: Lean's `*` is the elementwise product. |
 | `__getitem__`, basic indexing | `index?`, `a⟦…⟧` | done | Integers, slices, `...`, `newaxis`. |
 | `__getitem__`, boolean mask | `maskIndex` | done | |
-| `__getitem__`, integer arrays | `take`, index by one array | partial | One integer array. NumPy also takes several, mixed with slices. |
-| `__setitem__` | | missing | Arrays are values: this needs a function returning the updated array, written in place when the buffer is not shared. Basic indices and boolean masks, with a value broadcast to the selection. |
+| `__getitem__`, integer arrays | `indexArrays?` | done | Several integer and boolean arrays mixed with basic items, with NumPy's placement of the broadcast axes. Departure: 0-dimensional boolean indices are rejected. |
+| `__setitem__` | `setIndex?`, `fillIndex?`, `setMask?`, `fillMask?`, `setIndexArray?`, `fillIndexArray?` | done | Functions returning the updated array, written in place when the buffer is not shared: basic indices, boolean masks, and integer arrays (the last write wins). Departure: for an index selecting one entry, NumPy's boolean arrays accept a value of one entry with axes (Python's `bool`); Numeric requires a 0-dimensional value, as NumPy does for the other dtypes. |
 | In-place operators (`+=`, …), `out=` | | n/a | Arrays are values: an update never changes another array. |
 | `__bool__`, `__int__`, `__float__`, `__index__`, `__complex__` | `item` | done | |
 | `device`, `to_device`, `__dlpack__`, `__array_namespace__` | | n/a | |
@@ -51,30 +52,29 @@ Statuses:
 
 | Function | Numeric | Status | Notes |
 |---|---|---|---|
-| `arange` | | missing | |
+| `arange` | `arange?`, `arangeFloat?` | done | NumPy's length and float values. |
 | `asarray` | `ofArray`, `ofList1`, literal syntax | done | |
-| `empty`, `empty_like` | | missing | Lean has no uninitialized memory: these can return zeros, as NumPy may. |
+| `empty`, `empty_like` | `empty`, `emptyLike` | done | Filled with zeros: Lean has no uninitialized memory. |
 | `eye` | `eye` | done | |
 | `from_dlpack` | | n/a | |
 | `full`, `ones`, `zeros` | `full`, `ones`, `zeros` | done | |
-| `full_like`, `ones_like`, `zeros_like` | | missing | |
-| `linspace` | | missing | |
-| `meshgrid` | | missing | |
-| `tril`, `triu` | | missing | |
+| `full_like`, `ones_like`, `zeros_like` | `fullLike`, `onesLike`, `zerosLike` | done | |
+| `linspace` | `linspace` | done | NumPy's float computation. |
+| `meshgrid` | `meshgrid` | done | `xy` and `ij`. |
+| `tril`, `triu` | `tril?`, `triu?` | done | |
 
 ### Data types
 
 | Function | Numeric | Status | Notes |
 |---|---|---|---|
 | `astype`, `can_cast`, `finfo`, `iinfo`, `result_type` | `astype`, `canCast`, `finfo`, `iinfo`, `resultType` | done | |
-| `isdtype` | | missing | |
+| `isdtype` | `DType.isdtype` | done | |
 
 ### Elementwise
 
 | Function | Status | Notes |
 |---|---|---|
-| The 65 unary, binary and special functions of the standard other than `real` and `imag` (`abs` … `trunc`, `add` … `subtract`, `clip`) | done | For complex dtypes, see the first table. |
-| `real`, `imag` | missing | Only as maps of the scalar functions (`x.map (·.re)`). |
+| The 67 unary, binary and special functions of the standard (`abs` … `trunc`, `add` … `subtract`, `clip`) | done | Bit for bit with NumPy on real dtypes, except `expm1` and `log1p`, which are within 1 ULP (they differ on about 2% of arguments). For complex dtypes, see the first table. |
 
 ### Indexing, linear algebra, manipulation
 
@@ -82,9 +82,9 @@ Statuses:
 |---|---|---|---|
 | `take`, `take_along_axis` | `take?`, `takeAlongAxis` | done | |
 | `matmul`, `matrix_transpose`, `vecdot` | `matmul`, `matrixTranspose`, `vecdot` | done | |
-| `tensordot` | `tensordot` | partial | `axes` as an integer only, not as a pair of axis lists. |
+| `tensordot` | `tensordot`, `tensordotAxes?` | done | |
 | `broadcast_to`, `broadcast_shapes` | `broadcastTo?`, `broadcastShapes` | done | |
-| `broadcast_arrays` | | missing | |
+| `broadcast_arrays` | `broadcastArrays?` | done | |
 | `concat`, `stack`, `unstack`, `expand_dims`, `squeeze`, `flip`, `roll`, `moveaxis`, `permute_dims`, `repeat`, `reshape`, `tile` | same names in camelCase | done | |
 
 ### Searching, sets, sorting, statistics, utilities
@@ -92,15 +92,15 @@ Statuses:
 | Function | Numeric | Status | Notes |
 |---|---|---|---|
 | `argmax`, `argmin`, `count_nonzero`, `nonzero`, `where` | same names | done | |
-| `searchsorted` | `searchsorted` | partial | No `sorter` argument. |
+| `searchsorted` | `searchsorted`, `searchsortedSorter?` | done | |
 | `isin`, `unique_all`, `unique_counts`, `unique_inverse`, `unique_values` | same names | done | |
 | `sort`, `argsort` | `sort`, `argsort` | done | Stable; NaNs last. |
 | `max`, `min`, `mean`, `std`, `var` | same names | done | |
-| `sum`, `prod`, `cumulative_sum`, `cumulative_prod` | same names | partial | No `dtype` argument, and no upcasting of narrow integers (first table). |
+| `sum`, `prod`, `cumulative_sum`, `cumulative_prod` | same names, `AnyNDArray.sum?` … with `dtype` | done | See the first table. |
 | `all`, `any` | `all`, `any` | done | |
-| `diff` | | missing | |
+| `diff` | `diff?` | done | |
 | Constants `inf`, `nan`, `newaxis` | `Float.inf`, `Float.nan` (core), `newaxis` in indexing | done | |
-| Constants `e`, `pi` | | missing | |
+| Constants `e`, `pi` | `Constants.e`, `Constants.pi` | done | |
 
 ### Extensions of the standard
 
@@ -130,16 +130,10 @@ Partly covered: each row names what is done and what is missing.
 
 ## Next
 
-1. **The rest of the standard's main namespace and the array object:**
-   * `__setitem__`;
-   * the creation functions;
-   * `diff`, `broadcast_arrays`, `isdtype`, `real`, `imag`, the constants `e` and `pi`;
-   * complex elementwise functions;
-   * promotion in every binary function;
-   * the `dtype` argument and NumPy's upcasting of narrow integers;
-   * `tensordot` with axis lists, and `searchsorted` with `sorter`;
-   * tests of every function on every dtype.
-2. **The core of NumPy beyond the standard:** indexing with several integer arrays, the
-   `split`/`stack` family, `pad`, `diag`/`trace`/`outer`/`einsum`, `round` with `decimals`, and the
-   statistics functions.
+1. **The rest of NumPy's core array functions:** `einsum`, `partition` and `argpartition`, `average`,
+   `cov`, `corrcoef`, `nanvar`, `nanstd`, the other `quantile` methods and array `q`, `histogram` with
+   bin edges, the elementwise functions missing above, and tests of the standard's functions on every
+   dtype.
+2. **NumPy's summation order:** pairwise sums for floats, so that sums of non-integer floats are bit
+   for bit with NumPy (today the tests use sums that are exact in any order).
 3. **Later:** the `linalg` and `fft` extensions, random arrays, other file formats, other dtypes.
