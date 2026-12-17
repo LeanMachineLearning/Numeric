@@ -232,14 +232,14 @@ theorem reduceFoldFirstImpl_eq (f : α → α → α) (init : α) (a : NDArray �
 
 /-- The array API's reductions: reduces with `φ` the axes `axis` (all of them if `none`), with
 `keepdims`. Panics if an axis is out of range or repeated. -/
-@[specialize] def reduceAxes (φ : NDArray α → β) (a : NDArray α)
+@[expose, specialize] def reduceAxes (φ : NDArray α → β) (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
   match h : axisMask a.ndim axis with
   | some m => a.reduce φ m (length_axisMask h) keepdims
   | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
 
 /-- `reduceAxes` with a left fold of `op` from `init`, computed without building the fibers. -/
-@[specialize] def reduceAxesFold (op : β → α → β) (init : β) (a : NDArray α)
+@[expose, specialize] def reduceAxesFold (op : β → α → β) (init : β) (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
   match h : axisMask a.ndim axis with
   | some m => a.reduceFold op init m (length_axisMask h) keepdims
@@ -247,7 +247,7 @@ theorem reduceFoldFirstImpl_eq (f : α → α → α) (init : α) (a : NDArray �
 
 /-- The product of the entries along the axes `axis` (all of them if `none`): each fiber is
 multiplied from `1`, in row-major order (`prod_eq_reduceAxes`). -/
-@[specialize] def prod [Mul α] [One α] (a : NDArray α) (axis : Option (List Int) := none)
+@[expose, specialize] def prod [Mul α] [One α] (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : NDArray α :=
   a.reduceAxesFold (· * ·) 1 axis keepdims
 
@@ -262,7 +262,7 @@ The sums with a conversion are `NDArray.sumMap` (`Numeric.NDArray.Sum`). -/
 /-- `reduceFold` along the axes `axis` (all of them if `none`) of the entries converted by `f`: each
 fiber is folded with `op` from `init`, each entry being converted by `f` before it is combined. Returns
 `none` if an axis is out of range or repeated. -/
-@[specialize] def reduceAxesFoldMap? (op : β → β → β) (init : β) (f : α → β) (a : NDArray α)
+@[expose, specialize] def reduceAxesFoldMap? (op : β → β → β) (init : β) (f : α → β) (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   match h : axisMask a.ndim axis with
   | some m => some (a.reduceFold (fun acc x => op acc (f x)) init m (length_axisMask h) keepdims)
@@ -272,24 +272,24 @@ fiber is folded with `op` from `init`, each entry being converted by `f` before 
 each fiber is multiplied from `1`, in row-major order, after converting each entry by `f`
 (`prodMap_eq_prod_map`, `prodMap_eq_reduceAxes`). This is NumPy's `prod` with `dtype`, where `f`
 is the cast to the `dtype`. Panics if an axis is out of range or repeated. -/
-@[specialize] def prodMap [Mul β] [One β] (f : α → β) (a : NDArray α)
+@[expose, specialize] def prodMap [Mul β] [One β] (f : α → β) (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
   a.reduceAxesFold (fun acc x => acc * f x) 1 axis keepdims
 
 /-- `prodMap`, or `none` if an axis is out of range or repeated. -/
-@[specialize] def prodMap? [Mul β] [One β] (f : α → β) (a : NDArray α)
+@[expose, specialize] def prodMap? [Mul β] [One β] (f : α → β) (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   a.reduceAxesFoldMap? (· * ·) 1 f axis keepdims
 
 /-- Whether all entries along the axes `axis` (all of them if `none`) are true: each fiber is
 folded with `&&` from `true` (`all_eq_reduceAxes`). -/
-def all (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool := false) :
+@[expose] def all (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool := false) :
     NDArray Bool :=
   a.reduceAxesFold (· && ·) true axis keepdims
 
 /-- Whether some entry along the axes `axis` (all of them if `none`) is true: each fiber is folded
 with `||` from `false` (`any_eq_reduceAxes`). -/
-def any (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool := false) :
+@[expose] def any (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool := false) :
     NDArray Bool :=
   a.reduceAxesFold (· || ·) false axis keepdims
 

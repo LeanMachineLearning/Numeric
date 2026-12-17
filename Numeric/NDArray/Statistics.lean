@@ -106,7 +106,7 @@ variable {α : Type u} {β : Type v} [Storage α] [Storage β]
 /-- Reduces with `φ` the axes `axis` (all of them if `none`), like `reduceAxes`, but returns `none`
 if an axis is out of range or repeated, or if the fibers are empty: NumPy's reductions without
 identity (`maximum`, `argmax`, …) raise then. -/
-@[specialize] def reduceNonempty? (φ : NDArray α → β) (a : NDArray α)
+@[expose, specialize] def reduceNonempty? (φ : NDArray α → β) (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   match h : axisMask a.ndim axis with
   | none => none
@@ -147,7 +147,7 @@ shared. -/
 /-- Folds each fiber along the axes `axis` (all of them if `none`) with `f` from its first entry, like
 `reduceNonempty? (·.foldFirst f init)`, without building the fibers (`reduceFoldFirst`). Returns
 `none` if an axis is out of range or repeated, or if the fibers are empty. -/
-@[specialize] def reduceFoldFirstNonempty? (f : α → α → α) (init : α) (a : NDArray α)
+@[expose, specialize] def reduceFoldFirstNonempty? (f : α → α → α) (init : α) (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray α) :=
   match h : axisMask a.ndim axis with
   | none => none
@@ -164,27 +164,27 @@ variable [LT α] [DecidableLT α] [BEq α] [Inhabited α]
 /-- The maximum of the entries along the axes `axis` (all of them if `none`): each fiber is folded
 with `Scalar.maximum` in row-major order, from its first entry, so that NaNs propagate. Returns
 `none` if an axis is out of range or repeated, or if the fibers are empty, where NumPy raises. -/
-@[specialize] def max? (a : NDArray α) (axis : Option (List Int) := none)
+@[expose, specialize] def max? (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : Option (NDArray α) :=
   a.reduceFoldFirstNonempty? Scalar.maximum default axis keepdims
 
 /-- The minimum of the entries along the axes `axis` (all of them if `none`): each fiber is folded
 with `Scalar.minimum` in row-major order, from its first entry, so that NaNs propagate. Returns
 `none` if an axis is out of range or repeated, or if the fibers are empty, where NumPy raises. -/
-@[specialize] def min? (a : NDArray α) (axis : Option (List Int) := none)
+@[expose, specialize] def min? (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : Option (NDArray α) :=
   a.reduceFoldFirstNonempty? Scalar.minimum default axis keepdims
 
 /-- The maximum of the entries along the axes `axis`, as `max?`. Panics if an axis is out of range
 or repeated, or if the fibers are empty. -/
-def max (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray α :=
+@[expose] def max (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray α :=
   match a.max? axis keepdims with
   | some r => r
   | none => panic! s!"invalid axes {axis}, or empty reduction, for an array of shape {a.shape}"
 
 /-- The minimum of the entries along the axes `axis`, as `min?`. Panics if an axis is out of range
 or repeated, or if the fibers are empty. -/
-def min (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray α :=
+@[expose] def min (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray α :=
   match a.min? axis keepdims with
   | some r => r
   | none => panic! s!"invalid axes {axis}, or empty reduction, for an array of shape {a.shape}"
@@ -340,7 +340,7 @@ theorem reduceArgBlock_eq (better : α → α → Bool) (a : NDArray α) (m : Li
 position in the row-major order of all the entries. A NaN counts as larger than every number, so the
 first NaN wins (`Scalar.argmaxBetter`). Returns `none` if the axis is out of range or if the fibers
 are empty, where NumPy raises. -/
-@[specialize] def argmax? (a : NDArray α) (axis : Option Int := none) (keepdims : Bool := false) :
+@[expose, specialize] def argmax? (a : NDArray α) (axis : Option Int := none) (keepdims : Bool := false) :
     Option (NDArray Nat) :=
   a.reduceArgBest? Scalar.argmaxBetter axis keepdims
 
@@ -348,20 +348,20 @@ are empty, where NumPy raises. -/
 position in the row-major order of all the entries. A NaN counts as smaller than every number, so
 the first NaN wins (`Scalar.argminBetter`). Returns `none` if the axis is out of range or if the
 fibers are empty, where NumPy raises. -/
-@[specialize] def argmin? (a : NDArray α) (axis : Option Int := none) (keepdims : Bool := false) :
+@[expose, specialize] def argmin? (a : NDArray α) (axis : Option Int := none) (keepdims : Bool := false) :
     Option (NDArray Nat) :=
   a.reduceArgBest? Scalar.argminBetter axis keepdims
 
 /-- The position of the first maximum along the axis `axis`, as `argmax?`. Panics if the axis is out
 of range or if the fibers are empty. -/
-def argmax (a : NDArray α) (axis : Option Int := none) (keepdims : Bool := false) : NDArray Nat :=
+@[expose] def argmax (a : NDArray α) (axis : Option Int := none) (keepdims : Bool := false) : NDArray Nat :=
   match a.argmax? axis keepdims with
   | some r => r
   | none => panic! s!"invalid axis {axis}, or empty sequence, for an array of shape {a.shape}"
 
 /-- The position of the first minimum along the axis `axis`, as `argmin?`. Panics if the axis is out
 of range or if the fibers are empty. -/
-def argmin (a : NDArray α) (axis : Option Int := none) (keepdims : Bool := false) : NDArray Nat :=
+@[expose] def argmin (a : NDArray α) (axis : Option Int := none) (keepdims : Bool := false) : NDArray Nat :=
   match a.argmin? axis keepdims with
   | some r => r
   | none => panic! s!"invalid axis {axis}, or empty sequence, for an array of shape {a.shape}"
@@ -412,7 +412,7 @@ the number of entries of a fiber, in place. -/
 number of entries. Panics if an axis is out of range or repeated. NumPy's `mean` of an integer array
 sums it in `float64`, with a cast: converted to `float64` first, it is summed as by `sum` instead,
 which differs only for runs of more than `bufferSize` entries whose sum is rounded. -/
-@[specialize] def mean (a : NDArray α) (axis : Option (List Int) := none)
+@[expose, specialize] def mean (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : NDArray α :=
   match h : axisMask a.ndim axis with
   | some m => a.meanMask m (length_axisMask h) keepdims
@@ -625,7 +625,7 @@ theorem varMaskImpl_eq (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
 /-- The variance of the entries along the axes `axis` (all of them if `none`), with the correction
 `correction` (NumPy's `ddof`), as NumPy computes it: `varAll (runLength m a.shape)` of each fiber.
 Panics if an axis is out of range or repeated. -/
-@[specialize] def var (a : NDArray α) (axis : Option (List Int) := none) (correction : α := 0)
+@[expose, specialize] def var (a : NDArray α) (axis : Option (List Int) := none) (correction : α := 0)
     (keepdims : Bool := false) : NDArray α :=
   match h : axisMask a.ndim axis with
   | some m => a.varMask m (length_axisMask h) correction keepdims
@@ -634,7 +634,7 @@ Panics if an axis is out of range or repeated. -/
 /-- The standard deviation of the entries along the axes `axis` (all of them if `none`), with the
 correction `correction`: the square root of `var`. Panics if an axis is out of range or
 repeated. -/
-def std (a : NDArray α) (axis : Option (List Int) := none) (correction : α := 0)
+@[expose] def std (a : NDArray α) (axis : Option (List Int) := none) (correction : α := 0)
     (keepdims : Bool := false) : NDArray α :=
   (a.var axis correction keepdims).sqrt
 
@@ -801,14 +801,14 @@ theorem getElem_cumulativeImpl (f : α → α → α) (init : α) (a : NDArray �
 /-- The cumulative sum along the axis `k`: the entry at `j` is the sum of the entries of the line
 through `j` along `k` up to `j[k]` (below `j[k]` with `includeInitial`), in order from the first
 one; `0` for an empty sum. As in NumPy, the cumulative sum of `[-0.0]` is `[-0.0]`. -/
-@[specialize] def cumulativeSum [Add α] [Zero α] (a : NDArray α) (k : Nat) (hk : k < a.ndim)
+@[expose, specialize] def cumulativeSum [Add α] [Zero α] (a : NDArray α) (k : Nat) (hk : k < a.ndim)
     (includeInitial : Bool := false) : NDArray α :=
   a.cumulative (· + ·) 0 k hk includeInitial
 
 /-- The cumulative product along the axis `k`: the entry at `j` is the product of the entries of
 the line through `j` along `k` up to `j[k]` (below `j[k]` with `includeInitial`), in order from the
 first one; `1` for an empty product. -/
-@[specialize] def cumulativeProd [Mul α] [One α] (a : NDArray α) (k : Nat) (hk : k < a.ndim)
+@[expose, specialize] def cumulativeProd [Mul α] [One α] (a : NDArray α) (k : Nat) (hk : k < a.ndim)
     (includeInitial : Bool := false) : NDArray α :=
   a.cumulative (· * ·) 1 k hk includeInitial
 
@@ -821,12 +821,12 @@ most one axis. A 0-dimensional array counts as a 1-dimensional array of length `
 
 /-- The array itself if it has an axis, otherwise the 1-dimensional array of its entry: NumPy's
 accumulations treat a 0-dimensional array as a 1-dimensional one. -/
-def atLeast1d (a : NDArray α) : NDArray α :=
+@[expose] def atLeast1d (a : NDArray α) : NDArray α :=
   if h : a.ndim = 0 then a.reshape [1] (by simp [List.eq_nil_of_length_eq_zero h]) else a
 
 /-- The cumulative fold of `f` along the axis `axis`, given as in the array API, or `none` if the
 axis is invalid. A 0-dimensional array is first made 1-dimensional (`atLeast1d`), as in NumPy. -/
-@[specialize] def cumulative? (f : α → α → α) (init : α) (a : NDArray α) (axis : Option Int := none)
+@[expose, specialize] def cumulative? (f : α → α → α) (init : α) (a : NDArray α) (axis : Option Int := none)
     (includeInitial : Bool := false) : Option (NDArray α) :=
   match cumulativeAxis? a.atLeast1d.ndim axis with
   | none => none
@@ -836,13 +836,13 @@ axis is invalid. A 0-dimensional array is first made 1-dimensional (`atLeast1d`)
 
 /-- The cumulative sum along the axis `axis`, given as in the array API, or `none` if the axis is
 invalid (`cumulative?`). -/
-@[specialize] def cumulativeSum? [Add α] [Zero α] (a : NDArray α) (axis : Option Int := none)
+@[expose, specialize] def cumulativeSum? [Add α] [Zero α] (a : NDArray α) (axis : Option Int := none)
     (includeInitial : Bool := false) : Option (NDArray α) :=
   a.cumulative? (· + ·) 0 axis includeInitial
 
 /-- The cumulative product along the axis `axis`, given as in the array API, or `none` if the axis
 is invalid (`cumulative?`). -/
-@[specialize] def cumulativeProd? [Mul α] [One α] (a : NDArray α) (axis : Option Int := none)
+@[expose, specialize] def cumulativeProd? [Mul α] [One α] (a : NDArray α) (axis : Option Int := none)
     (includeInitial : Bool := false) : Option (NDArray α) :=
   a.cumulative? (· * ·) 1 axis includeInitial
 
@@ -851,26 +851,26 @@ is invalid (`cumulative?`). -/
 /-- The cumulative sum along the axis `k` of the entries converted by `f`: the cumulative sum of
 `a.map f` (`getElem_cumulativeSumMap`). This is NumPy's `cumulative_sum` with `dtype`, where `f`
 is the cast to the `dtype`: NumPy converts each entry, then adds it to the running sum. -/
-@[specialize] def cumulativeSumMap [Add β] [Zero β] (f : α → β) (a : NDArray α) (k : Nat)
+@[expose, specialize] def cumulativeSumMap [Add β] [Zero β] (f : α → β) (a : NDArray α) (k : Nat)
     (hk : k < a.ndim) (includeInitial : Bool := false) : NDArray β :=
   (a.map f).cumulativeSum k hk includeInitial
 
 /-- The cumulative product along the axis `k` of the entries converted by `f`: the cumulative
 product of `a.map f` (`getElem_cumulativeProdMap`). This is NumPy's `cumulative_prod` with
 `dtype`, where `f` is the cast to the `dtype`. -/
-@[specialize] def cumulativeProdMap [Mul β] [One β] (f : α → β) (a : NDArray α) (k : Nat)
+@[expose, specialize] def cumulativeProdMap [Mul β] [One β] (f : α → β) (a : NDArray α) (k : Nat)
     (hk : k < a.ndim) (includeInitial : Bool := false) : NDArray β :=
   (a.map f).cumulativeProd k hk includeInitial
 
 /-- `cumulativeSumMap` along the axis `axis`, given as in the array API, or `none` if the axis is
 invalid (`cumulative?`). -/
-@[specialize] def cumulativeSumMap? [Add β] [Zero β] (f : α → β) (a : NDArray α)
+@[expose, specialize] def cumulativeSumMap? [Add β] [Zero β] (f : α → β) (a : NDArray α)
     (axis : Option Int := none) (includeInitial : Bool := false) : Option (NDArray β) :=
   (a.map f).cumulativeSum? axis includeInitial
 
 /-- `cumulativeProdMap` along the axis `axis`, given as in the array API, or `none` if the axis is
 invalid (`cumulative?`). -/
-@[specialize] def cumulativeProdMap? [Mul β] [One β] (f : α → β) (a : NDArray α)
+@[expose, specialize] def cumulativeProdMap? [Mul β] [One β] (f : α → β) (a : NDArray α)
     (axis : Option Int := none) (includeInitial : Bool := false) : Option (NDArray β) :=
   (a.map f).cumulativeProd? axis includeInitial
 

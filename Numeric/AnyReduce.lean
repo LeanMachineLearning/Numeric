@@ -64,12 +64,12 @@ entries cast to `β`, along the axes `axis` (all of them if `none`), in NumPy's 
 (`NDArray.sumMap`): the runs are summed pairwise in pieces of `bufferSize` entries. It is
 `(a.astype β).sum` when the runs have at most `bufferSize` entries (`sumAs_eq_sum_astype`).
 Panics if an axis is out of range or repeated. -/
-@[specialize] def sumAs (β : Type) [Storage β] [AsType α β] [Add β] [Zero β] [PairwiseSumOps β]
+@[expose, specialize] def sumAs (β : Type) [Storage β] [AsType α β] [Add β] [Zero β] [PairwiseSumOps β]
     (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
   a.sumMap AsType.cast axis keepdims
 
 /-- `sumAs`, or `none` if an axis is out of range or repeated. -/
-@[specialize] def sumAs? (β : Type) [Storage β] [AsType α β] [Add β] [Zero β] [PairwiseSumOps β]
+@[expose, specialize] def sumAs? (β : Type) [Storage β] [AsType α β] [Add β] [Zero β] [PairwiseSumOps β]
     (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := false) :
     Option (NDArray β) :=
   a.sumMap? AsType.cast axis keepdims
@@ -78,37 +78,37 @@ Panics if an axis is out of range or repeated. -/
 (all of them if `none`). Each fiber is multiplied in `β` from `1`, in row-major order, each entry
 being cast before it is multiplied (`prodAs_eq_prod_astype`). Panics if an axis is out of range or
 repeated. -/
-@[specialize] def prodAs (β : Type) [Storage β] [AsType α β] [Mul β] [One β] (a : NDArray α)
+@[expose, specialize] def prodAs (β : Type) [Storage β] [AsType α β] [Mul β] [One β] (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
   a.prodMap AsType.cast axis keepdims
 
 /-- `prodAs`, or `none` if an axis is out of range or repeated. -/
-@[specialize] def prodAs? (β : Type) [Storage β] [AsType α β] [Mul β] [One β] (a : NDArray α)
+@[expose, specialize] def prodAs? (β : Type) [Storage β] [AsType α β] [Mul β] [One β] (a : NDArray α)
     (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
   a.prodMap? AsType.cast axis keepdims
 
 /-- NumPy's `cumulative_sum(a, axis=k, dtype=β)`: the cumulative sum along the axis `k` of the
 entries cast to `β`, that is, the cumulative sum of `a.astype β`. -/
-@[specialize] def cumulativeSumAs (β : Type) [Storage β] [AsType α β] [Add β] [Zero β]
+@[expose, specialize] def cumulativeSumAs (β : Type) [Storage β] [AsType α β] [Add β] [Zero β]
     (a : NDArray α) (k : Nat) (hk : k < a.ndim) (includeInitial : Bool := false) : NDArray β :=
   a.cumulativeSumMap AsType.cast k hk includeInitial
 
 /-- `cumulativeSumAs` along the axis `axis`, given as in the array API, or `none` if the axis is
 invalid. -/
-@[specialize] def cumulativeSumAs? (β : Type) [Storage β] [AsType α β] [Add β] [Zero β]
+@[expose, specialize] def cumulativeSumAs? (β : Type) [Storage β] [AsType α β] [Add β] [Zero β]
     (a : NDArray α) (axis : Option Int := none) (includeInitial : Bool := false) :
     Option (NDArray β) :=
   a.cumulativeSumMap? AsType.cast axis includeInitial
 
 /-- NumPy's `cumulative_prod(a, axis=k, dtype=β)`: the cumulative product along the axis `k` of the
 entries cast to `β`, that is, the cumulative product of `a.astype β`. -/
-@[specialize] def cumulativeProdAs (β : Type) [Storage β] [AsType α β] [Mul β] [One β]
+@[expose, specialize] def cumulativeProdAs (β : Type) [Storage β] [AsType α β] [Mul β] [One β]
     (a : NDArray α) (k : Nat) (hk : k < a.ndim) (includeInitial : Bool := false) : NDArray β :=
   a.cumulativeProdMap AsType.cast k hk includeInitial
 
 /-- `cumulativeProdAs` along the axis `axis`, given as in the array API, or `none` if the axis is
 invalid. -/
-@[specialize] def cumulativeProdAs? (β : Type) [Storage β] [AsType α β] [Mul β] [One β]
+@[expose, specialize] def cumulativeProdAs? (β : Type) [Storage β] [AsType α β] [Mul β] [One β]
     (a : NDArray α) (axis : Option Int := none) (includeInitial : Bool := false) :
     Option (NDArray β) :=
   a.cumulativeProdMap? AsType.cast axis includeInitial
