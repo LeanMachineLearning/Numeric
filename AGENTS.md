@@ -9,7 +9,7 @@ conventions that every change follows.
 * `Numeric` (this repository) is Mathlib-free: it depends on Lean core only. CI fails if Mathlib
   appears. Its correspondence with Mathlib (`Matrix`, `Finset.sum`, …) lives in
   [NumericTheory](https://github.com/LeanMachineLearning/NumericTheory).
-* The toolchain is `leanprover/lean4:v4.37.0-rc1`.
+* The toolchain is `leanprover/lean4:v4.37.0`.
 
 ## Lean conventions
 

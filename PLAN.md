@@ -277,8 +277,8 @@ These are adapted from Hex.
   Mathlib copyright header, as RandomDo. Arithmetic goals use `lia`, which replaces `omega`.
 - `AGENTS.md` in Numeric lists the conventions for code, specifications and tests.
 - Both repositories are tagged together. NumericTheory pins Numeric at the same tag.
-- Both track Lean and Mathlib releases together. They start on `v4.37.0-rc1`, like RandomDo, PCG64
-  and Variates.
+- Both track Lean and Mathlib releases together. They started on `v4.37.0-rc1`, like RandomDo,
+  PCG64 and Variates, and are on `v4.37.0`.
 
 ## Risks
 
