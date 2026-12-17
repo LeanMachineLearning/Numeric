@@ -24,6 +24,48 @@ universe u v
 
 namespace Numeric
 
+/-! ### Sorting lists -/
+
+section Lists
+
+variable {α : Type u} (le : α → α → Bool) (l : List α)
+
+/-- The positions given by `argsortList` are a permutation of the positions of `l`. -/
+theorem argsortList_perm : (argsortList le l).Perm (List.range l.length) := by
+  unfold argsortList
+  have := (List.mergeSort_perm l.zipIdx fun p q => le p.1 q.1).map (·.2)
+  rw [List.zipIdx_map_snd, List.range'_eq_map_range] at this
+  simpa using this
+
+theorem argsortList_lt {k : Nat} (hk : k < (argsortList le l).length) :
+    (argsortList le l)[k] < l.length := by
+  have := (argsortList_perm le l).subset (List.getElem_mem hk)
+  simpa using this
+
+/-- The entry of `l` at the `k`-th position given by `argsortList` is the `k`-th entry of the sorted
+list. -/
+theorem getElem_getElem_argsortList {k : Nat} (hk : k < (argsortList le l).length) :
+    l[(argsortList le l)[k]]'(argsortList_lt le l hk) = (l.mergeSort le)[k]'(by simpa using hk) := by
+  have hk' : k < (l.zipIdx.mergeSort fun p q => le p.1 q.1).length := by simpa using hk
+  obtain ⟨_, h⟩ := List.mem_zipIdx' (List.mem_mergeSort.1 (List.getElem_mem hk'))
+  simp only [List.get_eq_getElem] at h
+  simp only [argsortList, List.getElem_map]
+  rw [← h]
+  simp only [← List.map_fst_mergeSort_zipIdx le l, List.getElem_map]
+
+/-- `argsortList` is stable: when `p < q` and `l[p]` comes before `l[q]` for `le` (for instance,
+when they compare as equal), position `p` comes before position `q`. -/
+theorem sublist_argsortList (trans : ∀ a b c : α, le a b → le b c → le a c)
+    (total : ∀ a b : α, le a b || le b a) {p q : Nat} (hpq : p < q) (hq : q < l.length)
+    (h : le (l[p]'(by lia)) l[q]) : [p, q].Sublist (argsortList le l) := by
+  have hsub := List.pair_getElem_sublist l.zipIdx hpq (by simpa using hq)
+  have := List.pair_sublist_mergeSort (le := fun p q : α × Nat => le p.1 q.1)
+    (fun a b c hab hbc => trans _ _ _ hab hbc) (fun a b => total _ _) (by simpa using h) hsub
+  have := this.map (·.2)
+  simpa [argsortList] using this
+
+end Lists
+
 /-! ### Sorting buffers -/
 
 namespace Storage

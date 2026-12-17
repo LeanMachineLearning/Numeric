@@ -66,4 +66,34 @@ example : NDArray.searchsortedSorterBy? (fun x y => decide (x ≤ y)) u4 keys
 example : NDArray.nonzeroBy (· != 1) a23 =
     [NDArray.ofArray [3] #[0, 0, 1] rfl, NDArray.ofArray [3] #[0, 2, 1] rfl] := by decide +kernel
 
+/-! ### Sets: the unique values and `isinBy` -/
+
+-- The unique values of `[[3, 1, 2], [1, 3, 1]]`, sorted, with the positions of their first
+-- occurrences in row-major order, the number of the unique value of each entry, and their counts.
+example : a23.uniqueValuesBy (fun x y => decide (x ≤ y)) = NDArray.ofArray [3] #[1, 2, 3] rfl := by
+  decide +kernel
+
+example : a23.uniqueIndicesBy (fun x y => decide (x ≤ y)) = NDArray.ofArray [3] #[1, 2, 0] rfl := by
+  decide +kernel
+
+example : a23.uniqueInverseBy (fun x y => decide (x ≤ y)) =
+    NDArray.ofArray [2, 3] #[2, 0, 1, 0, 2, 0] rfl := by decide +kernel
+
+example : a23.uniqueCountsBy (fun x y => decide (x ≤ y)) = NDArray.ofArray [3] #[3, 1, 2] rfl := by
+  decide +kernel
+
+-- With NumPy's order on `Int`.
+example : a23.uniqueCounts =
+    (NDArray.ofArray [3] #[1, 2, 3] rfl, NDArray.ofArray [3] #[3, 1, 2] rfl) := by decide +kernel
+
+example : a23.uniqueAll.inverseIndices = NDArray.ofArray [2, 3] #[2, 0, 1, 0, 2, 0] rfl := by
+  decide +kernel
+
+-- Which entries of `a23` are in `[2, 3]`, and which are not.
+example : NDArray.isinBy (· == ·) a23 (NDArray.ofArray [2] #[2, 3] rfl) =
+    NDArray.ofArray [2, 3] #[true, false, true, false, true, false] rfl := by decide +kernel
+
+example : NDArray.isinBy (· == ·) a23 (NDArray.ofArray [2] #[2, 3] rfl) true =
+    NDArray.ofArray [2, 3] #[false, true, false, true, false, true] rfl := by decide +kernel
+
 end NumericTests.DecideOrder
