@@ -57,7 +57,7 @@ structure Slice where
   start : Option Int := none
   stop : Option Int := none
   step : Option Int := none
-deriving Repr, DecidableEq, Inhabited
+deriving Repr, @[expose] DecidableEq, Inhabited
 
 /-- An entry of a basic index: an integer, a slice, an ellipsis `...` or `newaxis`. -/
 inductive IndexItem where
@@ -65,7 +65,7 @@ inductive IndexItem where
   | slice (s : Slice)
   | ellipsis
   | newaxis
-deriving Repr, DecidableEq, Inhabited
+deriving Repr, @[expose] DecidableEq, Inhabited
 
 /-- Python's clamping of a slice bound to `[lower, upper]`, after adding `n` to negative values. -/
 @[expose] def Slice.clampBound (n : Nat) (lower upper : Int) (b : Int) : Int :=
@@ -299,11 +299,21 @@ theorem normalizeIndex_lt {n : Nat} {i : Int} {k : Nat} (h : normalizeIndex n i 
     · cases h; lia
     · cases h
 
-/-- Resolves the items of a basic index, without ellipsis, against the input axes `s`. -/
+/-- The full slices of the axes `s`: the resolution of the items missing at the end of an index. -/
+@[expose] def AxisSel.fullSlices : Shape → List AxisSel
+  | [] => []
+  | n :: s => .range 0 1 n :: fullSlices s
+
+theorem AxisSel.valid_fullSlices : (s : Shape) → Valid (fullSlices s) s
+  | [] => trivial
+  | n :: s => ⟨fun k hk => by simp; lia, valid_fullSlices s⟩
+
+/-- Resolves the items of a basic index, without ellipsis, against the input axes `s`. It recurses on
+the items only (missing trailing items are `AxisSel.fullSlices`), so that the kernel evaluates it. -/
 @[expose] def resolveItems : List IndexItem → Shape → Except String (List AxisSel)
   | [], [] => .ok []
   -- Missing trailing items are full slices.
-  | [], n :: s => (resolveItems [] s).map (.range 0 1 n :: ·)
+  | [], n :: s => .ok (.range 0 1 n :: AxisSel.fullSlices s)
   | .int i :: items, n :: s =>
     match normalizeIndex n i with
     | some k => (resolveItems items s).map (.index k :: ·)
@@ -338,17 +348,12 @@ theorem resolveItems_valid {items : List IndexItem} {s : Shape} {ops : List Axis
     (h : resolveItems items s = .ok ops) : AxisSel.Valid ops s := by
   induction items generalizing s ops with
   | nil =>
-    induction s generalizing ops with
+    cases s with
     | nil => simp [resolveItems] at h; cases h; trivial
-    | cons n s ih =>
-      simp only [resolveItems] at h
-      cases hr : resolveItems [] s with
-      | error e => simp [hr, Except.map] at h
-      | ok rest =>
-        simp only [hr, Except.map, Except.ok.injEq] at h
-        subst h
-        refine ⟨fun k hk => ?_, ih hr⟩
-        simp; lia
+    | cons n s =>
+      simp only [resolveItems, Except.ok.injEq] at h
+      subst h
+      exact AxisSel.valid_fullSlices (n :: s)
   | cons it items ih =>
     cases it with
     | newaxis =>
@@ -489,14 +494,28 @@ namespace NDArray
 
 variable {α : Type u} [Storage α]
 
-/-- The entries of `a` selected by the resolved index `ops`. This is an affine gather (a strided
-view, in NumPy's terms), computed row by row. -/
-@[specialize] def index (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) : NDArray α :=
+/-- The entries of `a` selected by the resolved index `ops`: the entry at `j` is the entry of `a` at
+`AxisSel.source ops j`. This is the specification; the code is `indexImpl` (`index_eq_indexImpl`). -/
+@[expose] noncomputable def index (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) :
+    NDArray α :=
+  a.gather (AxisSel.outShape ops) (AxisSel.source ops) fun _ hj => AxisSel.inBounds_source h hj
+
+/-- `index` as an affine gather (a strided view, in NumPy's terms), computed row by row. -/
+@[specialize] def indexImpl (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) :
+    NDArray α :=
   a.gatherCert (AxisSel.outShape ops) (AxisSel.source ops) (fun _ hj => AxisSel.inBounds_source h hj)
     (AxisSel.affine ops (cstrides a.shape)).1 (AxisSel.affine ops (cstrides a.shape)).2
     (AxisSel.length_affine h (length_cstrides _)) fun _ hj => by
       rw [flatIndex_eq_dot]
       exact AxisSel.dot_source h hj (length_cstrides _)
+
+/-- The code of `index` computes `index`. -/
+@[csimp] theorem index_eq_indexImpl : @index = @indexImpl := by
+  funext α _ a ops h
+  apply NDArray.ext (by simp only [index, indexImpl, gather, shape_ofFn]; exact (shape_gatherCert ..).symm)
+  intro j _ _
+  simp only [index, indexImpl, gather, getElem_ofFn]
+  exact (getElem_gatherCert ..).symm
 
 /-- Basic indexing, as in the array API: the entries of `a` selected by `items`, or an error
 message. -/
@@ -716,16 +735,73 @@ theorem toArray_setIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Vali
   exact ext_iff'.2 ⟨by rw [shape_setIndexImpl]; rfl,
     (toArray_setIndex a ops h v hv).trans (toArray_setIndexImpl a ops h v hv).symm⟩
 
-end Scatter
-
 /-- NumPy's `a[idx] = x` for the resolved basic index `ops` and a scalar `x`: the entries of `a`
-selected by `ops` are replaced by `x`, in place when the buffer of `a` is not shared. -/
-@[specialize] def fillIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
+selected by `ops` are replaced by `x`. This is the specification; the code is `fillIndexImpl`
+(`fillIndex_eq_fillIndexImpl`). -/
+@[expose] noncomputable def fillIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
+    (x : α) : NDArray α :=
+  a.scatter (AxisSel.outShape ops) (AxisSel.source ops) (fun _ hj => AxisSel.inBounds_source h hj)
+    fun _ _ => x
+
+/-- `fillIndex`, written in place, row by row, when the buffer of `a` is not shared. -/
+@[specialize] def fillIndexImpl (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
     (x : α) : NDArray α :=
   if ht : AxisSel.outShape ops = [] then
     a.setFlat (AxisSel.affine ops (cstrides a.shape)).1.toNat x (index_pos_lt h ht)
   else
     a.scatterIndex ops h ht (fun _ _ => ()) (fun _ _ _ => x)
+
+@[simp] theorem shape_fillIndexImpl (a : NDArray α) (ops : List AxisSel)
+    (h : AxisSel.Valid ops a.shape) (x : α) : (a.fillIndexImpl ops h x).shape = a.shape := by
+  unfold fillIndexImpl
+  split <;> rfl
+
+/-- `fillIndexImpl` writes `x` at the selected positions of `a`. -/
+theorem toArray_fillIndexImpl (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
+    (x : α) :
+    (a.fillIndexImpl ops h x).toArray =
+      Nat.fold (Shape.size (AxisSel.outShape ops)) (fun k _ acc =>
+        acc.setIfInBounds (flatIndex a.shape (AxisSel.source ops (unflattenIndex (AxisSel.outShape ops) k)))
+          x) a.toArray := by
+  unfold fillIndexImpl
+  split
+  · rename_i ht
+    have h1 : Shape.size (AxisSel.outShape ops) = 1 := by rw [ht]; rfl
+    rw [Nat.fold_congr h1]
+    simp only [Nat.fold_succ, Nat.fold_zero]
+    have hu : unflattenIndex (AxisSel.outShape ops) 0 = [] := by rw [ht]; rfl
+    have hpos := index_cert h [] (by rw [ht]; trivial)
+    simp only [dot_nil_left, Int.add_zero] at hpos
+    have hp : flatIndex a.shape (AxisSel.source ops []) = (AxisSel.affine ops (cstrides a.shape)).1.toNat := by
+      lia
+    have hlt := index_pos_lt h ht
+    simp only [toArray, setFlat, Storage.toArray_set, hu, hp,
+      Array.setIfInBounds_def, ← Storage.size_eq, a.size_buf, hlt, ↓reduceDIte]
+  · rename_i ht
+    simp only [toArray, scatterIndex, Storage.toArray_scatterRows]
+    rw [Nat.fold_congr (size_eq_size_dropLast_mul ht)]
+    congr 1
+    funext k hk acc
+    have hk' : k < Shape.size (AxisSel.outShape ops) := by
+      rw [size_eq_size_dropLast_mul ht]; exact hk
+    rw [affineRowOf_at_index h ht hk']
+
+/-- `fillIndex` writes `x` at the selected positions of `a`. -/
+theorem toArray_fillIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
+    (x : α) :
+    (a.fillIndex ops h x).toArray =
+      Nat.fold (Shape.size (AxisSel.outShape ops)) (fun k _ acc =>
+        acc.setIfInBounds (flatIndex a.shape (AxisSel.source ops (unflattenIndex (AxisSel.outShape ops) k)))
+          x) a.toArray := by
+  simp only [fillIndex, toArray_scatter]
+
+/-- The code of `fillIndex` computes `fillIndex`. -/
+@[csimp] theorem fillIndex_eq_fillIndexImpl : @fillIndex = @fillIndexImpl := by
+  funext α _ a ops h x
+  exact ext_iff'.2 ⟨by rw [shape_fillIndexImpl]; rfl,
+    (toArray_fillIndex a ops h x).trans (toArray_fillIndexImpl a ops h x).symm⟩
+
+end Scatter
 
 /-- NumPy's `a[items] = v` for a basic index: the array `a` with the entries selected by `items`
 replaced by those of `v`, broadcast to the shape of the selection after removing its extra leading
