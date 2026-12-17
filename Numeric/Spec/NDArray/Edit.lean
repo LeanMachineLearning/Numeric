@@ -151,6 +151,129 @@ theorem lastIdxOf?_append_singleton (p x : Nat) (l : List Nat) :
   · simp [hx, List.filter_append]
   · simp [hx, List.filter_append]
 
+/-! ### Ranks in a stable sort -/
+
+theorem getD_eq_getElem_of_lt {β : Type u} {l : List β} {i : Nat} {d : β} (h : i < l.length) :
+    l.getD i d = l[i] := by
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h, Option.getD_some]
+
+/-- The rank of entry `j` of `xs` in a stable sort: the number of entries smaller than `xs[j]`, plus
+the number of earlier entries equal to it. -/
+@[expose] def stableRank (xs : List Int) (j : Nat) : Nat :=
+  ((List.range xs.length).filter fun j' =>
+    xs.getD j' 0 < xs.getD j 0 ∨ (xs.getD j' 0 = xs.getD j 0 ∧ j' < j)).length
+
+theorem idxOf_lt_of_pair_sublist {x y : Nat} : {l : List Nat} → l.Nodup → [x, y].Sublist l →
+    l.idxOf x < l.idxOf y
+  | [], _, h => by simp at h
+  | a :: l, hnd, h => by
+    have ha : a ∉ l := (List.nodup_cons.1 hnd).1
+    cases h with
+    | cons _ h =>
+      have hx : x ∈ l := h.subset (by simp)
+      have hy : y ∈ l := h.subset (by simp)
+      have hxa : a ≠ x := fun e => ha (e ▸ hx)
+      have hya : a ≠ y := fun e => ha (e ▸ hy)
+      simp only [List.idxOf_cons, beq_iff_eq, hxa, hya, ↓reduceIte]
+      have := idxOf_lt_of_pair_sublist (List.nodup_cons.1 hnd).2 h
+      lia
+    | cons_cons _ h =>
+      have hy : y ∈ l := h.subset (by simp)
+      have hya : x ≠ y := fun e => ha (e ▸ hy)
+      simp only [List.idxOf_cons, beq_iff_eq, hya, ↓reduceIte, BEq.rfl]
+      lia
+
+theorem take_idxOf_eq_filter : {l : List Nat} → l.Nodup → (c : Nat) →
+    l.take c = l.filter fun x => l.idxOf x < c
+  | [], _, _ => by simp
+  | a :: l, hnd, 0 => by
+    simp only [List.take_zero]
+    symm
+    rw [List.filter_eq_nil_iff]
+    intro x _
+    simp
+  | a :: l, hnd, c + 1 => by
+    have ha : a ∉ l := (List.nodup_cons.1 hnd).1
+    simp only [List.take_succ_cons, List.filter_cons, List.idxOf_cons_self, Nat.zero_lt_succ,
+      decide_true, ↓reduceIte, List.cons.injEq, true_and]
+    rw [take_idxOf_eq_filter (List.nodup_cons.1 hnd).2 c]
+    apply List.filter_congr
+    intro x hx
+    have hxa : a ≠ x := fun e => ha (e ▸ hx)
+    simp only [List.idxOf_cons, beq_iff_eq, hxa, ↓reduceIte, decide_eq_decide]
+    lia
+
+/-- `argsortList` is a stable sort: the position of `j` in it is its rank `stableRank`. -/
+theorem idxOf_argsortList (xs : List Int) {j : Nat} (hj : j < xs.length) :
+    (argsortList (fun x y => decide (x ≤ y)) xs).idxOf j = stableRank xs j := by
+  have trans : ∀ a b c : Int, decide (a ≤ b) = true → decide (b ≤ c) = true → decide (a ≤ c) = true := by
+    intro a b c h1 h2; simp only [decide_eq_true_eq] at *; lia
+  have total : ∀ a b : Int, (decide (a ≤ b) || decide (b ≤ a)) = true := by
+    intro a b; simp only [Bool.or_eq_true, decide_eq_true_eq]; lia
+  generalize ho : argsortList (fun x y => decide (x ≤ y)) xs = o
+  have hperm : o.Perm (List.range xs.length) := ho ▸ argsortList_perm _ xs
+  have hnd : o.Nodup := hperm.nodup_iff.2 List.nodup_range
+  have hmem : ∀ x, x ∈ o ↔ x < xs.length := fun x => by rw [hperm.mem_iff, List.mem_range]
+  have hlen : o.length = xs.length := by rw [hperm.length_eq, List.length_range]
+  -- The entries of `xs` along `o` are sorted.
+  have hsorted : ∀ (i i' : Nat) (hi : i < o.length) (hi' : i' < o.length), i < i' →
+      xs.getD o[i] 0 ≤ xs.getD o[i'] 0 := by
+    intro i i' hi hi' hii'
+    have h1 := getElem_getElem_argsortList (fun x y => decide (x ≤ y)) xs (k := i) (by rw [ho]; exact hi)
+    have h2 := getElem_getElem_argsortList (fun x y => decide (x ≤ y)) xs (k := i') (by rw [ho]; exact hi')
+    have hs := (List.pairwise_mergeSort trans total xs).rel_getElem_of_lt (by simp; lia)
+      (by simp; lia) hii'
+    simp only [decide_eq_true_eq] at hs
+    subst ho
+    rw [getD_eq_getElem_of_lt (argsortList_lt _ _ (by simpa using hi)),
+      getD_eq_getElem_of_lt (argsortList_lt _ _ (by simpa using hi')), h1, h2]
+    exact hs
+  -- The order of two positions in `o`.
+  have key : ∀ j1 j2 : Nat, j1 < xs.length → j2 < xs.length → j1 ≠ j2 →
+      (xs.getD j1 0 < xs.getD j2 0 ∨ (xs.getD j1 0 = xs.getD j2 0 ∧ j1 < j2)) →
+      o.idxOf j1 < o.idxOf j2 := by
+    intro j1 j2 hj1 hj2 hne hR
+    have hi := List.idxOf_lt_length_of_mem ((hmem j1).2 hj1)
+    have hi' := List.idxOf_lt_length_of_mem ((hmem j2).2 hj2)
+    have e1 : o[o.idxOf j1] = j1 := List.getElem_idxOf hi
+    have e2 : o[o.idxOf j2] = j2 := List.getElem_idxOf hi'
+    rcases Nat.lt_or_ge j1 j2 with hlt | hge
+    · by_cases hle : xs.getD j1 0 ≤ xs.getD j2 0
+      · have := sublist_argsortList (fun x y => decide (x ≤ y)) xs trans total hlt hj2
+          (by rw [← getD_eq_getElem_of_lt hj2, ← getD_eq_getElem_of_lt (by lia)]; simpa using hle)
+        rw [ho] at this
+        exact idxOf_lt_of_pair_sublist hnd this
+      · rcases hR with hR | hR <;> lia
+    · have hR' : xs.getD j1 0 < xs.getD j2 0 := by rcases hR with hR | hR <;> lia
+      rcases Nat.lt_or_ge (o.idxOf j1) (o.idxOf j2) with h | h
+      · exact h
+      · rcases Nat.lt_or_eq_of_le h with h | h
+        · have := hsorted _ _ hi' hi h
+          rw [e1, e2] at this
+          lia
+        · have : o.getD (o.idxOf j2) 0 = o.getD (o.idxOf j1) 0 := by rw [h]
+          rw [getD_eq_getElem_of_lt hi, getD_eq_getElem_of_lt hi', e1, e2] at this
+          exact absurd this.symm hne
+  have hjo : o.idxOf j ≤ o.length := List.idxOf_le_length
+  have htake := take_idxOf_eq_filter hnd (o.idxOf j)
+  have hcount : (o.take (o.idxOf j)).length = o.idxOf j := by simp; lia
+  rw [← hcount, htake, (hperm.filter _).length_eq]
+  unfold stableRank
+  congr 1
+  apply List.filter_congr
+  intro x hx
+  rw [List.mem_range] at hx
+  by_cases hxj : x = j
+  · subst hxj
+    simp
+  · simp only [decide_eq_decide]
+    constructor
+    · intro h
+      refine Classical.byContradiction fun hR => ?_
+      have := key j x hj hx (Ne.symm hxj) (by lia)
+      lia
+    · exact key x j hx hj hxj
+
 /-- `lastIdxOf? p pos` is the last position of `p` in `pos`. -/
 theorem lastIdxOf?_eq_some_iff {p r : Nat} {pos : List Nat} :
     NDArray.lastIdxOf? p pos = some r ↔
@@ -1367,6 +1490,72 @@ theorem insertPositions_spec {N : Nat} {is : List Int} {pos : List Nat}
     simp only [Bool.and_eq_true, decide_eq_true_eq] at this
     lia
   · cases h
+
+/-- The positions of `insert` for a list `is`, along an axis of length `N`, as NumPy computes them:
+the position `r` is `is[r]` (plus `N` if negative), shifted by its rank in a stable sort of these
+positions (`stableRank`: the number of smaller positions, plus the number of earlier equal ones),
+plus `N + is.length` if still negative. -/
+theorem getElem_of_insertPositions {N : Nat} {is : List Int} {pos : List Nat}
+    (h : insertPositions N is = some pos) (r : Nat) (hr : r < pos.length) :
+    ((pos[r] : Nat) : Int) =
+      let adj := is.map fun i => if i < 0 then i + (N : Int) else i
+      let p := adj.getD r 0 + (stableRank adj r : Int)
+      if p < 0 then p + (N + is.length : Int) else p := by
+  unfold insertPositions at h
+  simp only at h
+  split at h
+  · rename_i hall
+    simp only [Option.some.injEq] at h
+    subst h
+    have hr' : r < is.length := by simpa using hr
+    simp only [List.getElem_map, List.getElem_range]
+    rw [idxOf_argsortList _ (by simpa using hr')]
+    have hmem : (List.map (fun p => if p < 0 then p + (N + is.length : Int) else p)
+        (List.map (fun j => (List.map (fun i => if i < 0 then i + (N : Int) else i) is).getD j 0 +
+          ((argsortList (fun x y => decide (x ≤ y))
+            (List.map (fun i => if i < 0 then i + (N : Int) else i) is)).idxOf j : Int))
+          (List.range is.length)))[r]'(by simpa using hr') ∈ _ := List.getElem_mem _
+    have := List.all_eq_true.1 hall _ hmem
+    simp only [List.getElem_map, List.getElem_range, Bool.and_eq_true, decide_eq_true_eq] at this
+    rw [idxOf_argsortList _ (by simpa using hr')] at this
+    lia
+  · cases h
+
+/-- The positions of `insert` for a list `is` are valid exactly when each of them, as computed by
+NumPy (`getElem_of_insertPositions`), lies in the axis of the result, of length `N + is.length`. -/
+theorem isSome_insertPositions_iff {N : Nat} {is : List Int} :
+    (insertPositions N is).isSome ↔ ∀ r < is.length,
+      let adj := is.map fun i => if i < 0 then i + (N : Int) else i
+      let p := adj.getD r 0 + (stableRank adj r : Int)
+      0 ≤ (if p < 0 then p + (N + is.length : Int) else p) ∧
+        (if p < 0 then p + (N + is.length : Int) else p) < N + is.length := by
+  unfold insertPositions
+  simp only
+  split
+  · rename_i hall
+    simp only [Option.isSome_some, true_iff]
+    intro r hr
+    have := List.all_eq_true.1 hall _ (List.getElem_mem (l := List.map (fun p => if p < 0 then
+      p + (N + is.length : Int) else p) (List.map (fun j => (List.map (fun i => if i < 0 then
+        i + (N : Int) else i) is).getD j 0 + ((argsortList (fun x y => decide (x ≤ y))
+          (List.map (fun i => if i < 0 then i + (N : Int) else i) is)).idxOf j : Int))
+          (List.range is.length))) (n := r) (by simpa using hr))
+    simp only [List.getElem_map, List.getElem_range, Bool.and_eq_true, decide_eq_true_eq] at this
+    rw [idxOf_argsortList _ (by simpa using hr)] at this
+    exact this
+  · rename_i hall
+    simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
+    intro h
+    apply hall
+    rw [List.all_eq_true]
+    intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hy
+    rw [List.mem_range] at hr
+    have := h r hr
+    rw [idxOf_argsortList _ (by simpa using hr)]
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    exact this
 
 /-- The shape of `insert` at a list of positions other than a single one: the shape of `a`, with one
 more entry along the axis per position. -/
