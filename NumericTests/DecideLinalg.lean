@@ -13,11 +13,13 @@ import Numeric
 The products and the creation functions whose code is a `*Impl` twin are specifications that the
 kernel evaluates (`AGENTS.md`, "Specifications with a `@[csimp]` twin"). These checks evaluate them
 by `decide +kernel` on small integer arrays, as `NumericTests/Decide.lean` does, then the exposed
-compositions of them: `matmul?`, `tensordot?`, `dot?`, `inner?`, `vecdot?`, `meshgrid`, `tril?`, ….
+compositions of them (`NumericTests/SpecReview/Linalg.lean`): `matmul?`, `tensordot?`, `dot?`,
+`inner?`, `vecdot?`, `meshgrid`, `tril?`, ….
 
-Some compositions evaluate only in part: the vector cases of `matmul?` go through `reshape?`, `vdot?`
-through `ravel`, the 0-dimensional cases of `dot?` and `inner?` through `zipWith?`, none of which is
-exposed; the length of `arange?` is computed with `Float.ceil`, which the kernel does not evaluate.
+Some compositions evaluate only in part: the vector cases of `matmul?` go through `reshape?`,
+`vdot?` through `ravel`, the 0-dimensional cases of `dot?` and `inner?` through `zipWith?`, none of
+which is exposed; the length of `arange?` is computed with `Float.ceil`, which the kernel does not
+evaluate.
 -/
 
 open Numeric
