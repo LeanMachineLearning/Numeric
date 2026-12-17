@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Nat
 public import Numeric.NDArray.Broadcast
 public import Numeric.Complex
 public import Numeric.Spec.NDArray.Broadcast
@@ -56,24 +57,6 @@ open Shape
 namespace Storage
 
 variable {α : Type u} [Storage α]
-
-theorem uint32_toNat_add {x y : UInt32} (h : x.toNat + y.toNat < UInt32.size) :
-    (x + y).toNat = x.toNat + y.toNat := by
-  rw [UInt32.toNat_add, Nat.mod_eq_of_lt h]
-
-theorem uint32_toNat_add_one {x : UInt32} (h : x.toNat + 1 < UInt32.size) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [uint32_toNat_add (by rw [UInt32.toNat_one]; exact h), UInt32.toNat_one]
-
-theorem uint32_toNat_toUInt64_add (x : UInt32) (c : UInt64) (hc : c.toNat < UInt32.size) :
-    (x.toUInt64 + c).toNat = x.toNat + c.toNat := by
-  have := x.toNat_lt_size
-  rw [UInt64.toNat_add, UInt32.toNat_toUInt64, Nat.mod_eq_of_lt]
-  simp only [UInt32.size] at *
-  lia
-
-theorem uint32_toNat_toUInt32 {m : Nat} (h : m < UInt32.size) : m.toUInt32.toNat = m :=
-  UInt32.toNat_ofNat_of_lt' h
 
 /-- The loop of a dot product with `UInt32` counters: for the steps `k, …, n - 1`, adds
 `a[ia] * b[ib]` to the accumulator `c`, then moves `ia` by one and `ib` by `qU`. Started at `k = 0`
@@ -150,19 +133,6 @@ termination_by n - k.toNat
 decreasing_by
   have := nU.toNat_lt_size
   rw [uint32_toNat_add_one (by lia)]
-  lia
-
-theorem uint32_toNat_toUInt64_add_mul (x y : UInt32) (c : UInt64) (hc : c.toNat ≤ 3) :
-    (x.toUInt64 + c * y.toUInt64).toNat = x.toNat + c.toNat * y.toNat := by
-  have hx := x.toNat_lt_size
-  have hy := y.toNat_lt_size
-  have hcy : c.toNat * y.toNat ≤ 3 * y.toNat := Nat.mul_le_mul_right _ hc
-  have hm : (c * y.toUInt64).toNat = c.toNat * y.toNat := by
-    rw [UInt64.toNat_mul, UInt32.toNat_toUInt64, Nat.mod_eq_of_lt]
-    simp only [UInt32.size] at *
-    lia
-  rw [UInt64.toNat_add, UInt32.toNat_toUInt64, hm, Nat.mod_eq_of_lt]
-  simp only [UInt32.size] at *
   lia
 
 /-- Four dot products sharing the column of `b`: the loop of `dot1Loop` for the rows `ia`,
@@ -267,14 +237,6 @@ decreasing_by
 
 instance (a b : Buf α) (n q : Nat) : Decidable (MatmulSmall a b n q) := by
   unfold MatmulSmall; exact inferInstance
-
-theorem add_mul_lt {X Y m i : Nat} (hX : X < Y) (hi : i < m) : X * m + i < Y * m := by
-  have : (X + 1) * m ≤ Y * m := Nat.mul_le_mul_right _ hX
-  rw [Nat.succ_mul] at this
-  lia
-
-theorem lt_uint32_of_lt {m s : Nat} (h : m < s) (hs : s ≤ UInt32.size) : m < UInt32.size :=
-  Nat.lt_of_lt_of_le h hs
 
 /-- Appends to `out` the row of `q` entries whose entry `l` is
 `Fin.foldl n (fun acc k => acc + a[ao + k] * b[bo + k * q + l]) 0`: four entries at a time with

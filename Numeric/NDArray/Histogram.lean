@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Array
 public import Numeric.Cast
 public import Numeric.NDArray.Search
 public import Numeric.NDArray.Creation
@@ -36,13 +37,6 @@ public section
 universe u
 
 namespace Numeric
-
-theorem size_foldl_of_size {β γ : Type} (xs : List β) (step : Array γ → β → Array γ)
-    (h : ∀ acc b, (step acc b).size = acc.size) (init : Array γ) :
-    (xs.foldl step init).size = init.size := by
-  induction xs generalizing init with
-  | nil => rfl
-  | cons b xs ih => rw [List.foldl_cons, ih, h]
 
 /-- The number of occurrences of each value `v < len` in `xs`, computed in one pass
 (`getElem_counts`). -/

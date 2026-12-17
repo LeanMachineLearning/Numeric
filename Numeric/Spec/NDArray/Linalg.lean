@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Linalg
 import all Numeric.NDArray.Linalg
 import Numeric.NDArray.Join
@@ -53,7 +54,6 @@ their code needs, are in `Numeric.NDArray.Linalg`. Each entry of a product is a 
 -/
 
 public section
-
 
 universe u
 
@@ -138,9 +138,6 @@ theorem dot1Loop_eq [Add α] [Mul α] (a b : Buf α) (n : Nat) (nU qU : UInt32) 
     · congr 2
       · exact get_congr (by rw [hia (by lia)]; simp) _ _
       · exact get_congr (by rw [hib (by lia)]; simp) _ _
-
-theorem add_lt_of_add_three_lt {x s : Nat} (j : Nat) (hj : j ≤ 3) (h : x + 3 < s) : x + j < s := by
-  lia
 
 /-- `dot4Loop` from the step `k` appends the four sums of `dot1Loop_eq` for the columns `bo`, …,
 `bo + 3` of `b`. -/
@@ -233,12 +230,6 @@ theorem toArray_fold_append {w : Nat} : ∀ (m : Nat) (step : (i : Nat) → i < 
       congr 1
       · exact hq.symm
       · exact Fin.ext hl.symm
-
-omit [Storage α] in
-theorem push4_eq_append (xs : Array α) (x0 x1 x2 x3 : α) :
-    (((xs.push x0).push x1).push x2).push x3 = xs ++ #[x0, x1, x2, x3] := by
-  simp only [← Array.append_singleton, Array.append_assoc]
-  rfl
 
 /-- `pack4Loop` from the step `k` appends the four entries of the columns `bo`, …, `bo + 3` of `b`
 in each of the `m` remaining rows. -/
@@ -460,12 +451,6 @@ theorem toArray_matmulRowPacked [Add α] [Mul α] [Zero α] (a b pk : Buf α) (n
       | exact hget cb hcb k k.isLt 1 (by decide) _ _
       | exact hget cb hcb k k.isLt 2 (by decide) _ _
       | exact hget cb hcb k k.isLt 3 (by decide) _ _
-
-theorem row_lt_of_lt {s ao n k : Nat} (ha : ∀ k < n, ao + 3 * n + k < s) {r : Nat} (hr : r ≤ 3)
-    (hk : k < n) : ao + r * n + k < s := by
-  have := ha k hk
-  have : r * n ≤ 3 * n := Nat.mul_le_mul_right n hr
-  lia
 
 /-- `dot4RowsLoop` from the step `k` appends the four sums of `dot1Loop_eq` for the rows `ao`,
 `ao + n`, `ao + 2 * n` and `ao + 3 * n` of `a`. -/
@@ -1279,23 +1264,6 @@ section
 
 open NDArray
 
-theorem length_erase_range {n p : Nat} (hp : p < n) : ((List.range n).erase p).length = n - 1 := by
-  rw [List.erase_range]; simp; lia
-
-theorem getElem_erase_range {n p k : Nat} (hp : p < n) (hk : k < ((List.range n).erase p).length) :
-    ((List.range n).erase p)[k] = if k < p then k else k + 1 := by
-  have hk' : k < n - 1 := by rwa [length_erase_range hp] at hk
-  simp only [List.erase_range, Nat.min_eq_right (Nat.le_of_lt hp)]
-  rw [List.getElem_append]
-  split
-  · rename_i h
-    simp only [List.length_range] at h
-    simp [h]
-  · rename_i h
-    simp only [List.length_range] at h
-    simp only [List.getElem_range', List.length_range, Nat.one_mul, h, ↓reduceIte]
-    lia
-
 theorem isPermutation_cons_erase_range {n p : Nat} (hp : p < n) :
     IsPermutation (p :: (List.range n).erase p) n :=
   (List.perm_cons_erase (List.mem_range.2 hp)).symm
@@ -1414,11 +1382,6 @@ theorem tdFreeShape_singleton {s : Shape} {p : Nat} (hp : p < s.length) :
 theorem unflattenIndex_singleton (m t : Nat) : unflattenIndex [m] t = [t] := by
   simp
 
-/-- A fold over `Fin n` does not depend on how `n` is written. -/
-theorem foldl_fin_congr {γ : Type u} {n m : Nat} (e : n = m) (f : γ → Fin m → γ) (init : γ) :
-    Fin.foldl n (fun acc k => f acc (k.cast e)) init = Fin.foldl m f init := by
-  subst e; rfl
-
 end
 
 namespace NDArray
@@ -1502,16 +1465,6 @@ theorem getElem_tensordotAxes?_singleton [Add α] [Mul α] [Zero α] {a b c : ND
 end NDArray
 
 /-! ### Moving an axis to the end -/
-
-theorem insertIdx_eq_append {i : List Nat} {m : Nat} (h : i.length = m) (x : Nat) :
-    i.insertIdx m x = i ++ [x] := by
-  subst h; exact List.insertIdx_length_self
-
-theorem erase_range_append_last {n : Nat} (hn : n ≠ 0) :
-    (List.range n).erase (n - 1) ++ [n - 1] = List.range n := by
-  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by lia⟩
-  rw [List.erase_range, Nat.add_sub_cancel, Nat.min_eq_right (by lia),
-    show m + 1 - (m + 1) = 0 by lia, List.range'_zero, List.append_nil, List.range_succ]
 
 namespace NDArray
 
@@ -1640,12 +1593,6 @@ theorem matmulND?_eq_none_of_broadcast [Add α] [Mul α] [Zero α] {a b : NDArra
 end NDArray
 
 /-! ### `vecdot` -/
-
-theorem insertIdx_append_singleton (l : List Nat) (x y : Nat) :
-    (l ++ [x]).insertIdx l.length y = l ++ [y, x] := by
-  induction l with
-  | nil => rfl
-  | cons z l ih => simp [ih]
 
 theorem unflattenIndex_append_single {s : Shape} {I : List Nat} (hI : InBounds I s) {n k : Nat}
     (hk : k < n) : unflattenIndex (s ++ [n]) (flatIndex s I * n + k) = I ++ [k] := by

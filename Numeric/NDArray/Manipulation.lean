@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.Affine
 public import Numeric.Spec.NDArray.Affine
 import all Numeric.NDArray.Affine
@@ -66,13 +67,6 @@ theorem IsPermutation.mem {p : List Nat} {n : Nat} (h : IsPermutation p n) {m : 
 theorem IsPermutation.nodup {p : List Nat} {n : Nat} (h : IsPermutation p n) : p.Nodup :=
   List.nodup_range.perm h.symm
 
-theorem _root_.List.Perm.sum_int {l₁ l₂ : List Int} (h : l₁.Perm l₂) : l₁.sum = l₂.sum := by
-  induction h with
-  | nil => rfl
-  | cons x _ ih => simp [ih]
-  | swap x y l => simp; lia
-  | trans _ _ ih₁ ih₂ => rw [ih₁, ih₂]
-
 /-- `dot` as a sum over positions. -/
 theorem dot_eq_sum : ∀ (j : List Nat) (cs : List Int), j.length = cs.length →
     dot j cs = ((List.range j.length).map fun m => (j.getD m 0 : Int) * cs.getD m 0).sum
@@ -107,18 +101,6 @@ variable {α : Type u} [Storage α]
 
 end NDArray
 
-theorem take_append_getElem_cons_drop {β : Type u} (s : List β) {k : Nat} (hk : k < s.length) :
-    s.take k ++ s[k] :: s.drop (k + 1) = s := by
-  rw [← List.drop_eq_getElem_cons hk, List.take_append_drop]
-
-theorem insertIdx_eq_take_cons_drop {β : Type u} {x : β} :
-    ∀ {l : List β} {k : Nat}, k ≤ l.length → l.insertIdx k x = l.take k ++ x :: l.drop k
-  | l, 0, _ => by simp [List.insertIdx_zero]
-  | a :: l, k + 1, h => by
-    rw [List.insertIdx_succ_cons, insertIdx_eq_take_cons_drop (by simp at h; lia)]
-    simp
-  | [], _ + 1, h => by simp at h
-
 theorem size_take_mul_drop {s : Shape} {k : Nat} (hk : k < s.length) :
     size (s.take k) * (s[k] * size (s.drop (k + 1))) = size s := by
   conv => rhs; rw [← take_append_getElem_cons_drop s hk]
@@ -127,10 +109,6 @@ theorem size_take_mul_drop {s : Shape} {k : Nat} (hk : k < s.length) :
 theorem size_gatherAxis {s mid t : Shape} {k : Nat} (ht : t = s.take k ++ (mid ++ s.drop (k + 1))) :
     t.size = size (s.take k) * (size mid * size (s.drop (k + 1))) := by
   rw [ht, size_append, size_append]
-
-theorem gatherAxis_off_bound {x n B : Nat} (hx : x < n) : x * B + B ≤ n * B := by
-  have := Nat.mul_le_mul_right B (Nat.succ_le_of_lt hx)
-  rwa [Nat.succ_mul] at this
 
 namespace NDArray
 

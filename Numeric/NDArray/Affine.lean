@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Nat
 public import Numeric.NDArray.Basic
 public import Numeric.Spec.NDArray.Basic
 
@@ -110,22 +111,6 @@ theorem inBounds_dropLast_append {t : Shape} {j : List Nat} (h : t ≠ []) (hj :
   have hlen : j.dropLast.length = t.dropLast.length := by simp [hl]
   exact ⟨hj'.append_left hlen, (hj'.append_right hlen).1, hjsplit⟩
 
-theorem div_of_mul_add {q K r : Nat} (hr : r < K) : (q * K + r) / K = q := by
-  rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt hr, Nat.zero_add]
-
-theorem mod_of_mul_add {q K r : Nat} (hr : r < K) : (q * K + r) % K = r := by
-  rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hr]
-
-/-- A block of `len` entries starting at `p * S + o`, in a buffer of at least `P * S` entries, with
-`p < P` and `o + len ≤ S`, is inside the buffer. -/
-theorem slab_bound {P S p o len n : Nat} (hS : P * S ≤ n) (hp : p < P) (ho : o + len ≤ S) :
-    p * S + o + len ≤ n := by
-  have h := Nat.mul_le_mul_right S (Nat.succ_le_of_lt hp)
-  rw [Nat.succ_mul] at h
-  generalize p * S = x at *
-  generalize P * S = y at *
-  lia
-
 namespace Storage
 
 universe u
@@ -148,11 +133,6 @@ theorem toArray_appendSlice (acc src : Buf α) (start len : Nat) (h : start + le
     simp [Array.ofFn_succ]
   · simp only [ufold_eq_fold, get_eq']
     exact toArray_fold_push' len _ acc
-
-theorem dep_congr {β : Type u} {n K : Nat} (A : (q : Nat) → q < n → (r : Nat) → r < K → β)
-    {q q' r r' : Nat} (hq : q < n) (hq' : q' < n) (hr : r < K) (hr' : r' < K) (h₁ : q = q')
-    (h₂ : r = r') : A q hq r hr = A q' hq' r' hr' := by
-  subst h₁ h₂; rfl
 
 /-- A fold whose steps each append `K` entries appends them all, in order. -/
 theorem toArray_fold_chunks {K : Nat} : ∀ (n : Nat) (step : (q : Nat) → q < n → Buf α → Buf α)

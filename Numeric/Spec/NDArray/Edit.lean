@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.Edit
 public import Numeric.Spec.NDArray.AdvancedIndex
 public import Numeric.Spec.NDArray.Join
@@ -97,7 +98,6 @@ theorem getElem_keepIndices (keep : List Nat) (r : Nat) (h : InBounds [r] (keepI
   rw [NDArray.getElem_eq_toArray]
   simp [keepIndices, NDArray.toArray_ofArray, flatIndex]
 
-
 /-! ### `insert` -/
 
 /-- The source of position `p` of the result of `insert`: `N + r` for the last inserted value `r`
@@ -162,55 +162,11 @@ theorem lastIdxOf?_append_singleton (p x : Nat) (l : List Nat) :
 
 /-! ### Ranks in a stable sort -/
 
-theorem getD_eq_getElem_of_lt {β : Type u} {l : List β} {i : Nat} {d : β} (h : i < l.length) :
-    l.getD i d = l[i] := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h, Option.getD_some]
-
 /-- The rank of entry `j` of `xs` in a stable sort: the number of entries smaller than `xs[j]`, plus
 the number of earlier entries equal to it. -/
 @[expose] def stableRank (xs : List Int) (j : Nat) : Nat :=
   ((List.range xs.length).filter fun j' =>
     xs.getD j' 0 < xs.getD j 0 ∨ (xs.getD j' 0 = xs.getD j 0 ∧ j' < j)).length
-
-theorem idxOf_lt_of_pair_sublist {x y : Nat} : {l : List Nat} → l.Nodup → [x, y].Sublist l →
-    l.idxOf x < l.idxOf y
-  | [], _, h => by simp at h
-  | a :: l, hnd, h => by
-    have ha : a ∉ l := (List.nodup_cons.1 hnd).1
-    cases h with
-    | cons _ h =>
-      have hx : x ∈ l := h.subset (by simp)
-      have hy : y ∈ l := h.subset (by simp)
-      have hxa : a ≠ x := fun e => ha (e ▸ hx)
-      have hya : a ≠ y := fun e => ha (e ▸ hy)
-      simp only [List.idxOf_cons, beq_iff_eq, hxa, hya, ↓reduceIte]
-      have := idxOf_lt_of_pair_sublist (List.nodup_cons.1 hnd).2 h
-      lia
-    | cons_cons _ h =>
-      have hy : y ∈ l := h.subset (by simp)
-      have hya : x ≠ y := fun e => ha (e ▸ hy)
-      simp only [List.idxOf_cons, beq_iff_eq, hya, ↓reduceIte, BEq.rfl]
-      lia
-
-theorem take_idxOf_eq_filter : {l : List Nat} → l.Nodup → (c : Nat) →
-    l.take c = l.filter fun x => l.idxOf x < c
-  | [], _, _ => by simp
-  | a :: l, hnd, 0 => by
-    simp only [List.take_zero]
-    symm
-    rw [List.filter_eq_nil_iff]
-    intro x _
-    simp
-  | a :: l, hnd, c + 1 => by
-    have ha : a ∉ l := (List.nodup_cons.1 hnd).1
-    simp only [List.take_succ_cons, List.filter_cons, List.idxOf_cons_self, Nat.zero_lt_succ,
-      decide_true, ↓reduceIte, List.cons.injEq, true_and]
-    rw [take_idxOf_eq_filter (List.nodup_cons.1 hnd).2 c]
-    apply List.filter_congr
-    intro x hx
-    have hxa : a ≠ x := fun e => ha (e ▸ hx)
-    simp only [List.idxOf_cons, beq_iff_eq, hxa, ↓reduceIte, decide_eq_decide]
-    lia
 
 /-- `argsortList` is a stable sort: the position of `j` in it is its rank `stableRank`. -/
 theorem idxOf_argsortList (xs : List Int) {j : Nat} (hj : j < xs.length) :
@@ -332,31 +288,6 @@ theorem getElem_of_lastIdxOf?_eq_some {p r : Nat} {pos : List Nat}
     (h : NDArray.lastIdxOf? p pos = some r) : pos[r]'(lt_of_lastIdxOf?_eq_some h) = p :=
   (lastIdxOf?_eq_some_iff.1 h).2.1
 
-/-- For distinct positions in `[0, N + pos.length)`, the positions below `p` that are not among them
-number fewer than `N` when `p` is not among them either. -/
-theorem length_filter_range_not_mem_lt {N p : Nat} {pos : List Nat} (hnd : pos.Nodup)
-    (hpos : ∀ q ∈ pos, q < N + pos.length) (hp : p < N + pos.length) (hpn : p ∉ pos) :
-    ((List.range p).filter fun q => q ∉ pos).length < N := by
-  have hperm : ((List.range (N + pos.length)).filter fun q => q ∈ pos).Perm pos := by
-    apply (List.perm_ext_iff_of_nodup (List.nodup_range.filter _) hnd).2
-    intro q
-    simp only [List.mem_filter, List.mem_range, decide_eq_true_eq]
-    exact ⟨fun h => h.2, fun h => ⟨hpos q h, h⟩⟩
-  have htot := List.length_eq_countP_add_countP (fun q => decide (q ∈ pos))
-    (l := List.range (N + pos.length))
-  rw [List.countP_eq_length_filter, List.countP_eq_length_filter, hperm.length_eq,
-    List.length_range] at htot
-  have hsub : ((List.range (p + 1)).filter fun q => q ∉ pos).Sublist
-      ((List.range (N + pos.length)).filter fun q => ¬ decide (q ∈ pos)) := by
-    have := (List.range_sublist.2 (show p + 1 ≤ N + pos.length by lia)).filter
-      (fun q => decide (q ∉ pos))
-    simpa using this
-  have hlen := hsub.length_le
-  rw [List.range_succ, List.filter_append] at hlen
-  simp [hpn] at hlen
-  simp only [decide_not, decide_eq_true_eq] at htot hlen ⊢
-  lia
-
 theorem insertSource_lt {N p : Nat} {pos : List Nat} (hp : p < N + pos.length) :
     insertSource N pos p < N + pos.length := by
   unfold insertSource
@@ -385,31 +316,6 @@ theorem insertSource_of_not_mem {N p : Nat} {pos : List Nat} (hp : p ∉ pos) :
     insertSource N pos p = if pos.Nodup then ((List.range p).filter fun q => q ∉ pos).length else 0 := by
   unfold insertSource
   rw [lastIdxOf?_eq_none_iff.2 hp]
-
-/-- When the distinct positions all lie below `p`, the positions below `p` that are not among them
-number `p` minus their number. -/
-theorem length_filter_range_not_mem_eq {p : Nat} {pos : List Nat} (hnd : pos.Nodup)
-    (hpos : ∀ q ∈ pos, q < p) : ((List.range p).filter fun q => q ∉ pos).length = p - pos.length := by
-  have hperm : ((List.range p).filter fun q => q ∈ pos).Perm pos := by
-    apply (List.perm_ext_iff_of_nodup (List.nodup_range.filter _) hnd).2
-    intro q
-    simp only [List.mem_filter, List.mem_range, decide_eq_true_eq]
-    exact ⟨fun h => h.2, fun h => ⟨hpos q h, h⟩⟩
-  have htot := List.length_eq_countP_add_countP (fun q => decide (q ∈ pos)) (l := List.range p)
-  rw [List.countP_eq_length_filter, List.countP_eq_length_filter, hperm.length_eq,
-    List.length_range] at htot
-  simp only [decide_not, decide_eq_true_eq] at htot ⊢
-  lia
-
-theorem mem_map_range_add {idx m p : Nat} :
-    p ∈ (List.range m).map (idx + ·) ↔ idx ≤ p ∧ p < idx + m := by
-  simp only [List.mem_map, List.mem_range]
-  constructor
-  · rintro ⟨q, hq, rfl⟩; lia
-  · rintro ⟨h1, h2⟩; exact ⟨p - idx, by lia, by lia⟩
-
-theorem nodup_map_range_add (idx m : Nat) : ((List.range m).map (idx + ·)).Nodup :=
-  List.pairwise_map.2 (List.nodup_range.imp fun h e => h (Nat.add_left_cancel e))
 
 /-- The source of position `p` of the result of `insert` at the consecutive positions
 `idx, …, idx + m - 1`: `p` before them, the value `p - idx` among them, `p - m` after them. -/
@@ -514,7 +420,6 @@ theorem deleteMask?_eq (a : NDArray α) (mask : List Bool) {ax : Int} {k : Nat}
   rw [deleteTarget_some a h]
   simp only [Option.bind_eq_bind, Option.bind_some, hm, ↓reduceDIte]
 
-
 /-- `insertAssemble` is the `take`, along the axis, of the concatenation of `a` and the values, at
 the positions `insertTable`. -/
 theorem insertAssemble_eq (arr V c : NDArray α) (k : Nat) (pos : List Nat)
@@ -527,15 +432,6 @@ theorem insertAssemble_eq (arr V c : NDArray α) (k : Nat) (pos : List Nat)
   simp only [Option.bind_eq_bind, Option.bind_some, hk, h, ↓reduceDIte]
 
 /-! ### Concatenating two arrays -/
-
-theorem set_getD_self (j : List Nat) (k : Nat) : j.set k (j.getD k 0) = j := by
-  by_cases hk : k < j.length
-  · rw [getD_eq_getElem' hk, List.set_getElem_self]
-  · exact List.set_eq_of_length_le (by lia)
-
-theorem getD_set_self {j : List Nat} {k : Nat} (hk : k < j.length) (x : Nat) :
-    (j.set k x).getD k 0 = x := by
-  rw [getD_eq_getElem' (by simpa using hk), List.getElem_set_self]
 
 /-- A valid multi-index of `s.set k M` whose coordinate `k` is replaced by a position of the axis `k`
 of `s` is a valid multi-index of `s`. -/
@@ -795,7 +691,6 @@ theorem getElem_of_insertValues {v V : NDArray α} {block : Shape} (h : insertVa
 theorem ndim_reshape_eq (v : NDArray α) (t : Shape) (h : t.size = v.shape.size) :
     (v.reshape t h).ndim = t.length := by
   rw [ndim, shape_reshape]
-
 
 theorem moveaxisPerm_zero (D k : Nat) :
     moveaxisPerm D 0 k = (List.range' 1 (D - 1)).insertIdx k 0 := by

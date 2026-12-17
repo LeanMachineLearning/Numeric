@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.Join
 import all Numeric.NDArray.Join
 public import Numeric.Spec.NDArray.Broadcast
@@ -45,31 +46,11 @@ their code needs, are in `Numeric.NDArray.Join`.
 
 public section
 
-
 universe u
 
 namespace Numeric
 
 open Shape
-
-/-- Replacing a coordinate is removing it and inserting the new one. -/
-theorem eraseIdx_insertIdx_eq_set {β : Type u} {j : List β} {axis : Nat} (h : axis < j.length) (x : β) :
-    (j.eraseIdx axis).insertIdx axis x = j.set axis x := by
-  apply List.ext_getElem
-  · simp [List.length_insertIdx, List.length_eraseIdx_of_lt h]; lia
-  · intro k h1 h2
-    simp only [List.getElem_insertIdx, List.getElem_eraseIdx, List.getElem_set]
-    split
-    · split
-      · lia
-      · rfl
-    · split
-      · rename_i h3 h4; simp only [h4, ↓reduceIte]
-      · split
-        · lia
-        · split
-          · lia
-          · congr 1; lia
 
 /-- Position `i` of the concatenation is position `(locate ns i).2` of piece `(locate ns i).1`. -/
 theorem locate_spec : {ns : List Nat} → {i : Nat} → i < ns.sum →
@@ -145,9 +126,6 @@ theorem flatIndex_take_one_drop {j : List Nat} {k n : Nat} (h : k < j.length) :
   simp only [List.take_succ_cons, List.take_zero, flatIndex_cons_cons, size_nil, Nat.mul_one,
     flatIndex_nil_left, Nat.add_zero]
 
-theorem getD_eq_getElem' {j : List Nat} {k : Nat} (h : k < j.length) : j.getD k 0 = j[k] := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h, Option.getD_some]
-
 /-- `getOrPanic` of a value is that value: the `!` versions agree with the `?` versions where these
 succeed. -/
 @[simp] theorem getOrPanic_some {β : Type u} [Inhabited β] (b : β) (msg : String) :
@@ -162,12 +140,6 @@ theorem rowEntry_congr {P p : Nat} (hp : p < P) (srcs : List (Storage.RowSrc α 
     (hr : r < (srcs.map (·.len)).sum) (hr' : r' < (srcs.map (·.len)).sum) (e : r = r') :
     Storage.rowEntry p hp srcs r hr = Storage.rowEntry p hp srcs r' hr' := by
   subst e; rfl
-
-theorem concat_entry_lt {P p S x B b n : Nat} (hp : p < P) (hn : P * (n * B) ≤ S) (hx : x < n)
-    (hb : b < B) : p * (n * B) + (x * B + b) < S := by
-  have h1 := gatherAxis_off_bound (B := B) hx
-  have h2 := slab_bound (o := x * B + b) (len := 1) hn hp (by lia)
-  lia
 
 theorem rowEntry_rowSrcs_concat {P B axis p : Nat} (hp : p < P) {b : Nat} (hb : b < B) :
     ∀ (as : List (NDArray α)) (hle : ∀ a ∈ as, P * (a.shape.getD axis 0 * B) ≤ a.shape.size)
@@ -671,11 +643,6 @@ theorem tileViewSource_tileSplit : (ns : Shape) → (j : List Nat) → j.length 
   | [], [], _ => rfl
   | [], _ :: _, h => by simp at h
   | _ :: _, [], h => by simp at h
-
-theorem zipWith_mod_replicate_one : (j : List Nat) →
-    List.zipWith (· % ·) j (List.replicate j.length 1) = List.replicate j.length 0
-  | [] => rfl
-  | x :: j => by simp [List.replicate_succ, zipWith_mod_replicate_one j, Nat.mod_one]
 
 theorem flatIndex_replicate_zero (k : Nat) :
     flatIndex (List.replicate k 1) (List.replicate k 0) = 0 := by
@@ -1506,50 +1473,11 @@ theorem getElem?_foldl_insertIdx_of_mem : ∀ (ps : List (Nat × β)) (base : Li
       simp [hp]
     · exact getElem?_foldl_insertIdx_of_mem ps _ (by rw [hl]; exact h.tail) q hq
 
-/-- Inserting an entry that the filter rejects does not change the filtered list. -/
-theorem filter_insertIdx_of_not {q : β → Bool} {x : β} (hx : q x = false) (l : List β) (i : Nat) :
-    (l.insertIdx i x).filter q = l.filter q := by
-  by_cases hi : i ≤ l.length
-  · rw [insertIdx_eq_take_cons_drop hi, List.filter_append, List.filter_cons, hx]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [← List.filter_append, List.take_append_drop]
-  · rw [List.insertIdx_of_length_lt (by lia)]
-
-/-- Inserting entries that the filter rejects does not change the filtered list. -/
-theorem filter_foldl_insertIdx {q : β → Bool} : ∀ (ps : List (Nat × β)) (base : List β),
-    (∀ p ∈ ps, q p.2 = false) →
-    (ps.foldl (fun l p => l.insertIdx p.1 p.2) base).filter q = base.filter q
-  | [], _, _ => rfl
-  | p :: ps, base, h => by
-    simp only [List.foldl_cons]
-    rw [filter_foldl_insertIdx ps _ (fun r hr => h r (List.mem_cons_of_mem _ hr)),
-      filter_insertIdx_of_not (h p List.mem_cons_self)]
-
 end InsertIdx
 
 /-! ### `moveaxesPerm` -/
 
 namespace NDArray
-
-/-- In a strictly increasing list of numbers below `n`, the entry `k` leaves room for the
-`length - k` entries from it on. -/
-theorem getElem_add_le_of_pairwise_lt {l : List Nat} {n : Nat} (hl : l.Pairwise (· < ·))
-    (hn : ∀ x ∈ l, x < n) (k : Nat) (hk : k < l.length) : l[k] + (l.length - k) ≤ n := by
-  have step : ∀ j, (hj : k + j < l.length) → l[k] + j ≤ l[k + j] := by
-    intro j
-    induction j with
-    | zero => intro _; simp
-    | succ j ih =>
-      intro hj
-      have h1 := ih (by lia)
-      have h2 : l[k + j] < l[k + j + 1] :=
-        List.pairwise_iff_getElem.1 hl (k + j) (k + j + 1) (by lia) hj (by lia)
-      have e : k + (j + 1) = k + j + 1 := by lia
-      simp only [e]
-      lia
-  have h1 := step (l.length - 1 - k) (by lia)
-  have h2 := hn _ (List.getElem_mem (show k + (l.length - 1 - k) < l.length by lia))
-  lia
 
 /-- The pairs of destinations and sources of `moveaxesPerm`, sorted by destination. -/
 abbrev moveaxesPairs (src dst : List Nat) : List (Nat × Nat) :=

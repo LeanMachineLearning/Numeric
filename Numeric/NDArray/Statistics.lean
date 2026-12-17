@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Nat
 public import Numeric.NDArray.Reduce
 public import Numeric.Spec.NDArray.Reduce
 public import Numeric.NDArray.Elementwise
@@ -109,12 +110,6 @@ NaN and `b` is not. -/
 end Scalar
 
 /-! ### Kernels of the cumulative folds -/
-
-theorem scan_bound {o outer L inner x len : Nat} (ho : o < outer) (h : x + len ≤ L) :
-    (o * L + x) * inner + len * inner ≤ outer * L * inner := by
-  rw [← Nat.add_mul]
-  apply Nat.le_trans (Nat.mul_le_mul_right inner (show o * L + x + len ≤ o * L + L by lia))
-  exact Nat.mul_le_mul_right inner (mul_add_le_mul_of_lt ho)
 
 namespace Storage
 

@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.AdvancedIndex
 import all Numeric.NDArray.AdvancedIndex
 public import Numeric.Spec.NDArray.Search
@@ -44,7 +45,6 @@ their code needs, are in `Numeric.NDArray.AdvancedIndex`.
 -/
 
 public section
-
 
 universe u v
 
@@ -1130,12 +1130,6 @@ theorem length_nonzeroIndicesBy_of_size_eq_zero {mask : NDArray Bool} (h : mask.
   · exact h0
   · have := maskPositions_lt mask 0 hpos
     lia
-
-theorem all_zip_self (m : List Nat) :
-    (List.zip m m).all (fun (x : Nat × Nat) => x.1 == x.2 || x.2 == 0) = true := by
-  induction m with
-  | nil => rfl
-  | cons k m ih => simp [ih]
 
 /-- Boolean-mask indexing succeeds exactly when the mask is compatible with the leading axes of `a`
 (`maskCompatible`: each axis of the mask has the length of the axis of `a`, or length `0`). -/

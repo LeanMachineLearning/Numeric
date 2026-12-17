@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Sort
 import all Numeric.NDArray.Sort
 public import Numeric.Spec.NDArray.Join
@@ -37,7 +38,6 @@ their code needs, are in `Numeric.NDArray.Sort`.
 -/
 
 public section
-
 
 universe u v
 
@@ -88,10 +88,6 @@ section Lists
 
 variable {α : Type u} (le : α → α → Bool) (l : List α)
 
-theorem map_fst_mergeSort_zipIdx :
-    (l.zipIdx.mergeSort fun p q => le p.1 q.1).map (·.1) = l.mergeSort le := by
-  rw [List.map_mergeSort (s := le) (fun _ _ _ _ => rfl), List.zipIdx_map_fst]
-
 /-- The positions given by `argsortList` are a permutation of the positions of `l`. -/
 theorem argsortList_perm : (argsortList le l).Perm (List.range l.length) := by
   unfold argsortList
@@ -104,11 +100,6 @@ theorem argsortList_lt {k : Nat} (hk : k < (argsortList le l).length) :
   have := (argsortList_perm le l).subset (List.getElem_mem hk)
   simpa using this
 
-theorem getElem_snd_of_mem_zipIdx {l : List α} {p : α × Nat} (h : p ∈ l.zipIdx) :
-    ∃ hp : p.2 < l.length, l[p.2] = p.1 := by
-  obtain ⟨x, i⟩ := p
-  exact ⟨(List.mem_zipIdx' h).1, (List.mem_zipIdx' h).2.symm⟩
-
 /-- The entry of `l` at the `k`-th position given by `argsortList` is the `k`-th entry of the sorted
 list. -/
 theorem getElem_getElem_argsortList {k : Nat} (hk : k < (argsortList le l).length) :
@@ -118,15 +109,6 @@ theorem getElem_getElem_argsortList {k : Nat} (hk : k < (argsortList le l).lengt
   simp only [argsortList, List.getElem_map]
   rw [h]
   simp only [← map_fst_mergeSort_zipIdx le l, List.getElem_map]
-
-/-- Two entries of a list, in order, form a sublist. -/
-theorem pair_sublist {β : Type v} (l : List β) {p q : Nat} (hpq : p < q) (hq : q < l.length) :
-    [l[p], l[q]].Sublist l := by
-  have hp : l[p] ∈ l.take q := List.mem_take_iff_getElem.2 ⟨p, by grind, rfl⟩
-  have h2 : [l[q]].Sublist (l.drop q) := by
-    rw [List.drop_eq_getElem_cons hq]; exact (List.nil_sublist _).cons_cons _
-  have := (List.singleton_sublist.2 hp).append h2
-  simpa [List.take_append_drop] using this
 
 /-- `argsortList` is stable: when `p < q` and `l[p]` comes before `l[q]` for `le` (for instance,
 when they compare as equal), position `p` comes before position `q`. -/
@@ -142,41 +124,6 @@ theorem sublist_argsortList (trans : ∀ a b c : α, le a b → le b c → le a 
 end Lists
 
 /-! ### Sorting buffers -/
-
-/-- `List.mergeSort` splits a list of at least two entries after its first `(n + 1) / 2` entries. -/
-theorem mergeSort_eq_merge_take_drop {α : Type u} (le : α → α → Bool) (l : List α) :
-    l.mergeSort le = List.merge ((l.take ((l.length + 1) / 2)).mergeSort le)
-      ((l.drop ((l.length + 1) / 2)).mergeSort le) le := by
-  conv => lhs; rw [← List.take_append_drop ((l.length + 1) / 2) l]
-  exact List.mergeSort_append _ _ (by simp; lia) (by simp; lia)
-
-theorem mergeSort_three {α : Type u} (le : α → α → Bool) (x y z : α) : [x, y, z].mergeSort le =
-    if le x y then (if le x z then (if le y z then [x, y, z] else [x, z, y]) else [z, x, y])
-    else (if le y z then (if le x z then [y, x, z] else [y, z, x]) else [z, y, x]) := by
-  rw [show [x, y, z] = [x, y] ++ [z] from rfl, List.mergeSort_append _ _ (by simp) (by simp),
-    List.mergeSort_pair, List.mergeSort_singleton]
-  cases hxy : le x y <;> cases hxz : le x z <;> cases hyz : le y z <;> simp [hxz, hyz]
-
-theorem filterMap_congr' {α : Type u} {β : Type v} {f g : α → Option β} {l : List α}
-    (h : ∀ x ∈ l, f x = g x) : l.filterMap f = l.filterMap g := by
-  induction l with
-  | nil => rfl
-  | cons x l ih =>
-    rw [List.filterMap_cons, List.filterMap_cons, h x List.mem_cons_self,
-      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
-
-/-- Induction on the steps of `Nat.fold`. -/
-theorem fold_induction {β : Type v} {n : Nat} (f : (i : Nat) → i < n → β → β) (init : β)
-    (P : Nat → β → Prop) (h0 : P 0 init) (hs : ∀ i (h : i < n) x, P i x → P (i + 1) (f i h x)) :
-    P n (Nat.fold n f init) := by
-  suffices ∀ k (hk : k ≤ n), P k (Nat.fold k (fun i h => f i (by lia)) init) from
-    this n (Nat.le_refl _)
-  intro k hk
-  induction k with
-  | zero => simpa using h0
-  | succ k ih =>
-    rw [Nat.fold_succ]
-    exact hs k (by lia) _ (ih (by lia))
 
 namespace Storage
 
@@ -225,17 +172,6 @@ theorem seg_congr {xs ys : Array α} {lo n : Nat}
 theorem seg_add (xs : Array α) (lo m k : Nat) :
     seg xs lo (m + k) = seg xs lo m ++ seg xs (lo + m) k := by
   simp only [seg, List.take_add, List.drop_drop]
-
-/-- Merging after a prefix of the first run that comes before the head `y` of the second run. -/
-theorem merge_append_of_le {le : α → α → Bool} {P Q ys : List α} {y : α}
-    (h : ∀ x ∈ P, le x y = true) :
-    List.merge (P ++ Q) (y :: ys) le = P ++ List.merge Q (y :: ys) le := by
-  induction P with
-  | nil => rfl
-  | cons x P ih =>
-    rw [List.cons_append, List.cons_merge_cons_pos _ _ _ (h x List.mem_cons_self),
-      ih (fun z hz => h z (List.mem_cons_of_mem _ hz))]
-    rfl
 
 /-- The merge of `mergeFrom`, on the models of the buffers: from `C2`, the first half after
 position `p` is copied to the scratch space (`C3`) and merged with the second half from position
@@ -312,20 +248,6 @@ theorem seg_eq_filterMap {xs : Array α} {lo n : Nat} (h : lo + n ≤ xs.size) :
   (List.range L).filterMap fun k => xs[lanePos L inner q r k]?
 
 theorem lanePos_one (L q k : Nat) : lanePos L 1 q 0 k = q * L + k := by simp [lanePos]
-
-theorem div_mod_lane {inner q r : Nat} (hr : r < inner) :
-    (q * inner + r) / inner = q ∧ (q * inner + r) % inner = r := by
-  have hI : 0 < inner := by lia
-  refine ⟨?_, ?_⟩
-  · rw [Nat.add_comm, Nat.add_mul_div_right _ _ hI, Nat.div_eq_of_lt hr, Nat.zero_add]
-  · rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hr]
-
-theorem lane_bound {outer L inner q r : Nat} (hq : q < outer) (hr : r < inner) :
-    (q * inner + r) * L + L ≤ outer * inner * L ∧ q * inner + r < outer * inner := by
-  have h1 : q * inner + r < outer * inner := by
-    have := Nat.mul_le_mul_right inner (Nat.succ_le_of_lt hq); rw [Nat.succ_mul] at this; lia
-  refine ⟨?_, h1⟩
-  have := Nat.mul_le_mul_right L (Nat.succ_le_of_lt h1); rw [Nat.succ_mul] at this; lia
 
 theorem seg_eq_laneA {β : Type v} {b : Array α} {w : Array β} (F : α → β) {L inner p : Nat}
     (hw : p * L + L ≤ w.size)
@@ -645,7 +567,6 @@ theorem sortSeg_spec (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) 
     exact sortSeg_step le s sz lo n h4 hn hsn b _ _ 0 0 (by lia) (by lia)
       (fun p hp _ => i1.1 p hp) i1.2 (fun p hp _ => i2.1 p hp) i2.2 hsz
 
-
 theorem sortSeg'_spec (le : α → α → Bool) (s sz lo n : Nat) (hn : lo + n ≤ s)
     (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) :
     (∀ p, (p < lo ∨ lo + n ≤ p) → (p < s ∨ s + (n + 1) / 2 ≤ p) →
@@ -924,20 +845,6 @@ theorem laneA_argsortLanes (le : α → α → Bool) (outer L inner : Nat) (b : 
         seg_gatherLanes _ _ _ _ _ hp.2, (div_mod_lane hr).1, (div_mod_lane hr).2]
 
 end Storage
-
-theorem insertIdx_getD {i : List Nat} {axis : Nat} (x : Nat) (h : axis ≤ i.length) :
-    (i.insertIdx axis x).getD axis 0 = x := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [List.length_insertIdx, h]; lia)]
-  simp
-
-theorem insertIdx_eq_take_drop {β : Type u} {l : List β} {i : Nat} (x : β) (h : i ≤ l.length) :
-    l.insertIdx i x = l.take i ++ x :: l.drop i := by
-  induction l generalizing i with
-  | nil => cases i <;> simp_all
-  | cons y l ih =>
-    cases i with
-    | zero => simp
-    | succ i => simp [List.insertIdx_succ_cons, ih (by simpa using h)]
 
 theorem inBounds_take_drop_eraseIdx {s : Shape} {axis : Nat} (hax : axis < s.length) {i : List Nat}
     (hi : InBounds i (s.eraseIdx axis)) :

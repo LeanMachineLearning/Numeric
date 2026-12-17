@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.Set
 import all Numeric.NDArray.Set
 public import Numeric.Spec.NDArray.Search
@@ -39,7 +40,6 @@ their code needs, are in `Numeric.NDArray.Set`.
 -/
 
 public section
-
 
 universe u v
 
@@ -439,7 +439,6 @@ end Unique
 
 /-! ### Unique values of a buffer -/
 
-
 section Walk
 
 variable {β : Type v} (r : β → β → Bool)
@@ -479,13 +478,6 @@ theorem runNumbers_cons_cons (x y : β) (g : List β) (gs : List (β × List β)
 theorem runNumbers_cons_nil (x : β) (rs : List (β × List β)) :
     runNumbers ((x, []) :: rs) = 0 :: (runNumbers rs).map (· + 1) := by
   simp [runNumbers_cons]
-
-theorem set_concat_of_eq {γ : Type v} {L : List γ} {i : Nat} (h : i = L.length) (a x : γ) :
-    (L ++ [a]).set i x = L ++ [x] := by
-  subst h
-  induction L with
-  | nil => rfl
-  | cons y L ih => simp [ih]
 
 end Walk
 
@@ -662,17 +654,6 @@ theorem walkInv_runStep (le : α → α → Bool) (b : Buf α) (x0 : α) (perm :
     · refine inv_step perm inv k _ [] _ hk hlt hne (fun m hkm hm' => absurd hm' (by lia)) ?_
         (fun m hkm hm' => absurd hm' (by lia))
       simp [hcs, runNumbers]
-
-omit [Storage α] [BEq α] in
-theorem ofFn_rev {γ : Type v} (M : List γ) (r : Nat) (hr : r = M.length) (g : Nat → γ)
-    (hg : ∀ i (hi : i < r), g i = M.reverse[i]'(by simp; lia)) :
-    List.ofFn (fun j : Fin r => g (r - 1 - j)) = M := by
-  apply List.ext_getElem (by simp [hr])
-  intro j h1 h2
-  simp only [List.getElem_ofFn]
-  rw [hg _ (by simp at h1; lia), List.getElem_reverse]
-  congr 1
-  simp at h1; lia
 
 theorem walkRuns_spec (le : α → α → Bool) (b : Buf α) (x0 : α) (perm : Array Nat)
     (hperm : perm.toList = (sortedEntries le (toArray b).toList).map (·.2)) :

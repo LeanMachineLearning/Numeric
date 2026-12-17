@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Nat
 public import Numeric.AnyReduce
 public import Numeric.NDArray.Search
 public import Numeric.Spec.NDArray.Manipulation
@@ -56,11 +57,6 @@ theorem lt_of_lt_diagLength {n1 n2 : Nat} {offset : Int} {y : Nat}
     y + (diagStart offset).1 < n1 ∧ y + (diagStart offset).2 < n2 := by
   unfold diagLength at hy
   constructor <;> lia
-
-theorem mul_add_lt {x X y n : Nat} (hx : x < X) (hy : y < n) : x * n + y < X * n :=
-  calc x * n + y < x * n + n := by lia
-    _ = (x + 1) * n := (Nat.succ_mul x n).symm
-    _ ≤ X * n := Nat.mul_le_mul_right _ hx
 
 /-- The permutation that moves the axes `i` and `j` to the end, the others keeping their order. -/
 @[expose] def diagPerm (n i j : Nat) : List Nat :=

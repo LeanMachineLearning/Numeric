@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Diagonal
 public import Numeric.Spec.NDArray.Search
 import all Numeric.NDArray.Diagonal
@@ -61,10 +62,6 @@ theorem diagPerm_last (i : Nat) : diagPerm (i + 2) i (i + 1) = List.range (i + 2
     constructor <;> lia
   rw [diagPerm, hf, List.range_succ, List.range_succ, List.append_assoc]
   rfl
-
-theorem idxOf_range {n k : Nat} (hk : k < n) : (List.range n).idxOf k = k := by
-  have h := List.nodup_range.idxOf_getElem k (by simpa using hk)
-  simpa using h
 
 theorem permuteSource_range {n : Nat} {x : List Nat} (hx : x.length = n) :
     NDArray.permuteSource (List.range n) n x = x := by
@@ -129,15 +126,6 @@ theorem inBounds_diagSource {s : Shape} {i j : Nat} (hi : i < s.length) (hj : j 
     (by rw [permuteShape_diagPerm]; exact inBounds_diagLast_source h)
 
 /-! ### Sums along the last axis -/
-
-/-- A left fold over a list is a fold over the positions of its entries. -/
-theorem list_foldl_eq_fin_foldl {δ β : Type u} (f : δ → β → δ) :
-    ∀ (l : List β) (init : δ),
-      l.foldl f init = Fin.foldl l.length (fun acc i => f acc l[(i : Nat)]) init
-  | [], init => by simp
-  | x :: l, init => by
-    rw [List.foldl_cons, list_foldl_eq_fin_foldl f l]
-    exact (Fin.foldl_succ (n := l.length) (fun acc i => f acc (x :: l)[(i : Nat)]) init).symm
 
 /-- The mask of the last of `n + 1` axes. -/
 theorem axisMask_neg_one (n : Nat) : axisMask (n + 1) (some [-1]) = some (blockMask n 1 0) := by

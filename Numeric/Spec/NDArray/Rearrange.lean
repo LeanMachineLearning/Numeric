@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.Rearrange
 public import Numeric.Spec.NDArray.Sort
 import all Numeric.NDArray.Rearrange
@@ -47,12 +48,6 @@ open Shape
 namespace NDArray
 
 variable {α : Type u} [Storage α]
-
-/-- Reading a list at each of its positions gives the list. -/
-theorem map_getD_range (l : List Nat) : (List.range l.length).map (l.getD · 0) = l := by
-  apply List.ext_getElem (by simp)
-  intro i h1 h2
-  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2]
 
 omit [Storage α] in
 /-- One step of `lexsortOrder` permutes the positions. -/
@@ -179,44 +174,6 @@ theorem keyLe_total [SortOrder α] [LawfulSortOrder α] (k : Array α) (a b : Na
   unfold keyLe
   cases ha : k[a]? <;> cases hb : k[b]? <;> simp
   simpa using LawfulSortOrder.le_total (α := α) _ _
-
-/-- Sorting a list sorted for `r` with a stable sort for the total preorder `c`: in the result, `p`
-comes before `q` when `c p q`, and, if also `c q p`, when `r p q`. -/
-theorem pairwise_mergeSort_of_pairwise {β : Type v} {c : β → β → Bool}
-    (trans : ∀ a b d, c a b → c b d → c a d) (total : ∀ a b, c a b || c b a)
-    {r : β → β → Prop} {l : List β} (hr : l.Pairwise r) :
-    (l.mergeSort c).Pairwise fun p q => c p q ∧ (c q p → r p q) := by
-  rw [← List.mergeSort_zipIdx, List.pairwise_map]
-  have hs := List.pairwise_mergeSort (List.zipIdxLE_trans trans) (List.zipIdxLE_total total)
-    l.zipIdx
-  have hd : (l.zipIdx.mergeSort (List.zipIdxLE c)).Pairwise fun a b => a.2 ≠ b.2 := by
-    have h := ((List.mergeSort_perm l.zipIdx (List.zipIdxLE c)).map (·.2)).nodup_iff.2
-      (by rw [List.zipIdx_map_snd]; exact List.nodup_range')
-    exact List.pairwise_map.1 h
-  refine (hs.and hd).imp_of_mem fun {a b} ha hb hab => ?_
-  rcases a with ⟨x, i⟩
-  rcases b with ⟨y, j⟩
-  obtain ⟨hi, hx⟩ := List.mem_zipIdx' (List.mem_mergeSort.1 ha)
-  obtain ⟨hj, hy⟩ := List.mem_zipIdx' (List.mem_mergeSort.1 hb)
-  obtain ⟨hab, hne⟩ := hab
-  simp only [List.zipIdxLE, hx, hy] at hab hne ⊢
-  cases hxy : c l[i] l[j] <;> cases hyx : c l[j] l[i] <;> simp_all
-  exact List.pairwise_iff_getElem.1 hr i j hi hj (by lia)
-
-omit [Storage α] in
-/-- When `f` succeeds on every entry of `order`, the entry `i` of `order.filterMap f` is `f` of the
-entry `i` of `order`. -/
-theorem getD_filterMap {f : Nat → Option α} : ∀ {order : List Nat}, (∀ p ∈ order, (f p).isSome) →
-    ∀ i (hi : i < (order.filterMap f).length), f (order.getD i 0) = some (order.filterMap f)[i]
-  | [], _, i, hi => by simp at hi
-  | p :: ps, h, i, hi => by
-    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 (h p List.mem_cons_self)
-    have h' : ∀ p ∈ ps, (f p).isSome := fun p hp => h p (List.mem_cons_of_mem _ hp)
-    have e : (p :: ps).filterMap f = x :: ps.filterMap f := by simp [hx]
-    rw [List.getElem_of_eq e]
-    cases i with
-    | zero => simpa using hx
-    | succ i => simpa using getD_filterMap h' i (by simpa [e] using hi)
 
 omit [Storage α] in
 /-- One step of `lexsortOrder` is a stable sort of the positions by the entries of the key. -/
@@ -474,40 +431,6 @@ theorem resize_of_empty [Zero α] (a : NDArray α) (s : Shape) (h0 : a.shape.siz
   simp [resize, h0]
 
 /-! ### `trim_zeros` -/
-
-/-- `xs.foldl min init` is at most `init` and the entries of `xs`, and is one of them. -/
-theorem foldl_min_spec (xs : List Nat) : ∀ init : Nat, xs.foldl min init ≤ init ∧
-    (∀ x ∈ xs, xs.foldl min init ≤ x) ∧ (xs.foldl min init = init ∨ xs.foldl min init ∈ xs) := by
-  induction xs with
-  | nil => intro init; simp
-  | cons y ys ih =>
-    intro init
-    obtain ⟨h1, h2, h3⟩ := ih (min init y)
-    simp only [List.foldl_cons, List.mem_cons, forall_eq_or_imp]
-    refine ⟨by lia, ⟨by lia, h2⟩, ?_⟩
-    rcases h3 with h | h
-    · rw [h]
-      rcases Nat.le_total init y with h' | h'
-      · left; lia
-      · right; left; lia
-    · right; right; exact h
-
-/-- `xs.foldl max init` is at least `init` and the entries of `xs`, and is one of them. -/
-theorem foldl_max_spec (xs : List Nat) : ∀ init : Nat, init ≤ xs.foldl max init ∧
-    (∀ x ∈ xs, x ≤ xs.foldl max init) ∧ (xs.foldl max init = init ∨ xs.foldl max init ∈ xs) := by
-  induction xs with
-  | nil => intro init; simp
-  | cons y ys ih =>
-    intro init
-    obtain ⟨h1, h2, h3⟩ := ih (max init y)
-    simp only [List.foldl_cons, List.mem_cons, forall_eq_or_imp]
-    refine ⟨by lia, ⟨by lia, h2⟩, ?_⟩
-    rcases h3 with h | h
-    · rw [h]
-      rcases Nat.le_total init y with h' | h'
-      · right; left; lia
-      · left; lia
-    · right; right; exact h
 
 variable [Truthy α]
 

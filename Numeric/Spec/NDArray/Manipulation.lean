@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.Manipulation
 import all Numeric.NDArray.Manipulation
 public import Numeric.Spec.NDArray.Affine
@@ -37,7 +38,6 @@ their code needs, are in `Numeric.NDArray.Manipulation`.
 
 public section
 
-
 universe u v
 
 namespace Numeric
@@ -48,18 +48,9 @@ theorem IsPermutation.lt_of_mem {p : List Nat} {n : Nat} (h : IsPermutation p n)
     (hm : m ∈ p) : m < n :=
   List.mem_range.1 ((List.Perm.mem_iff h).1 hm)
 
-theorem map_getD_range (p : List Nat) : (List.range p.length).map (fun k => p.getD k 0) = p := by
-  apply List.ext_getElem (by simp)
-  intro i h₁ h₂
-  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h₂]
-
 /-- A natural number below `n` is an axis of an array with `n` axes. -/
 theorem normalizeAxis_of_lt {n k : Nat} (h : k < n) : normalizeAxis n (k : Int) = some k := by
   simp [normalizeAxis, h]
-
-private theorem getD_eq_getElem_of_lt {l : List Nat} {k : Nat} (h : k < l.length) :
-    l.getD k 0 = l[k] := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h, Option.getD_some]
 
 /-- The reversed multi-index is a valid multi-index of the reversed shape. -/
 theorem InBounds.reverse {i : List Nat} {s : Shape} (h : InBounds i s) :
@@ -508,30 +499,6 @@ theorem getElem_swapLastTwo {n k : Nat} (hn : 2 ≤ n) (hk : k < (swapLastTwo n)
     · have : k - (n - 2) = 1 := by lia
       simp [h, h2, this]
 
-/-- A list with its last two entries exchanged. -/
-theorem getElem_take_append_swap {l : List Nat} (hl : 2 ≤ l.length) {m : Nat}
-    (hm : m < (l.take (l.length - 2) ++ [l[l.length - 1], l[l.length - 2]]).length) :
-    (l.take (l.length - 2) ++ [l[l.length - 1], l[l.length - 2]])[m] =
-      if h : m < l.length - 2 then l[m] else if m = l.length - 2 then l[l.length - 1]
-      else l[l.length - 2] := by
-  rw [List.getElem_append]
-  split
-  · rename_i h
-    have h' : m < l.length - 2 := by simpa [show min (l.length - 2) l.length = l.length - 2 by lia] using h
-    simp [h']
-  · rename_i h
-    have h' : ¬ m < l.length - 2 := by simpa [show min (l.length - 2) l.length = l.length - 2 by lia] using h
-    simp only [List.length_take, show min (l.length - 2) l.length = l.length - 2 by lia] at hm h ⊢
-    by_cases h2 : m = l.length - 2
-    · subst h2; simp
-    · have : m - (l.length - 2) = 1 := by simp at hm; lia
-      simp [h', h2, this]
-
-/-- Exchanging the last two entries of a list keeps its length. -/
-theorem length_take_append_swap {l : List Nat} (hl : 2 ≤ l.length) :
-    (l.take (l.length - 2) ++ [l[l.length - 1], l[l.length - 2]]).length = l.length := by
-  simp; lia
-
 /-- The shape of `matrixTranspose`: the last two lengths exchanged. -/
 @[simp] theorem shape_matrixTranspose (a : NDArray α) (h : 2 ≤ a.ndim) :
     (a.matrixTranspose h).shape =
@@ -590,13 +557,6 @@ exchanged. -/
   exact getElem_congr (permuteSource_swapLastTwo h hl) _
 
 /-! ### `moveaxis` -/
-
-/-- Erasing `src < n` from `0, …, n - 1` removes the entry at position `src`. -/
-theorem erase_range_eq_eraseIdx {n src : Nat} (hs : src < n) :
-    (List.range n).erase src = (List.range n).eraseIdx src :=
-  List.erase_eq_eraseIdx_of_idxOf (by
-    have := List.nodup_range.idxOf_getElem (xs := List.range n) src (by simpa using hs)
-    simpa using this)
 
 /-- `moveaxisPerm n src dst` lists `n` axes when `src` and `dst` are axes. -/
 theorem length_moveaxisPerm {n src dst : Nat} (hs : src < n) (hd : dst < n) :

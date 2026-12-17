@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Broadcast
 public import Numeric.Spec.NDArray.Broadcast
 public import Numeric.NDArray.Reduce
@@ -560,12 +561,6 @@ and so on. -/
   | [], _, acc => acc
   | r :: rs, x, acc => repeatTable rs (x + 1) (ufold r (fun _ _ acc => acc.push x) acc)
 
-theorem fold_push_const (x : Nat) : ∀ (r : Nat) (acc : Array Nat),
-    Nat.fold r (fun _ _ acc => acc.push x) acc = acc ++ Array.replicate r x
-  | 0, acc => by simp
-  | r + 1, acc => by
-    rw [Nat.fold_succ, fold_push_const x r acc, Array.replicate_succ, Array.append_push]
-
 theorem repeatTable_eq : ∀ (rs : List Nat) (x : Nat) (acc : Array Nat),
     repeatTable rs x acc = acc ++ Array.ofFn (fun i : Fin rs.sum => x + (locate rs i).1)
   | [], x, acc => by simp [repeatTable]
@@ -820,12 +815,6 @@ coordinate is shifted back by `shifts[k]`, modulo the length of the axis. Missin
 @[expose] def rollIndex : List Int → Shape → List Nat → List Nat
   | t :: ts, n :: s, i :: is => (((i : Int) - t) % (n : Int)).toNat :: rollIndex ts s is
   | _, _, is => is
-
-theorem roll_lt {i n : Nat} (t : Int) (h : i < n) : (((i : Int) - t) % (n : Int)).toNat < n := by
-  have hn : (0 : Int) < n := by lia
-  have h1 := Int.emod_nonneg ((i : Int) - t) (Int.ne_of_gt hn)
-  have h2 := Int.emod_lt_of_pos ((i : Int) - t) hn
-  lia
 
 theorem inBounds_rollIndex : {ts : List Int} → {s : Shape} → {i : List Nat} → InBounds i s →
     InBounds (rollIndex ts s i) s

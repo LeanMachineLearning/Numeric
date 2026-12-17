@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Nat
 import all Init.Data.FloatArray.Basic
 
 /-!
@@ -227,14 +228,6 @@ theorem toArray_fold_push : ∀ (n : Nat) (f : Fin n → α) (b : Buf α),
     ufold inner (fun l hl b => push b (f r l hl)) b)
     (empty (outer * inner))
 
-theorem div_lt_of_lt_mul' {k outer inner : Nat} (h : k < outer * inner) : k / inner < outer := by
-  have : 0 < inner := Nat.pos_of_ne_zero (by rintro rfl; simp at h)
-  exact (Nat.div_lt_iff_lt_mul this).2 h
-
-theorem mod_lt_of_lt_mul' {k outer inner : Nat} (h : k < outer * inner) : k % inner < inner := by
-  have : 0 < inner := Nat.pos_of_ne_zero (by rintro rfl; simp at h)
-  exact Nat.mod_lt _ this
-
 theorem toArray_fold_push' (n : Nat) (f : (i : Nat) → i < n → α) (b : Buf α) :
     toArray (Nat.fold n (fun i h b => push b (f i h)) b) =
       toArray b ++ Array.ofFn (fun i : Fin n => f i.val i.isLt) :=
@@ -415,19 +408,6 @@ theorem toArray_fold_zipWithSameStep (f : α → β → α) (b : Buf α) (c : Bu
   simp [size_eq, h']
 
 /-! ### Rewriting a buffer row by row, in place -/
-
-/-- `inner` divides the positions below `outer * inner` into rows. -/
-theorem lt_mul_of_row {outer inner q l : Nat} (hq : q < outer) (hl : l < inner) :
-    q * inner + l < outer * inner := by
-  have : (q + 1) * inner ≤ outer * inner := Nat.mul_le_mul_right _ hq
-  rw [Nat.succ_mul] at this
-  lia
-
-theorem div_row {inner q l : Nat} (hl : l < inner) : (q * inner + l) / inner = q := by
-  rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt hl, Nat.zero_add]
-
-theorem mod_row {inner q l : Nat} (hl : l < inner) : (q * inner + l) % inner = l := by
-  rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hl]
 
 /-- The entry of `mapRowsSame` at position `k`: `f (row q) l x` for the old entry `x` of row `q`,
 column `l`. -/

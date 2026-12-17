@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Array
 public import Numeric.NDArray.Assign
 public import Numeric.Spec.NDArray.Manipulation
 import all Numeric.NDArray.Assign
@@ -62,39 +63,7 @@ theorem putPosition_lt {mode : PutMode} {n : Nat} (hn : 0 < n) {i : Int} {p : Na
     simp only [putPosition, Option.some.injEq] at h
     split at h <;> lia
 
-
 /-! ### `mapM` in `Option` -/
-
-theorem mapM_eq_some_iff {β γ : Type u} {f : β → Option γ} : {l : List β} → {l' : List γ} →
-    (l.mapM f = some l' ↔ ∃ h : l'.length = l.length, ∀ (i : Nat) (hi : i < l.length),
-      f l[i] = some (l'[i]'(h ▸ hi)))
-  | [], [] => by simp
-  | [], _ :: _ => by simp
-  | x :: l, l' => by
-    rw [List.mapM_cons]
-    simp only [Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff, Option.some.injEq]
-    constructor
-    · rintro ⟨y, hy, ys, hys, rfl⟩
-      obtain ⟨hl, hall⟩ := mapM_eq_some_iff.1 hys
-      refine ⟨by simp [hl], fun i hi => ?_⟩
-      cases i with
-      | zero => simpa using hy
-      | succ i => simpa using hall i (by simpa using hi)
-    · rintro ⟨hl, hall⟩
-      cases l' with
-      | nil => simp at hl
-      | cons y ys =>
-        refine ⟨y, hall 0 (by simp), ys, ?_, rfl⟩
-        exact mapM_eq_some_iff.2 ⟨by simpa using hl, fun i hi => hall (i + 1) (by simpa using hi)⟩
-
-theorem isSome_mapM_iff {β γ : Type u} {f : β → Option γ} : {l : List β} →
-    ((l.mapM f).isSome ↔ ∀ x ∈ l, (f x).isSome)
-  | [] => by simp
-  | x :: l => by
-    have ih := isSome_mapM_iff (f := f) (l := l)
-    rw [List.mapM_cons]
-    simp only [List.forall_mem_cons]
-    cases hfx : f x <;> cases hl : l.mapM f <;> simp_all
 
 /-! ### `ix_` -/
 
@@ -269,17 +238,6 @@ end AnyNDArray
 
 namespace NDArray
 
-/-- The writes happen in order: the last position is written last. -/
-theorem size_foldl_writes {α : Type u} (vs : Array α) : ∀ (l : List (Nat × Nat)) (acc : Array α),
-    (l.foldl (fun acc (x : Nat × Nat) =>
-      if h : 0 < vs.size then acc.set! x.1 (vs[x.2 % vs.size]'(Nat.mod_lt _ h)) else acc) acc).size =
-      acc.size
-  | [], _ => rfl
-  | x :: l, acc => by
-    simp only [List.foldl_cons]
-    rw [size_foldl_writes vs l]
-    split <;> simp
-
 theorem writeCyclic_append {α : Type u} (xs : Array α) (ps : List Nat) (q : Nat) (vs : Array α)
     (hv : 0 < vs.size) :
     writeCyclic xs (ps ++ [q]) vs = (writeCyclic xs ps vs).set! q (vs[ps.length % vs.size]'(
@@ -287,21 +245,6 @@ theorem writeCyclic_append {α : Type u} (xs : Array α) (ps : List Nat) (q : Na
   unfold writeCyclic
   rw [List.zipIdx_append, List.foldl_append]
   simp [hv]
-
-theorem getElem_foldl_writes_of_not_mem {α : Type u} (vs : Array α) (p : Nat) :
-    ∀ (l : List (Nat × Nat)) (acc : Array α), (∀ x ∈ l, x.1 ≠ p) → (h : p < acc.size) →
-      (l.foldl (fun acc (x : Nat × Nat) =>
-        if h : 0 < vs.size then acc.set! x.1 (vs[x.2 % vs.size]'(Nat.mod_lt _ h)) else acc) acc)[p]'(by
-          rw [size_foldl_writes]; exact h) = acc[p]
-  | [], _, _, _ => rfl
-  | x :: l, acc, hl, h => by
-    simp only [List.foldl_cons]
-    rw [getElem_foldl_writes_of_not_mem vs p l _ (fun y hy => hl y (List.mem_cons_of_mem _ hy))
-      (by split <;> simp [h])]
-    split
-    · simp only [Array.set!_eq_setIfInBounds]
-      exact Array.getElem_setIfInBounds_ne _ (hl x List.mem_cons_self)
-    · rfl
 
 /-- An entry at a position that is not written is unchanged. -/
 theorem getElem_writeCyclic_of_not_mem {α : Type u} (xs : Array α) (ps : List Nat) (vs : Array α)
@@ -479,23 +422,6 @@ theorem getElem_put?_of_not_mem {a v b : NDArray α} {ind : List Int} {mode : Pu
         simp only [shape_ofArray]
         exact getElem_writeCyclic_of_not_mem _ _ _ _ hni _
 
-/-- In the positions `p < n` where `P` holds, the position `p` comes after the positions below it
-where `P` holds. -/
-theorem getElem_filter_range_count {P : Nat → Bool} {n p : Nat} (hp : p < n) (hP : P p = true) :
-    ∃ h : ((List.range p).filter P).length < ((List.range n).filter P).length,
-      ((List.range n).filter P)[((List.range p).filter P).length] = p := by
-  have e : (List.range n).filter P = ((List.range p).filter P ++ [p]) ++
-      ((List.range (n - (p + 1))).map (p + 1 + ·)).filter P := by
-    conv => lhs; rw [show n = (p + 1) + (n - (p + 1)) by lia, List.range_add]
-    rw [List.filter_append, List.range_succ, List.filter_append]
-    simp [hP]
-  have hl : ((List.range p).filter P).length < ((List.range n).filter P).length := by
-    rw [e]; simp
-  refine ⟨hl, ?_⟩
-  simp only [_root_.getElem_congr_coll e]
-  rw [List.getElem_append_left (by simp)]
-  simp
-
 /-- `place?` keeps the shape of the array. -/
 theorem shape_of_place? {a b : NDArray α} {mask : NDArray Bool} {vals : NDArray α}
     (h : a.place? mask vals = some b) : b.shape = a.shape := by
@@ -549,11 +475,6 @@ theorem isSome_place?_iff {a : NDArray α} {mask : NDArray Bool} {vals : NDArray
         refine Classical.byContradiction fun hne => ?_
         exact hc (by simpa using hne) (by simpa using hv)
       · right; exact hv
-
-theorem lt_of_getD_eq_true {xs : Array Bool} {p : Nat} (h : xs.getD p false = true) : p < xs.size := by
-  rcases Nat.lt_or_ge p xs.size with hp | hp
-  · exact hp
-  · simp [Array.getD_eq_getD_getElem?, Array.getElem?_eq_none hp] at h
 
 theorem vals_pos_of_place? {a b : NDArray α} {mask : NDArray Bool} {vals : NDArray α}
     (h : a.place? mask vals = some b) {p : Nat} (hm : mask.toArray.getD p false = true) :

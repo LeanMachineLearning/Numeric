@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Reduce
 import all Numeric.NDArray.Reduce
 public import Numeric.Spec.NDArray.Manipulation
@@ -28,7 +29,6 @@ their code needs, are in `Numeric.NDArray.Reduce`.
 -/
 
 public section
-
 
 universe u v w
 
@@ -260,19 +260,6 @@ theorem toArray_fold_accumStep4 {N : Nat} (op : (q : Nat) → q < N → β → �
       simp only [hx, Nat.add_sub_cancel_left]
     · have h3 : (qb ≤ x.1 ∧ x.1 < qb + (len + 1)) ↔ (qb ≤ x.1 ∧ x.1 < qb + len) := by lia
       simp only [hx, ↓reduceIte, h3]
-
-theorem block_pos_lt' {q outer n inner r : Nat} (hq : q < outer * inner) (hr : r < n) :
-    (q / inner * n + r) * inner + q % inner < outer * n * inner :=
-  block_pos_lt (div_lt_of_lt_mul' hq) hr (mod_lt_of_lt_mul' hq)
-
-theorem mem_block_iff {x o inner : Nat} (hi : 0 < inner) :
-    (o * inner ≤ x ∧ x < o * inner + inner) ↔ x / inner = o := by
-  rw [Nat.div_eq_iff hi]
-  generalize o * inner = y
-  lia
-
-theorem sub_eq_mod_of_div_eq {x o inner : Nat} (h : x / inner = o) : x - o * inner = x % inner := by
-  rw [Nat.mod_eq_sub_mul_div, h, Nat.mul_comm]
 
 theorem toArray_fold_reduceRowStep (outer n inner r0 cnt : Nat)
     (op : (q : Nat) → q < outer * inner → β → α → β) (b : Buf α) (hr : r0 + cnt ≤ n)
@@ -560,7 +547,6 @@ theorem flatIndex_zero_of_inBounds_replicate_one {c : Nat} {y : List Nat}
   rw [size_replicate_one] at this
   lia
 
-
 namespace NDArray
 
 variable {α : Type u} {β : Type v} [Storage α] [Storage β]
@@ -839,13 +825,6 @@ theorem getElem_reduceBlockWith (a : NDArray α) (m : List Bool) (hm : m.length 
   simp only [toArray] at hf
   rw [hf]
   simp only [hdiv, hmod]
-
-omit [Storage α] in
-theorem foldl_eq_fold_of_size {δ : Type w} (xs : Array α) (n : Nat) (hn : xs.size = n)
-    (f : δ → α → δ) (init : δ) :
-    xs.foldl f init = Nat.fold n (fun i h acc => f acc (xs[i]'(by lia))) init := by
-  subst hn
-  exact (Array.fold_getElem_eq_foldl xs f init).symm
 
 theorem foldFirst_eq_fold (x : NDArray α) (f : α → α → α) (init : α) (n : Nat)
     (hn : x.toArray.size = n + 1) :
@@ -1162,18 +1141,6 @@ theorem getElem_prod [Mul α] [One α] (a : NDArray α) {axis : Option (List Int
   rw [getElem_of_eq (prod_eq_reduceAxes a axis keepdims),
     getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
   rfl
-
-/-- Folding with `&&` tests whether all the entries are true. -/
-theorem foldl_and_eq_all (l : List Bool) (b : Bool) : l.foldl (· && ·) b = (b && l.all id) := by
-  induction l generalizing b with
-  | nil => simp
-  | cons x l ih => simp [ih, Bool.and_assoc]
-
-/-- Folding with `||` tests whether some entry is true. -/
-theorem foldl_or_eq_any (l : List Bool) (b : Bool) : l.foldl (· || ·) b = (b || l.any id) := by
-  induction l generalizing b with
-  | nil => simp
-  | cons x l ih => simp [ih, Bool.or_assoc]
 
 /-- The shape of `all`: that of the reduction along the axes. -/
 theorem shape_all (a : NDArray Bool) {axis : Option (List Int)} {m : List Bool}

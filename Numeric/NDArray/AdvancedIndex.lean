@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Search
 public import Numeric.Spec.NDArray.Search
 public import Numeric.NDArray.Index
@@ -66,23 +67,6 @@ theorem wrapIndex_lt {n : Nat} {x : Int} (h1 : -(n : Int) ≤ x) (h2 : x < n) : 
 /-- Whether all the entries of `xs` lie in `[lo, hi)`, in one loop over the entries. -/
 @[expose] def allIn (xs : Array Int) (lo hi : Int) : Bool :=
   ufold xs.size (fun i h acc => acc && (decide (lo ≤ xs[i]) && decide (xs[i] < hi))) true
-
-theorem fold_allIn (xs : Array Int) (lo hi : Int) : ∀ (k : Nat) (hk : k ≤ xs.size),
-    Nat.fold k (fun i h acc => acc && (decide (lo ≤ xs[i]'(by lia)) && decide (xs[i]'(by lia) < hi))) true
-      = true ↔ ∀ i (hi' : i < k), lo ≤ xs[i]'(by lia) ∧ xs[i]'(by lia) < hi
-  | 0, _ => by simp
-  | k + 1, hk => by
-    rw [Nat.fold_succ, Bool.and_eq_true, fold_allIn xs lo hi k (by lia)]
-    simp only [Bool.and_eq_true, decide_eq_true_eq]
-    constructor
-    · rintro ⟨h1, h2⟩ i hi'
-      by_cases hik : i < k
-      · exact h1 i hik
-      · have : i = k := by lia
-        subst this
-        exact h2
-    · intro h
-      exact ⟨fun i hi' => h i (by lia), h k (by lia)⟩
 
 theorem allIn_iff (xs : Array Int) (lo hi : Int) :
     allIn xs lo hi = true ↔ ∀ x ∈ xs.toList, lo ≤ x ∧ x < hi := by
@@ -263,18 +247,6 @@ theorem takeAlongAxis_inBounds {a : NDArray α} {ind : NDArray Int} {axis : Nat}
       List.set_getElem_self]
   have := hb.set_set hw
   rwa [e] at this
-
-theorem takeAlongSame_bound {P N B p x b : Nat} (hp : p < P) (hx : x < N) (hb : b < B) :
-    p * (N * B) + x * B + b < P * (N * B) := by
-  have h1 := gatherAxis_off_bound (B := B) hx
-  have h2 := slab_bound (o := x * B + b) (len := 1) (Nat.le_refl (P * (N * B))) hp (by lia)
-  lia
-
-theorem takeAlongBuf_ind_lt {P M B p i b : Nat} (hp : p < P) (hi : i < M) (hb : b < B) :
-    (p * M + i) * B + b < P * (M * B) := by
-  have := takeAlongSame_bound (N := M) hp hi hb
-  rw [Nat.add_mul, Nat.mul_assoc]
-  lia
 
 /-- The buffer of `takeAlongSame`: the source `src` is read as `P` slabs of `N * B` entries, the
 indices `ind` and the result as `P` slabs of `M * B` entries. Entry `(p * M + i) * B + b` of the
@@ -484,23 +456,6 @@ def maskPositions (mask : NDArray Bool) : Array Nat :=
   ufold mask.shape.size (fun i hi acc =>
     if mask.toArray[i]'(by rw [size_toArray]; exact hi) then acc.push i else acc)
     (Array.emptyWithCapacity mask.shape.size)
-
-theorem fold_maskPositions (xs : Array Bool) : ∀ (n : Nat) (hn : n ≤ xs.size),
-    (Nat.fold n (fun i hi acc => if xs[i]'(by lia) then acc.push i else acc) #[]).toList =
-      ((xs.toList.take n).zipIdx.filter (·.1)).map (·.2)
-  | 0, _ => by simp
-  | n + 1, hn => by
-    rw [Nat.fold_succ, List.take_add_one, List.zipIdx_append]
-    have ih := fold_maskPositions xs n (by lia)
-    have hl : (xs.toList.take n).length = n := by simp; lia
-    have hx : xs.toList[n]? = some xs[n] := by simp [show n < xs.size by lia]
-    rw [hx, Option.toList_some, List.zipIdx_singleton, hl, Nat.zero_add, List.filter_append,
-      List.map_append, ← ih]
-    split
-    · rename_i hx
-      simp [hx]
-    · rename_i hx
-      simp [hx]
 
 theorem toList_maskPositions (mask : NDArray Bool) :
     (maskPositions mask).toList = ((mask.toList.zipIdx.filter (·.1)).map (·.2)) := by

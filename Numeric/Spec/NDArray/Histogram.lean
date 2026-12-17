@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Histogram
 public import Numeric.Spec.NDArray.Search
 public import Numeric.Spec.NDArray.Creation
@@ -46,19 +47,6 @@ namespace Numeric
 
 open Shape
 
-/-- Adding one at each value of `xs` adds to the entry `v` the number of occurrences of `v`. -/
-theorem getElem_foldl_counts (xs : List Nat) (v : Nat) :
-    ∀ (init : Array Nat) (hv : v < init.size),
-      (xs.foldl (fun acc u => acc.modify u (· + 1)) init)[v]'(by
-        rwa [size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..)]) = init[v] + xs.count v := by
-  induction xs with
-  | nil => intro init hv; simp
-  | cons u xs ih =>
-    intro init hv
-    simp only [List.foldl_cons]
-    rw [ih _ (by simpa using hv), Array.getElem_modify, List.count_cons]
-    split <;> simp_all <;> lia
-
 /-- Entry `v` of `counts` is the number of occurrences of `v`. -/
 theorem getElem_counts (xs : List Nat) (len v : Nat) (hv : v < (counts xs len).size) :
     (counts xs len)[v] = xs.count v := by
@@ -67,22 +55,6 @@ theorem getElem_counts (xs : List Nat) (len v : Nat) (hv : v < (counts xs len).s
   simp only [counts]
   rw [getElem_foldl_counts xs v _ hv']
   simp
-
-/-- Adding the weights at each value adds to the entry `v`, in order, the weights of `v`. -/
-theorem getElem_foldl_weighted (xs : List (Nat × Float)) (v : Nat) :
-    ∀ (init : Array Float) (hv : v < init.size),
-      (xs.foldl (fun acc p => acc.modify p.1 (· + p.2)) init)[v]'(by
-        rwa [size_foldl_of_size _ _ (fun _ _ => Array.size_modify ..)]) =
-        ((xs.filter (·.1 == v)).map (·.2)).foldl (· + ·) init[v] := by
-  induction xs with
-  | nil => intro init hv; simp
-  | cons u xs ih =>
-    intro init hv
-    simp only [List.foldl_cons]
-    rw [ih _ (by simpa using hv), Array.getElem_modify, List.filter_cons]
-    by_cases h : u.1 = v
-    · simp [h]
-    · simp [h]
 
 /-- Entry `v` of `weightedCounts` is the sum, from `0` and in the order of `xs`, of the weights of
 the occurrences of `v`. -/
@@ -95,48 +67,10 @@ theorem getElem_weightedCounts (xs : List (Nat × Float)) (len v : Nat)
   rw [getElem_foldl_weighted xs v _ hv']
   simp
 
-/-- Adding one at each value of `L` below the size of `init` adds to the sum the number of these
-values. -/
-theorem sum_foldl_counts (L : List Nat) : ∀ (init : Array Nat),
-    (L.foldl (fun acc v => acc.modify v (· + 1)) init).toList.sum =
-      init.toList.sum + L.countP (· < init.size) := by
-  induction L with
-  | nil => intro init; simp
-  | cons v L ih =>
-    intro init
-    simp only [List.foldl_cons]
-    rw [ih, Array.size_modify, List.countP_cons]
-    have : (init.modify v (· + 1)).toList.sum =
-        init.toList.sum + if v < init.size then 1 else 0 := by
-      rw [Array.toList_modify]
-      by_cases hv : v < init.size
-      · obtain ⟨l₁, a, l₂, he, -, hm⟩ :=
-          List.exists_of_modify (· + 1) (l := init.toList) (i := v) (by simpa using hv)
-        rw [hm, he]
-        simp [hv]
-        lia
-      · rw [List.modify_eq_self (by simp; lia)]
-        simp [hv]
-    rw [this]
-    split <;> simp_all <;> lia
-
 /-- The counts of `counts xs len` sum to the number of entries of `xs` below `len`. -/
 theorem sum_counts (xs : List Nat) (len : Nat) : (counts xs len).toList.sum = xs.countP (· < len) := by
   rw [counts, sum_foldl_counts]
   simp
-
-/-- A value of `xs`, or a value below `init`, is below the fold of `max m (v + 1)`. -/
-theorem lt_foldl_max_succ {v : Nat} : ∀ (xs : List Nat) (init : Nat), v ∈ xs ∨ v < init →
-    v < xs.foldl (fun m v => max m (v + 1)) init
-  | [], init, h => by simpa using h
-  | u :: xs, init, h => by
-    simp only [List.foldl_cons]
-    apply lt_foldl_max_succ
-    simp only [List.mem_cons] at h
-    rcases h with (rfl | h) | h
-    · right; lia
-    · left; exact h
-    · right; lia
 
 /-- `bincountLength` is above every value. -/
 theorem lt_bincountLength {xs : List Nat} {v : Nat} (hv : v ∈ xs) (minlength : Nat) :
@@ -310,7 +244,6 @@ theorem digitize?_spec_decreasing [SortOrder α] [LawfulSortOrder α] [AsType α
     simp only [hrt, Array.getElem_reverse] at this
     simp only [show bins.toArray.size - 1 - (bins.toArray.size - 1 - k) = k by lia] at this
     cases right <;> exact this
-
 
 /-- `counts xs len` has `len` entries. -/
 theorem size_counts (xs : List Nat) (len : Nat) : (counts xs len).size = len := by
@@ -519,14 +452,6 @@ whose entry is in `[first, last]` with bin `i`. -/
     (blk : List (Float × Float)) : Float :=
   ((blk.filter fun p => (first ≤ p.1 && p.1 ≤ last) && histBin edges first denom n p.1 == i).map
     (·.2)).foldl (· + ·) 0
-
-/-- A fold whose steps all give arrays of size `n`, from an array of size `n`, has size `n`. -/
-theorem size_foldl_of_size_eq {β γ : Type} {n : Nat} (xs : List β) (step : Array γ → β → Array γ)
-    (h : ∀ acc b, (step acc b).size = n) (init : Array γ) (hi : init.size = n) :
-    (xs.foldl step init).size = n := by
-  induction xs generalizing init with
-  | nil => exact hi
-  | cons b xs ih => rw [List.foldl_cons]; exact ih _ (h _ _)
 
 /-- `histWeighted` has one weighted count per bin. -/
 theorem size_histWeighted (edges : Array Float) (first last denom : Float) (n : Nat)
@@ -747,62 +672,6 @@ theorem histOuterInt_some (vs : List Int) (f l : Float) :
     histOuterInt vs (some (f, l)) = if f > l || !(f.isFinite && l.isFinite) then none
       else if f == l then some (f - 0.5, l + 0.5, (l + 0.5) - (f - 0.5)) else some (f, l, l - f) := by
   rfl
-
-/-- The fold of `histOuterInt` that computes the minimum. -/
-theorem foldl_minInt_spec (rest : List Int) : ∀ v : Int,
-    rest.foldl (fun a b => if b < a then b else a) v ∈ v :: rest ∧
-      ∀ w ∈ v :: rest, rest.foldl (fun a b => if b < a then b else a) v ≤ w := by
-  induction rest with
-  | nil => intro v; simp
-  | cons u rest ih =>
-    intro v
-    simp only [List.foldl_cons]
-    obtain ⟨h1, h2⟩ := ih (if u < v then u else v)
-    refine ⟨?_, ?_⟩
-    · simp only [List.mem_cons] at h1 ⊢
-      by_cases huv : u < v
-      · simp only [huv, ↓reduceIte] at h1 ⊢
-        rcases h1 with h | h
-        · exact Or.inr (Or.inl h)
-        · exact Or.inr (Or.inr h)
-      · simp only [huv, ↓reduceIte] at h1 ⊢
-        rcases h1 with h | h
-        · exact Or.inl h
-        · exact Or.inr (Or.inr h)
-    · intro w hw
-      simp only [List.mem_cons] at hw
-      rcases hw with rfl | rfl | hw
-      · have := h2 _ List.mem_cons_self; split at this <;> lia
-      · have := h2 _ List.mem_cons_self; split at this <;> lia
-      · exact h2 w (List.mem_cons_of_mem _ hw)
-
-/-- The fold of `histOuterInt` that computes the maximum. -/
-theorem foldl_maxInt_spec (rest : List Int) : ∀ v : Int,
-    rest.foldl (fun a b => if a < b then b else a) v ∈ v :: rest ∧
-      ∀ w ∈ v :: rest, w ≤ rest.foldl (fun a b => if a < b then b else a) v := by
-  induction rest with
-  | nil => intro v; simp
-  | cons u rest ih =>
-    intro v
-    simp only [List.foldl_cons]
-    obtain ⟨h1, h2⟩ := ih (if v < u then u else v)
-    refine ⟨?_, ?_⟩
-    · simp only [List.mem_cons] at h1 ⊢
-      by_cases huv : v < u
-      · simp only [huv, ↓reduceIte] at h1 ⊢
-        rcases h1 with h | h
-        · exact Or.inr (Or.inl h)
-        · exact Or.inr (Or.inr h)
-      · simp only [huv, ↓reduceIte] at h1 ⊢
-        rcases h1 with h | h
-        · exact Or.inl h
-        · exact Or.inr (Or.inr h)
-    · intro w hw
-      simp only [List.mem_cons] at hw
-      rcases hw with rfl | rfl | hw
-      · have := h2 _ List.mem_cons_self; split at this <;> lia
-      · have := h2 _ List.mem_cons_self; split at this <;> lia
-      · exact h2 w (List.mem_cons_of_mem _ hw)
 
 /-- The outer edges of `histogramInt?` without a range, for no entries: `0` and `1`. -/
 theorem histOuterInt_nil : histOuterInt [] none = some (0, 1, 1) := by

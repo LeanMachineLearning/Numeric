@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.Join
 public import Numeric.Spec.NDArray.Join
 public import Numeric.Spec.FloatOrder
@@ -307,22 +308,6 @@ theorem scanLe_bounds (le : α → α → Bool) (b : Buf α) (y : α) (e : Nat) 
   | case2 i h hle => lia
   | case3 i h => lia
 
-theorem sortSeg_bounds2 {lo n s sz m p : Nat} (hmn : m < n) (hn : lo + n ≤ s) (hsn : s + m ≤ sz)
-    (hp1 : lo ≤ p) (hp2 : p ≤ lo + m) :
-    lo + m ≤ sz ∧ s + (lo + m - p) ≤ sz ∧ lo + n ≤ sz ∧ p + (s + (lo + m - p) - s) = lo + m ∧
-      s ≤ s + (lo + m - p) ∧ lo + m ≤ lo + n ∧ lo + m < sz ∧ lo ≤ lo + m := by
-  lia
-
-theorem sortSeg_halves {n : Nat} (h4 : 4 ≤ n) :
-    2 ≤ (n + 1) / 2 ∧ 2 ≤ n - (n + 1) / 2 ∧ (n + 1) / 2 < n ∧ n - (n + 1) / 2 < n ∧
-      ((n + 1) / 2 + 1) / 2 ≤ (n + 1) / 2 ∧ (n - (n + 1) / 2 + 1) / 2 ≤ (n + 1) / 2 := by
-  lia
-
-theorem sortSeg_bounds {lo n s sz m : Nat} (hmn : m ≤ n) (hn : lo + n ≤ s) (hsn : s + m ≤ sz) :
-    lo + m ≤ s ∧ lo + m + (n - m) ≤ s ∧ s + m ≤ sz ∧ lo + n ≤ sz ∧ lo + (s + m - s) = lo + m ∧
-      s ≤ s + m ∧ lo + m ≤ lo + n ∧ s + (lo + m - lo) ≤ sz ∧ lo + m ≤ sz := by
-  lia
-
 /-- The merge of the halves `lo, …, lo + m - 1` and `lo + m, …, lo + n - 1` (`m = (n + 1) / 2`) of a
 segment, when the entries of the first half before position `p` come first: they stay in place, the
 rest of the first half is copied to the scratch positions from `s` on, and merged with the second
@@ -428,13 +413,6 @@ after the other, the buffer of `outer * L * inner` entries whose entry `k` of la
         {base : Nat // ∀ r, r < inner → base + r * L < size w}))
     (fun base r hr => get w (base.1 + r * L) (base.2 r hr))
 
-theorem sortLanes_bounds {outer L inner N : Nat} (hN : N = outer * L * inner) :
-    outer * inner * L ≤ N ∧ N + (L + 1) / 2 ≤ N + (L + 1) / 2 ∧
-      outer * inner * L ≤ N + (L + 1) / 2 := by
-  subst hN
-  have : outer * inner * L = outer * L * inner := Nat.mul_right_comm _ _ _
-  lia
-
 /-- Sorts every lane of a buffer of `outer * L * inner` entries (lane `(q, r)` is made of the
 entries at `lanePos L inner q r k` for `k < L`) with `List.mergeSort` for the comparison `le`.
 The lanes are gathered one after the other in a work buffer, with scratch space after them (when
@@ -505,17 +483,6 @@ theorem size_eq_lanes {s : Shape} {axis : Nat} (hax : axis < s.length) :
   rw [List.drop_eq_getElem_cons hax, size_append, size_cons, List.getD_eq_getElem?_getD,
     List.getElem?_eq_getElem hax, Option.getD_some, Nat.mul_assoc]
 /-! ### Lanes -/
-
-theorem filterMap_range_eq_ofFn {β : Type v} {n : Nat} (f : Nat → Option β) (g : Fin n → β)
-    (h : ∀ k : Fin n, f k = some (g k)) : (List.range n).filterMap f = List.ofFn g := by
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    rw [List.range_succ, List.filterMap_append, List.ofFn_succ_last,
-      ih (fun k => g k.castSucc) (fun k => h k.castSucc)]
-    have := h (Fin.last n)
-    simp only [Fin.val_last] at this
-    simp [this]
 
 theorem getD_lt_of_inBounds {s : Shape} {axis : Nat} (hax : axis < s.length) {j : List Nat}
     (hj : InBounds j s) : j.getD axis 0 < s.getD axis 0 := by

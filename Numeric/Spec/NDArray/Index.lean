@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Index
 import all Numeric.NDArray.Index
 public import Numeric.Spec.NDArray.Manipulation
@@ -38,7 +39,6 @@ their code needs, are in `Numeric.NDArray.Index`.
 
 public section
 
-
 universe u v w
 
 namespace Numeric
@@ -46,89 +46,6 @@ namespace Numeric
 open Shape
 
 /-! ### Folds of writes -/
-
-section Fold
-
-variable {β : Type u}
-
-@[simp] theorem size_fold_setIfInBounds : ∀ (N : Nat) (P : (k : Nat) → k < N → Nat)
-    (V : (k : Nat) → k < N → β) (xs : Array β),
-    (Nat.fold N (fun k hk acc => acc.setIfInBounds (P k hk) (V k hk)) xs).size = xs.size
-  | 0, _, _, _ => by simp
-  | N + 1, P, V, xs => by
-    rw [Nat.fold_succ, Array.size_setIfInBounds]
-    exact size_fold_setIfInBounds N (fun k hk => P k (by lia)) (fun k hk => V k (by lia)) xs
-
-/-- A position that no write reaches keeps its entry. -/
-theorem getElem_fold_setIfInBounds_of_forall_ne : ∀ (N : Nat) (P : (k : Nat) → k < N → Nat)
-    (V : (k : Nat) → k < N → β) (xs : Array β) (x : Nat)
-    (hx : x < (Nat.fold N (fun k hk acc => acc.setIfInBounds (P k hk) (V k hk)) xs).size),
-    (∀ k (hk : k < N), P k hk ≠ x) →
-    (Nat.fold N (fun k hk acc => acc.setIfInBounds (P k hk) (V k hk)) xs)[x] =
-      xs[x]'(by simpa using hx)
-  | 0, _, _, _, _, _, _ => by simp
-  | N + 1, P, V, xs, x, hx, hne => by
-    have hx' : x < (Nat.fold N (fun k hk acc => acc.setIfInBounds (P k (by lia)) (V k (by lia)))
-        xs).size := by simpa using hx
-    simp only [Nat.fold_succ]
-    rw [Array.getElem_setIfInBounds hx']
-    simp only [hne N (by lia), ↓reduceIte]
-    exact getElem_fold_setIfInBounds_of_forall_ne N (fun k hk => P k (by lia))
-      (fun k hk => V k (by lia)) xs x hx' fun k hk => hne k (by lia)
-
-/-- A position keeps the last entry written to it. -/
-theorem getElem_fold_setIfInBounds_of_last : ∀ (N : Nat) (P : (k : Nat) → k < N → Nat)
-    (V : (k : Nat) → k < N → β) (xs : Array β) (x : Nat)
-    (hx : x < (Nat.fold N (fun k hk acc => acc.setIfInBounds (P k hk) (V k hk)) xs).size)
-    (k : Nat) (hk : k < N), P k hk = x → (∀ k' (hk' : k' < N), k < k' → P k' hk' ≠ x) →
-    (Nat.fold N (fun k hk acc => acc.setIfInBounds (P k hk) (V k hk)) xs)[x] = V k hk
-  | 0, _, _, _, _, _, _, hk, _, _ => absurd hk (Nat.not_lt_zero _)
-  | N + 1, P, V, xs, x, hx, k, hk, hpk, hlast => by
-    have hx' : x < (Nat.fold N (fun k hk acc => acc.setIfInBounds (P k (by lia)) (V k (by lia)))
-        xs).size := by simpa using hx
-    simp only [Nat.fold_succ]
-    rw [Array.getElem_setIfInBounds hx']
-    by_cases hkN : k = N
-    · subst hkN
-      simp only [hpk, ↓reduceIte]
-    · have hne : P N (by lia) ≠ x := hlast N (by lia) (by lia)
-      simp only [hne, ↓reduceIte]
-      exact getElem_fold_setIfInBounds_of_last N (fun k hk => P k (by lia))
-        (fun k hk => V k (by lia)) xs x hx' k (by lia) hpk
-        fun k' hk' hkk' => hlast k' (by lia) hkk'
-
-end Fold
-
-/-- A fold over `Q` rows of `L` entries is a fold over the `Q * L` entries, in the order of
-`q * L + l`. -/
-theorem fold_rows {γ : Type v} : ∀ (Q L : Nat) (g : (q : Nat) → q < Q → (l : Nat) → l < L → γ → γ)
-    (init : γ),
-    Nat.fold Q (fun q hq acc => Nat.fold L (fun l hl acc => g q hq l hl acc) acc) init =
-      Nat.fold (Q * L) (fun k hk acc => g (k / L) (Storage.div_lt_of_lt_mul' hk) (k % L)
-        (Storage.mod_lt_of_lt_mul' hk) acc) init
-  | 0, L, g, init => by rw [Nat.fold_congr (Nat.zero_mul L)]; simp
-  | Q + 1, L, g, init => by
-    rw [Nat.fold_succ, fold_rows Q L (fun q hq => g q (by lia)) init,
-      Nat.fold_congr (Nat.succ_mul Q L), Nat.fold_add]
-    congr 1
-    funext l hl acc
-    have e1 : (Q * L + l) / L = Q := div_of_mul_add hl
-    have e2 : (Q * L + l) % L = l := mod_of_mul_add hl
-    have key : ∀ (q q' : Nat) (hq : q < Q + 1) (hq' : q' < Q + 1) (r r' : Nat) (hr : r < L)
-        (hr' : r' < L), q = q' → r = r' → g q hq r hr acc = g q' hq' r' hr' acc := by
-      intro q q' hq hq' r r' hr hr' h₁ h₂
-      subst h₁ h₂
-      rfl
-    exact key _ _ _ _ _ _ _ _ e1.symm e2.symm
-
-/-- A map that commutes with the steps of a fold commutes with the fold. -/
-theorem map_fold {γ : Type v} {δ : Type w} (φ : γ → δ) : ∀ (N : Nat)
-    (f : (k : Nat) → k < N → γ → γ) (f' : (k : Nat) → k < N → δ → δ),
-    (∀ k hk c, φ (f k hk c) = f' k hk (φ c)) → ∀ init, φ (Nat.fold N f init) = Nat.fold N f' (φ init)
-  | 0, _, _, _, _ => by simp
-  | N + 1, f, f', h, init => by
-    rw [Nat.fold_succ, Nat.fold_succ, h,
-      map_fold φ N (fun k hk => f k (by lia)) (fun k hk => f' k (by lia)) (fun k hk c => h k (by lia) c)]
 
 namespace Storage
 
@@ -425,7 +342,6 @@ theorem flatIndex_replicate_append : (m : Nat) → (s : Shape) → (i : List Nat
     simp only [List.replicate_succ, List.cons_append, Shape.flatIndex_cons_cons, Nat.zero_mul,
       Nat.zero_add]
     exact flatIndex_replicate_append m s i
-
 
 @[simp] theorem shape_setFlat (a : NDArray α) (k : Nat) (x : α) (hk : k < a.shape.size) :
     (a.setFlat k x hk).shape = a.shape := by rfl

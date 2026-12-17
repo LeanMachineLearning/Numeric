@@ -5,6 +5,11 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Nat
+public import Numeric.ForLean.List
+public import Numeric.ForLean.Array
+public import Numeric.ForLean.Fold
+public import Numeric.ForLean.Float
 public import Numeric.Shape
 public import Numeric.Storage
 public import Numeric.NDArray.Basic

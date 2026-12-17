@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.Pad
 public import Numeric.Spec.NDArray.AdvancedIndex
 import all Numeric.NDArray.Pad
@@ -71,52 +72,6 @@ theorem getElem_padIndices (mode : PadMode) (n b e k : Nat)
 namespace NDArray
 
 variable {α : Type u} [Storage α]
-
-theorem take_pad_index {d : Nat} {j : List Nat} (hj : d < j.length) :
-    j = j.take d ++ j.getD d 0 :: j.drop (d + 1) := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj, Option.getD_some,
-    ← List.drop_eq_getElem_cons hj, List.take_append_drop]
-
-theorem take_pad_drop {d : Nat} {j : List Nat} (hj : d < j.length) :
-    j.drop d = j.getD d 0 :: j.drop (d + 1) := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj, Option.getD_some]
-  exact List.drop_eq_getElem_cons hj
-
-theorem take_pad_take {d : Nat} {j : List Nat} (hj : d < j.length) :
-    j.take (d + 1) = j.take d ++ [j.getD d 0] := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj, Option.getD_some]
-  exact List.take_succ_eq_append_getElem hj
-
-theorem take_succ_append_cons : ∀ {L R : List Nat} {x d : Nat}, L.length = d →
-    (L ++ x :: R).take (d + 1) = L ++ [x]
-  | [], _, _, _, h => by subst h; rfl
-  | y :: L, R, x, d, h => by
-    subst h
-    rw [List.cons_append, List.length_cons, List.take_succ_cons,
-      take_succ_append_cons (L := L) (R := R) rfl]
-    rfl
-
-theorem drop_succ_append_cons : ∀ {L R : List Nat} {x d : Nat}, L.length = d →
-    (L ++ x :: R).drop (d + 1) = R
-  | [], _, _, _, h => by subst h; rfl
-  | y :: L, R, x, d, h => by
-    subst h
-    rw [List.cons_append, List.length_cons, List.drop_succ_cons,
-      drop_succ_append_cons (L := L) (R := R) rfl]
-
-theorem getD_append_cons {L R : List Nat} {x d : Nat} (h : L.length = d) :
-    (L ++ x :: R).getD d 0 = x := by
-  subst h
-  rw [List.getD_eq_getElem?_getD, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-  rfl
-
-theorem take_succ_append_parts {j R : List Nat} {d : Nat} (hj : d < j.length) :
-    (j.take (d + 1) ++ R).take d = j.take d ∧ (j.take (d + 1) ++ R).getD d 0 = j.getD d 0 ∧
-      (j.take (d + 1) ++ R).drop (d + 1) = R := by
-  rw [take_pad_take hj, List.append_assoc, List.singleton_append]
-  have hl : (j.take d).length = d := by simp; lia
-  refine ⟨?_, getD_append_cons hl, drop_succ_append_cons hl⟩
-  rw [List.take_append_of_le_length (by lia), List.take_of_length_le (by lia)]
 
 theorem shape_take_padIndices (mode : PadMode) (a : NDArray α) {d : Nat} (hd : d < a.ndim)
     (hn : 0 < a.shape.getD d 0) (b e : Nat) :

@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Nat
 public import Numeric.NDArray.Join
 public import Numeric.Spec.NDArray.Join
 public import Numeric.NDArray.Elementwise
@@ -32,20 +33,6 @@ namespace Numeric
 open Shape
 
 /-! ### Differences -/
-
-/-- The positions read by `diffStep` are in the buffer: the entry `m` of the slab `o` of the result
-reads the positions `o * (L * B) + m` and `o * (L * B) + B + m` of the input. -/
-theorem diff_bound {P L B o m : Nat} (ho : o < P) (hm : m < (L - 1) * B) :
-    o * (L * B) + B + m < P * (L * B) := by
-  have hL : 1 ≤ L := by
-    rcases Nat.eq_zero_or_pos L with h | h
-    · subst h; simp at hm
-    · exact h
-  have h1 : (L - 1) * B + B = L * B := by
-    rw [← Nat.succ_mul, Nat.succ_eq_add_one, Nat.sub_add_cancel hL]
-  have h2 : o * (L * B) + L * B ≤ P * (L * B) := by
-    rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ ho
-  lia
 
 /-! ### Common shape of several arrays -/
 

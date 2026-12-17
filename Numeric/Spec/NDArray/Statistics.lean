@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.Statistics
 import all Numeric.NDArray.Statistics
 public import Numeric.Spec.NDArray.Reduce
@@ -67,7 +68,6 @@ which NumPy's accumulations treat as 1-dimensional.
 -/
 
 public section
-
 
 universe u v
 
@@ -424,17 +424,6 @@ end Lists
 section Lists
 
 variable {α : Type u}
-
-/-- A fold with a function that returns one of its arguments returns an element of the list. -/
-theorem foldl_mem_of_select (f : α → α → α) (hf : ∀ a b, f a b = a ∨ f a b = b) (x : α)
-    (xs : List α) : xs.foldl f x ∈ x :: xs := by
-  induction xs generalizing x with
-  | nil => simp
-  | cons y ys ih =>
-    rw [List.foldl_cons]
-    have := ih (f x y)
-    simp only [List.mem_cons] at this ⊢
-    rcases hf x y with h | h <;> rw [h] at this ⊢ <;> rcases this with h' | h' <;> simp [h']
 
 /-- `foldFirstList f init l` is an element of the nonempty list `l` when `f` returns one of its
 arguments. -/
@@ -810,14 +799,6 @@ theorem shiftRange_eq_fold {N : Nat} (f : α → α → α) (qb pb len : Nat) (h
       congr 1 <;> simp [hq', hp']
   · rfl
 
-theorem div_lt_of_lt_mul3 {q outer L inner : Nat} (hq : q < outer * L * inner) :
-    q / inner / L < outer :=
-  div_lt_of_lt_mul' (div_lt_of_lt_mul' hq)
-
-theorem mod_lt_of_lt_mul3 {q outer L inner : Nat} (hq : q < outer * L * inner) :
-    q / inner % L < L :=
-  mod_lt_of_lt_mul' (div_lt_of_lt_mul' hq)
-
 /-- The entry at position `q` of `scanBlock` applied to a buffer with entries `X`, viewed as
 `outer` blocks of `L` rows of `inner` entries: in the rows `t ≥ tStart` of each block, the fold of
 `f` down its column from row `tStart - 1` (`toArray_scanBlock`). -/
@@ -831,17 +812,6 @@ def scanEntry (f : α → α → α) (outer L inner tStart : Nat) (X : Array α)
     (X[(q / inner / L * L + (tStart - 1)) * inner + q % inner]'(by
         rw [hX]; exact block_pos_lt (div_lt_of_lt_mul3 hq)
           (by have := mod_lt_of_lt_mul3 hq; lia) (mod_lt_of_lt_mul' hq)))
-
-theorem div_mod_block {o L t inner i : Nat} (ht : t < L) (hi : i < inner) :
-    ((o * L + t) * inner + i) / inner = o * L + t ∧ ((o * L + t) * inner + i) % inner = i ∧
-      (o * L + t) / L = o ∧ (o * L + t) % L = t := by
-  have hinner : 0 < inner := by lia
-  have hL : 0 < L := by lia
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · rw [Nat.mul_comm, Nat.mul_add_div hinner, Nat.div_eq_of_lt hi, Nat.add_zero]
-  · rw [Nat.mul_add_mod_of_lt hi]
-  · rw [Nat.mul_comm, Nat.mul_add_div hL, Nat.div_eq_of_lt ht, Nat.add_zero]
-  · rw [Nat.mul_add_mod_of_lt ht]
 
 theorem eq_block (q L inner : Nat) :
     q = (q / inner / L * L + q / inner % L) * inner + q % inner := by
@@ -1534,7 +1504,6 @@ theorem eq_reduce_of_reduceArgBest? {better : α → α → Bool} {a : NDArray �
   rw [reduceArgBest?_eq better a h hm'] at hr
   exact ⟨hm', (Option.some.inj hr).symm⟩
 
-
 section ArgMaxMin
 
 variable [LT α] [DecidableLT α] [BEq α]
@@ -1839,11 +1808,6 @@ theorem eq_take_append_getElem_drop {l : List Nat} {k : Nat} (hk : k < l.length)
     l = l.take k ++ [l[k]] ++ l.drop (k + 1) := by
   rw [List.append_assoc, List.singleton_append, ← List.drop_eq_getElem_cons hk,
     List.take_append_drop]
-
-theorem set_eq_take_append_drop {l : List Nat} {k : Nat} (hk : k < l.length) (x : Nat) :
-    l.set k x = l.take k ++ [x] ++ l.drop (k + 1) := by
-  rw [List.set_eq_take_append_cons_drop]
-  simp [hk]
 
 theorem inBounds_set_parts {s : Shape} {k x : Nat} (hk : k < s.length) {j : List Nat}
     (hj : InBounds j (s.set k x)) :

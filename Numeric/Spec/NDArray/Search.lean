@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.Search
 import all Numeric.NDArray.Search
 public import Numeric.Spec.NDArray.Sort
@@ -36,7 +37,6 @@ their code needs, are in `Numeric.NDArray.Search`.
 -/
 
 public section
-
 
 universe u v
 
@@ -77,23 +77,6 @@ theorem bisect_spec {xs : Array α} {q : α → Bool} (hq : IsPrefixPred xs q) (
   | case3 lo hi hhi h =>
     rw [bisect]; simp only [h, ↓reduceDIte]
     exact ⟨Nat.le_refl _, hlo, fun k _ h1 h2 => by lia, fun k _ h1 h2 => by lia⟩
-
-/-- When `q` holds exactly on the first `r` entries, it holds on `r` entries. -/
-theorem countP_eq_of_prefix {xs : List α} {q : α → Bool} {r : Nat} (hr : r ≤ xs.length)
-    (h1 : ∀ k (hk : k < xs.length), k < r → q xs[k]) (h2 : ∀ k (hk : k < xs.length), r ≤ k → q xs[k] = false) :
-    xs.countP q = r := by
-  rw [← List.take_append_drop r xs, List.countP_append, List.countP_eq_length.2, List.countP_eq_zero.2]
-  · simp; lia
-  · intro x hx
-    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hx
-    simp only [List.getElem_drop]
-    simp only [List.length_drop] at hk
-    simp [h2 (r + k) (by lia) (by lia)]
-  · intro x hx
-    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hx
-    simp only [List.getElem_take]
-    simp only [List.length_take] at hk
-    exact h1 k (by lia) (by lia)
 
 /-- When `q` holds on a prefix of `xs`, bisection finds the length of the prefix: the number of entries
 for which `q` holds. -/
@@ -732,15 +715,6 @@ theorem getElem_nonzero [Truthy α] (a : NDArray α) (d : Nat) (hd : d < a.nonze
   exact getElem_nonzeroBy _ a d _
 
 /-! ### `count_nonzero` -/
-
-/-- Counting with a fold from `n` adds the number of entries for which `p` holds. -/
-theorem foldl_count_eq {β : Type u} (p : β → Bool) (l : List β) (n : Nat) :
-    l.foldl (fun c x => if p x then c + 1 else c) n = n + l.countP p := by
-  induction l generalizing n with
-  | nil => simp
-  | cons x l ih =>
-    simp only [List.foldl_cons, ih, List.countP_cons]
-    split <;> lia
 
 /-- The shape of `countNonzeroBy`: the shape of the reduction along the axes of `m`. -/
 @[simp] theorem shape_countNonzeroBy (p : α → Bool) (a : NDArray α) (m : List Bool)

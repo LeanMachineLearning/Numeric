@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.List
 public import Numeric.NDArray.Creation
 import all Numeric.NDArray.Creation
 public import Numeric.Spec.NDArray.Join
@@ -48,17 +49,6 @@ theorem InBounds.eq_singleton {j : List Nat} {n : Nat} (h : InBounds j [n]) :
     j = [j.headD 0] ∧ j.headD 0 < n := by
   match j, h with
   | [i], h => exact ⟨rfl, h.1⟩
-
-theorem getLast?_getD_eq_getD (j : List Nat) : j.getLast?.getD 0 = j.getD (j.length - 1) 0 := by
-  rw [List.getLast?_eq_getElem?, List.getD_eq_getElem?_getD]
-
-theorem dropLast_getLast?_getD_eq_getD {j : List Nat} (hj : 2 ≤ j.length) :
-    j.dropLast.getLast?.getD 0 = j.getD (j.length - 2) 0 := by
-  rw [List.getLast?_eq_getElem?, List.getD_eq_getElem?_getD, List.getElem?_dropLast]
-  simp only [List.length_dropLast]
-  have h2 : j.length - 1 - 1 < j.length - 1 := by lia
-  simp only [h2, ↓reduceIte]
-  congr 2
 
 theorem getLast_dropLast_eq_getD {s : Shape} (hs : 2 ≤ s.length) (h : s.dropLast ≠ []) :
     s.dropLast.getLast h = s.getD (s.length - 2) 0 := by
@@ -549,7 +539,6 @@ theorem getElem_triu [Zero α] (a : NDArray α) (k : Int) (h : 2 ≤ a.ndim) (j 
       rw [Int.toNat_le]; lia
     simp only [this, hc, ↓reduceIte]
 
-
 /-! ### `tril?` and `triu?` -/
 
 theorem tril?_of_two_le [Zero α] {a : NDArray α} (k : Int) (h : 2 ≤ a.ndim) :
@@ -664,7 +653,6 @@ theorem getElem_triu?_of_ndim_eq_one [Zero α] {a b : NDArray α} {k : Int} (h1 
     rw [hs]
     exact broadcastIndex_square hj'
   · rfl
-
 
 /-! ### `tril!` and `triu!` -/
 

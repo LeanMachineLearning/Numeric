@@ -41,6 +41,10 @@ conventions that every change follows.
   through the operation's shape lemma, `(by simpa using hj)`. Proofs of theorems about hidden
   definitions use tactics (`by rfl`), not the term `rfl`.
 * A code file may import the properties of the modules it imports, to use them in its proofs.
+* A result about Lean core's definitions only, whose statement and proof mention none of Numeric's
+  definitions, goes in `Numeric/ForLean/<Topic>.lean` (`Nat`, `List`, `Array`, `Fold`, `Float`),
+  which import Lean core only: candidates for Lean core or Batteries. Look there before proving a
+  fact about lists, arrays, folds or natural numbers.
 
 ## Specifications
 

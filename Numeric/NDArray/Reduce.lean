@@ -5,6 +5,7 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.ForLean.Nat
 public import Numeric.NDArray.Manipulation
 public import Numeric.Spec.NDArray.Manipulation
 import all Numeric.NDArray.Affine
@@ -195,31 +196,6 @@ theorem dot_interleave : {m : List Bool} → {s : Shape} → {cs : List Int} →
 
 /-! ### Kernels -/
 
-theorem lt_mul_of_lt_of_lt {o outer inner i : Nat} (ho : o < outer) (hi : i < inner) :
-    o * inner + i < outer * inner := by
-  have : (o + 1) * inner ≤ outer * inner := Nat.mul_le_mul_right _ ho
-  rw [Nat.succ_mul] at this
-  lia
-
-theorem mul_add_le_mul_of_lt {o outer k : Nat} (ho : o < outer) : o * k + k ≤ outer * k := by
-  have : (o + 1) * k ≤ outer * k := Nat.mul_le_mul_right _ ho
-  rwa [Nat.succ_mul] at this
-
-theorem mul_add_le_mul_of_lt_of_le {o outer n r cnt : Nat} (ho : o < outer) (hr : r + cnt ≤ n) :
-    o * n + r + cnt ≤ outer * n := by
-  have := mul_add_le_mul_of_lt (k := n) ho
-  lia
-
-/-- The position of entry `i` of slice `r` of block `o`, in a buffer of `outer` blocks of `n`
-slices of `inner` entries, is in the buffer. -/
-theorem block_pos_lt {o outer n r inner i : Nat} (ho : o < outer) (hr : r < n) (hi : i < inner) :
-    (o * n + r) * inner + i < outer * n * inner :=
-  lt_mul_of_lt_of_lt (lt_mul_of_lt_of_lt ho hr) hi
-
-theorem block_row_le {o outer n r inner : Nat} (ho : o < outer) (hr : r < n) :
-    (o * n + r) * inner + inner ≤ outer * n * inner :=
-  mul_add_le_mul_of_lt (lt_mul_of_lt_of_lt (i := r) ho hr)
-
 namespace Storage
 
 variable {α : Type u} {β : Type v} [Storage α] [Storage β]
@@ -232,10 +208,6 @@ with a `USize` that runs over the positions themselves (`foldRange_eq`). -/
     uloop (lo + len) (lo + len).toUSize (USize.toNat_ofNat_of_lt' hn)
       (fun p hp acc => op acc (get b p (by lia))) lo.toUSize init
   else Nat.fold len (fun r _ acc => op acc (get b (lo + r) (by lia))) init
-
-theorem toNat_add_one_of_lt {x : USize} (h : x.toNat + 1 < USize.size) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [USize.toNat_add, USize.toNat_one, Nat.mod_eq_of_lt h]
 
 /-- One step of `accumRow`: replaces `out[q]` by `op q out[q] b[p]`. -/
 @[inline] def accumStep {N : Nat} (op : (q : Nat) → q < N → β → α → β) (b : Buf α) (q p : Nat)
@@ -262,10 +234,6 @@ termination_by qEnd.toNat - q.toNat
 decreasing_by
   rw [toNat_add_one_of_lt (by have := qEnd.toNat_lt_size; lia)]
   lia
-
-theorem toNat_add_of_lt {x y : USize} (h : x.toNat + y.toNat < USize.size) :
-    (x + y).toNat = x.toNat + y.toNat := by
-  rw [USize.toNat_add, Nat.mod_eq_of_lt h]
 
 /-- One step of `accumRow4`: replaces `out[q]` by the fold of `op q` from it over the entries of
 `b` at the positions `p₀`, `p₁`, `p₂`, `p₃`. -/
