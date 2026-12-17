@@ -106,41 +106,44 @@ namespace NDArray
 variable {α : Type u} [Storage α]
 
 /-- NumPy's `atleast_2d`. -/
-def atLeast2d (a : NDArray α) : NDArray α := a.reshape (atLeast2dShape a.shape) (by simp)
+@[expose] def atLeast2d (a : NDArray α) : NDArray α := a.reshape (atLeast2dShape a.shape) (by simp)
 
 /-- NumPy's `atleast_3d`. -/
-def atLeast3d (a : NDArray α) : NDArray α := a.reshape (atLeast3dShape a.shape) (by simp)
+@[expose] def atLeast3d (a : NDArray α) : NDArray α := a.reshape (atLeast3dShape a.shape) (by simp)
 
 /-- NumPy's `ravel`: the entries in row-major order, as a 1-dimensional array. -/
-def ravel (a : NDArray α) : NDArray α := a.flatten
+@[expose] def ravel (a : NDArray α) : NDArray α := a.flatten
 
 /-- The axes `i` and `j` of `a` exchanged. -/
-def swapaxes (a : NDArray α) (i j : Nat) (hi : i < a.ndim) (hj : j < a.ndim) : NDArray α :=
+@[expose] def swapaxes (a : NDArray α) (i j : Nat) (hi : i < a.ndim) (hj : j < a.ndim) :
+    NDArray α :=
   a.permuteDims (swapPerm a.ndim i j) (isPermutation_swapPerm hi hj)
 
 /-- NumPy's `swapaxes`: the axes `axis1` and `axis2` exchanged (negative axes count from the end).
 `none` for invalid axes. -/
-def swapaxes? (a : NDArray α) (axis1 axis2 : Int) : Option (NDArray α) :=
+@[expose] def swapaxes? (a : NDArray α) (axis1 axis2 : Int) : Option (NDArray α) :=
   match h1 : normalizeAxis a.ndim axis1, h2 : normalizeAxis a.ndim axis2 with
   | some i, some j => some (a.swapaxes i j (normalizeAxis_lt h1) (normalizeAxis_lt h2))
   | _, _ => none
 
 /-- NumPy's `vstack`: the arrays made at least 2-dimensional, concatenated along the first axis. -/
-def vstack? (as : List (NDArray α)) : Option (NDArray α) := concat? (as.map atLeast2d) (some 0)
+@[expose] def vstack? (as : List (NDArray α)) : Option (NDArray α) :=
+  concat? (as.map atLeast2d) (some 0)
 
 /-- NumPy's `hstack`: the arrays made at least 1-dimensional, concatenated along the first axis if
 they are 1-dimensional and along the second otherwise. -/
-def hstack? (as : List (NDArray α)) : Option (NDArray α) :=
+@[expose] def hstack? (as : List (NDArray α)) : Option (NDArray α) :=
   match as.map atLeast1d with
   | [] => none
   | b :: bs => concat? (b :: bs) (some (if b.ndim = 1 then 0 else 1))
 
 /-- NumPy's `dstack`: the arrays made at least 3-dimensional, concatenated along the third axis. -/
-def dstack? (as : List (NDArray α)) : Option (NDArray α) := concat? (as.map atLeast3d) (some 2)
+@[expose] def dstack? (as : List (NDArray α)) : Option (NDArray α) :=
+  concat? (as.map atLeast3d) (some 2)
 
 /-- NumPy's `column_stack`: 0- and 1-dimensional arrays as columns, then concatenated along the
 second axis. -/
-def columnStack? (as : List (NDArray α)) : Option (NDArray α) :=
+@[expose] def columnStack? (as : List (NDArray α)) : Option (NDArray α) :=
   concat? (as.map fun a => a.reshape (columnShape a.shape) (by simp)) (some 1)
 
 end NDArray

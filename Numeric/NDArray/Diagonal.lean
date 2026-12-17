@@ -522,8 +522,8 @@ def diagonal! (a : NDArray α) (offset : Int := 0) (axis1 : Int := 0) (axis2 : I
 (see `AnyNDArray.trace?` for NumPy's accumulation type), each summed pairwise as by `sum` along the
 last axis of `diagonal?`. NumPy sums in this order when no other axis of `a` comes after `axis1` and
 `axis2` in memory, as for matrices; otherwise its iterator adds the diagonals one by one. -/
-def trace? [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α) (offset : Int := 0) (axis1 : Int := 0)
-    (axis2 : Int := 1) : Option (NDArray α) :=
+@[expose] def trace? [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α) (offset : Int := 0)
+    (axis1 : Int := 0) (axis2 : Int := 1) : Option (NDArray α) :=
   (a.diagonal? offset axis1 axis2).map fun d => d.sum (some [-1])
 
 theorem diagMatrixAux_lt {n r0 c0 r c : Nat} (hr : r < n + r0 + c0) (hc : c < n + r0 + c0)
@@ -600,13 +600,13 @@ theorem getElem_diagMatrixAuxImpl [Zero α] (v : NDArray α) (n : Nat) (hs : v.s
 
 /-- The square matrix of size `n + |offset|` with the entries of `v` (of length `n`) on its diagonal
 at `offset`, and `0` elsewhere. -/
-def diagMatrix [Zero α] (v : NDArray α) (hv : v.ndim = 1) (offset : Int) : NDArray α :=
+@[expose] def diagMatrix [Zero α] (v : NDArray α) (hv : v.ndim = 1) (offset : Int) : NDArray α :=
   v.diagMatrixAux (v.shape.getD 0 0) (eq_singleton_of_length hv) (diagStart offset).1
     (diagStart offset).2 (diagStart_zero offset)
 
 /-- NumPy's `diag(v, k)`: for a 1-dimensional `v`, the square matrix with `v` on its diagonal at `k`
 (`diagMatrix`); for a matrix, its diagonal at `k`. `none` for other numbers of axes. -/
-def diag? [Zero α] (v : NDArray α) (k : Int := 0) : Option (NDArray α) :=
+@[expose] def diag? [Zero α] (v : NDArray α) (k : Int := 0) : Option (NDArray α) :=
   if hv : v.ndim = 1 then some (v.diagMatrix hv k)
   else if v.ndim = 2 then v.diagonal? k
   else none
@@ -663,7 +663,7 @@ theorem getElem_outerWithImpl {β : Type v} {γ : Type w} [Storage β] [Storage 
   simp only [outerWith, getElem_ofFn, List.getD_cons_zero, List.getD_cons_succ]
 
 /-- NumPy's `outer(a, b)`. -/
-@[specialize] def outer [Mul α] (a b : NDArray α) : NDArray α := outerWith (· * ·) a b
+@[expose, specialize] def outer [Mul α] (a b : NDArray α) : NDArray α := outerWith (· * ·) a b
 
 /-! ### `argwhere` -/
 
@@ -741,7 +741,8 @@ theorem getElem_argwhereByImpl (p : α → Bool) (a : NDArray α) (r d : Nat)
   simp only [argwhereBy, getElem_ofFn, List.getD_cons_zero, List.getD_cons_succ]
 
 /-- NumPy's `argwhere(a)`: the multi-indices of the nonzero entries, as rows. -/
-@[specialize] def argwhere [Truthy α] (a : NDArray α) : NDArray Nat := argwhereBy Truthy.isNonzero a
+@[expose, specialize] def argwhere [Truthy α] (a : NDArray α) : NDArray Nat :=
+  argwhereBy Truthy.isNonzero a
 
 end NDArray
 
