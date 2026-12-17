@@ -153,8 +153,8 @@ example : NDArray.searchsortedSorter? u4 keys (NDArray.ofArray [3] #[1, 2, 3] rf
 def z23 : NDArray Int := NDArray.ofArray [2, 3] #[0, 2, 0, 1, 0, 3] rfl
 
 -- The nonzero entries are at `(0, 1)`, `(1, 0)` and `(1, 2)`.
-example : z23.nonzero = [NDArray.ofArray [3] #[0, 1, 1] rfl, NDArray.ofArray [3] #[1, 0, 2] rfl] := by
-  decide +kernel
+example : z23.nonzero =
+    [NDArray.ofArray [3] #[0, 1, 1] rfl, NDArray.ofArray [3] #[1, 0, 2] rfl] := by decide +kernel
 
 -- NumPy rejects 0-dimensional arrays.
 example : (NDArray.scalar (1 : Int)).nonzero? = none := by decide +kernel
