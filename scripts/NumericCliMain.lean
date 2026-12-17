@@ -19,6 +19,7 @@ import NumericCli.Compare
 import NumericCli.Edit
 import NumericCli.NanStats
 import NumericCli.Histogram
+import NumericCli.Products
 
 /-!
 # `numeric-cli`
@@ -45,7 +46,7 @@ def allOps : List Op :=
     Search.ops ++ SetOps.ops ++ AdvancedIndex.ops ++ Creation.ops ++ Keywords.ops ++
       SetIndex.ops ++ Split.ops ++ Diagonal.ops ++
         Quantile.ops ++ Pad.ops ++ Compare.ops ++ Edit.ops ++ NanStats.ops ++
-        Histogram.ops
+        Histogram.ops ++ Products.ops
 
 def main (args : List String) : IO UInt32 := do
   match args with
