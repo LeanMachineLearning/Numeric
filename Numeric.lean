@@ -18,6 +18,8 @@ public import Numeric.Storage.Matmul
 public import Numeric.NDArray.Basic
 public import Numeric.NDArray.Broadcast
 public import Numeric.NDArray.Manipulation
+public import Numeric.Storage.Reduce
+public import Numeric.NDArray.Fiber
 public import Numeric.NDArray.Reduce
 public import Numeric.Pairwise
 public import Numeric.NDArray.Sum
@@ -26,6 +28,7 @@ public import Numeric.NDArray.Contraction
 public import Numeric.NDArray.Index
 public import Numeric.Complex
 public import Numeric.NDArray.Elementwise
+public import Numeric.NDArray.Scan
 public import Numeric.NDArray.Statistics
 public import Numeric.Scalar.Complex
 public import Numeric.Scalar.Float
@@ -88,12 +91,15 @@ public import Numeric.Spec.NDArray.Index
 public import Numeric.Spec.NDArray.Join
 public import Numeric.Spec.NDArray.Linalg
 public import Numeric.Spec.NDArray.Manipulation
+public import Numeric.Spec.Storage.Reduce
+public import Numeric.Spec.NDArray.Fiber
 public import Numeric.Spec.NDArray.Reduce
 public import Numeric.Spec.Pairwise
 public import Numeric.Spec.NDArray.Sum
 public import Numeric.Spec.NDArray.Search
 public import Numeric.Spec.NDArray.Set
 public import Numeric.Spec.NDArray.Sort
+public import Numeric.Spec.NDArray.Scan
 public import Numeric.Spec.NDArray.Statistics
 public import Numeric.Spec.NDArray.Utility
 public import Numeric.Spec.Promotion
