@@ -153,8 +153,18 @@ axes of length `1` are removed first. -/
 /-- The positions of the values of `insert` along an axis of length `N`, for a list of positions:
 negative positions count from the end, then each position is shifted by its rank in the stable sort
 of the positions; negative results count from the end of the result. `none` if a position is out of
-range. -/
-@[expose] def insertPositions (N : Nat) (is : List Int) : Option (List Nat) :=
+range. This is the specification, with the sort written `argsortListFuel`, which the kernel
+evaluates; the code is `insertPositionsImpl` (`insertPositions_eq_insertPositionsImpl`). -/
+@[expose] noncomputable def insertPositions (N : Nat) (is : List Int) : Option (List Nat) :=
+  let adj := is.map fun (i : Int) => if i < 0 then i + (N : Int) else i
+  let order := argsortListFuel (fun x y => decide (x ≤ y)) adj
+  let newN : Int := N + is.length
+  let pos := (List.range is.length).map fun j => adj.getD j 0 + (order.idxOf j : Int)
+  let pos := pos.map fun p => if p < 0 then p + newN else p
+  if pos.all (fun p => 0 ≤ p && p < newN) then some (pos.map Int.toNat) else none
+
+/-- `insertPositions`, with the sort of core (`argsortList`, `List.mergeSort`). -/
+def insertPositionsImpl (N : Nat) (is : List Int) : Option (List Nat) :=
   let adj := is.map fun (i : Int) => if i < 0 then i + (N : Int) else i
   let order := argsortList (fun x y => decide (x ≤ y)) adj
   let newN : Int := N + is.length
@@ -162,11 +172,16 @@ range. -/
   let pos := pos.map fun p => if p < 0 then p + newN else p
   if pos.all (fun p => 0 ≤ p && p < newN) then some (pos.map Int.toNat) else none
 
+/-- The code of `insertPositions` computes `insertPositions`. -/
+@[csimp] theorem insertPositions_eq_insertPositionsImpl :
+    @insertPositions = @insertPositionsImpl := by
+  funext N is
+  simp only [insertPositions, insertPositionsImpl, argsortListFuel_eq]
+
 /-- NumPy's `insert(a, obj, values, axis)`. `none` where NumPy raises: an invalid axis, a position
 out of range, or values that do not broadcast to their block. -/
 @[expose] def insert? (a : NDArray α) (obj : InsertIndex) (v : NDArray α)
-    (axis : Option Int := none) :
-    Option (NDArray α) := do
+    (axis : Option Int := none) : Option (NDArray α) := do
   let ⟨arr, k, _⟩ ← a.deleteTarget axis
   let N := arr.shape.getD k 0
   let single : Option (Int × Bool) := match obj with

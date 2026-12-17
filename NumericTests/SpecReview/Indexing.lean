@@ -25,6 +25,10 @@ twin, and sorts each into one of three groups:
   `takeAxes`, …); what remains checks NumPy's arguments around them. `put?`, `place?` and `insert?`,
   which phase 1 left open, already read as specifications (see their comments).
 
+One helper got a twin so that the kernel evaluates `insert?`: `insertPositions`, which is not an
+array operation, sorts with `argsortListFuel`, and its twin `insertPositionsImpl` with core's
+`List.mergeSort` (`argsortList`), as before.
+
 The names are written with double backticks, so that a misspelled or deleted name fails the build.
 -/
 

@@ -222,7 +222,7 @@ example : (b213.indexArrays? [.array (NDArray.ofArray [2] #[0, 1] rfl), .basic (
 example : (a23.indexArrays? [.mask m23]).toOption =
     some (NDArray.ofArray [3] #[1, 3, 5] rfl) := by decide +kernel
 
-/-! ### `put?`, `place?`, `delete?` -/
+/-! ### `put?`, `place?`, `insert?` and `delete?` -/
 
 -- `put(a23, [0, -1, 0], [7, 8])`: the values cycle, and the last write wins.
 example : a23.put? [0, -1, 0] (NDArray.ofArray [2] #[7, 8] rfl) =
@@ -234,6 +234,12 @@ example : a23.put? [6] (NDArray.ofArray [1] #[9] rfl) = none := by decide +kerne
 -- `place(a23, m23, [7, 8])`.
 example : a23.place? m23 (NDArray.ofArray [2] #[7, 8] rfl) =
     some (NDArray.ofArray [2, 3] #[7, 2, 8, 4, 7, 6] rfl) := by decide +kernel
+
+-- The positions of `insert(…, [1, 1], …)` along an axis of length `3`, shifted by their rank in a
+-- stable sort, and a position out of range.
+example : NDArray.insertPositions 3 [1, 1] = some [1, 2] := by decide +kernel
+example : NDArray.insertPositions 3 [-1, 0] = some [3, 0] := by decide +kernel
+example : NDArray.insertPositions 3 [4] = none := by decide +kernel
 
 -- `delete(a23, [0, -1], axis=1)` and `delete(a23, [True, False], axis=0)`.
 example : a23.delete? [0, -1] (some 1) = some (NDArray.ofArray [2, 1] #[2, 5] rfl) := by
