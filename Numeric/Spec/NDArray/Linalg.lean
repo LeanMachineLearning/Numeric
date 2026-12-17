@@ -7,6 +7,7 @@ module
 
 public import Numeric.NDArray.Linalg
 import all Numeric.NDArray.Linalg
+import Numeric.NDArray.Join
 public import Numeric.Spec.NDArray.Broadcast
 public import Numeric.Spec.NDArray.Manipulation
 import all Numeric.NDArray.Affine
@@ -18,7 +19,19 @@ import all Numeric.NDArray.Manipulation
 
 The theorems about the definitions of `Numeric.NDArray.Linalg`: the shapes and the entries of their
 results, when they succeed, and their other properties. The definitions, and the lemmas
-their code needs, are in `Numeric.NDArray.Linalg`.
+their code needs, are in `Numeric.NDArray.Linalg`. Each entry of a product is a sum accumulated from
+`0` from left to right, as `Fin.foldl`.
+
+* `toArray_matmulBuf`: the kernel computes each entry of each product in the order of the
+  specification.
+* `getElem_matmulCore`, `getElem_matmulCore_matrix`, `matmulND?_eq`, `matmul?_matrix`: the entries
+  of a batched matrix product.
+* `getElem_tensordotCore`: the entries of `tensordot`.
+* `isSome_tensordotAxes?_iff`, `shape_tensordotAxes?`, `getElem_tensordotAxes?`: when `tensordot`
+  with lists of axes succeeds, its shape and its entries.
+* `isSome_tensordotAxes?_singleton_iff`, `shape_tensordotAxes?_singleton`,
+  `getElem_tensordotAxes?_singleton`: the same over one axis of each factor, with the multi-indices
+  of the factors written with `List.insertIdx`.
 -/
 
 public section
@@ -1206,6 +1219,267 @@ theorem tensordotAxes!_eq_of_tensordotAxes? [Add α] [Mul α] [Zero α] {a b c :
     a.tensordotAxes! b axesA axesB = c := by
   unfold tensordotAxes!
   rw [h]
+
+end NDArray
+
+/-! ### Broadcasting with a 0-dimensional shape -/
+
+theorem broadcastCombine_replicate_one_left : (t : Shape) →
+    broadcastCombine (List.replicate t.length 1) t = some t
+  | [] => rfl
+  | b :: t => by
+    simp only [List.length_cons, List.replicate_succ, broadcastCombine,
+      broadcastCombine_replicate_one_left t]
+    by_cases hb : b = 1
+    · subst hb; simp
+    · simp [hb, Ne.symm hb]
+
+theorem broadcastCombine_replicate_one_right : (s : Shape) →
+    broadcastCombine s (List.replicate s.length 1) = some s
+  | [] => rfl
+  | a :: s => by
+    simp [List.replicate_succ, broadcastCombine, broadcastCombine_replicate_one_right s]
+
+/-- A 0-dimensional shape broadcasts with any shape `t`, to `t`. -/
+@[simp] theorem broadcastShapes_nil_left (t : Shape) : broadcastShapes [] t = some t := by
+  simpa [broadcastShapes, padLeft] using broadcastCombine_replicate_one_left t
+
+/-- Any shape `s` broadcasts with a 0-dimensional shape, to `s`. -/
+@[simp] theorem broadcastShapes_nil_right (s : Shape) : broadcastShapes s [] = some s := by
+  simpa [broadcastShapes, padLeft] using broadcastCombine_replicate_one_right s
+
+@[simp] theorem broadcastIndex_nil (j : List Nat) : broadcastIndex [] j = [] := by
+  simp [broadcastIndex, broadcastIndexAux]
+
+/-! ### Contracting one axis of each factor
+
+The products `dot`, `inner` and `vecdot` contract one axis of each factor. Their entries read the
+factors at multi-indices with one coordinate inserted (`List.insertIdx`): the axes other than the
+contracted axis `p` of an array with `n` axes are `(List.range n).erase p`, in increasing order. -/
+
+section
+
+open NDArray
+
+theorem length_erase_range {n p : Nat} (hp : p < n) : ((List.range n).erase p).length = n - 1 := by
+  rw [List.erase_range]; simp; lia
+
+theorem getElem_erase_range {n p k : Nat} (hp : p < n) (hk : k < ((List.range n).erase p).length) :
+    ((List.range n).erase p)[k] = if k < p then k else k + 1 := by
+  have hk' : k < n - 1 := by rwa [length_erase_range hp] at hk
+  simp only [List.erase_range, Nat.min_eq_right (Nat.le_of_lt hp)]
+  rw [List.getElem_append]
+  split
+  · rename_i h
+    simp only [List.length_range] at h
+    simp [h]
+  · rename_i h
+    simp only [List.length_range] at h
+    simp only [List.getElem_range', List.length_range, Nat.one_mul, h, ↓reduceIte]
+    lia
+
+theorem isPermutation_cons_erase_range {n p : Nat} (hp : p < n) :
+    IsPermutation (p :: (List.range n).erase p) n :=
+  (List.perm_cons_erase (List.mem_range.2 hp)).symm
+
+theorem isPermutation_erase_range_append {n p : Nat} (hp : p < n) :
+    IsPermutation ((List.range n).erase p ++ [p]) n :=
+  (List.perm_append_singleton p _).trans (isPermutation_cons_erase_range hp)
+
+/-- `permuteSource p n x` is the list `y` of length `n` with `y[p[k]] = x[k]` for every `k`. -/
+theorem permuteSource_eq_of {P : List Nat} {n : Nat} (hP : IsPermutation P n) {x y : List Nat}
+    (hx : x.length = n) (hy : y.length = n)
+    (h : ∀ (k : Nat) (hk : k < n), y[P[k]'(by rw [hP.length_eq]; exact hk)]'(by
+      rw [hy]; exact hP.lt_of_mem (List.getElem_mem _)) = x[k]'(by rw [hx]; exact hk)) :
+    permuteSource P n x = y := by
+  apply List.ext_getElem (by simp [permuteSource, hy])
+  intro m h1 h2
+  have hm : m < n := by simpa [permuteSource] using h1
+  have hmem : m ∈ P := hP.mem hm
+  have hidx : P.idxOf m < P.length := List.idxOf_lt_length_of_mem hmem
+  have hidx' : P.idxOf m < n := by rwa [hP.length_eq] at hidx
+  have := h (P.idxOf m) hidx'
+  simp only [List.getElem_idxOf] at this
+  simp only [permuteSource, List.getElem_map, List.getElem_range, List.getD_eq_getElem?_getD,
+    List.getElem?_eq_getElem (show P.idxOf m < x.length by rw [hx]; exact hidx'), Option.getD_some]
+  exact this.symm
+
+/-- Moving the axis `p` to the end: the source of `i ++ [t]` is `i` with `t` inserted at `p`. -/
+theorem permuteSource_erase_range_append {n p : Nat} (hp : p < n) {i : List Nat}
+    (hi : i.length = n - 1) (t : Nat) :
+    permuteSource ((List.range n).erase p ++ [p]) n (i ++ [t]) = i.insertIdx p t := by
+  have hl : (i.insertIdx p t).length = n := by
+    rw [List.length_insertIdx]; split <;> lia
+  refine permuteSource_eq_of (isPermutation_erase_range_append hp) (by simp; lia) hl ?_
+  intro k hk
+  by_cases hk' : k < n - 1
+  · have hkl : k < ((List.range n).erase p).length := by rw [length_erase_range hp]; exact hk'
+    simp only [List.getElem_append_left hkl, List.getElem_append_left (show k < i.length by lia)]
+    rw [getElem_congr_idx (getElem_erase_range hp hkl)]
+    split
+    · rename_i h
+      exact List.getElem_insertIdx_of_lt h _
+    · rename_i h
+      rw [List.getElem_insertIdx_of_gt (by lia)]
+      simp
+  · have e : k = n - 1 := by lia
+    subst e
+    have hP : ((List.range n).erase p ++ [p])[n - 1]'(by simp [length_erase_range hp]) = p := by
+      rw [List.getElem_append_right (by rw [length_erase_range hp]; exact Nat.le_refl _)]
+      simp [length_erase_range hp]
+    have hx : (i ++ [t])[n - 1]'(by simp; lia) = t := by
+      rw [List.getElem_append_right (by lia)]; simp [hi]
+    rw [getElem_congr_idx hP, hx]
+    exact List.getElem_insertIdx_self _
+
+/-- Moving the axis `p` to the front: the source of `t :: j` is `j` with `t` inserted at `p`. -/
+theorem permuteSource_cons_erase_range {n p : Nat} (hp : p < n) {j : List Nat}
+    (hj : j.length = n - 1) (t : Nat) :
+    permuteSource (p :: (List.range n).erase p) n (t :: j) = j.insertIdx p t := by
+  have hl : (j.insertIdx p t).length = n := by
+    rw [List.length_insertIdx]; split <;> lia
+  refine permuteSource_eq_of (isPermutation_cons_erase_range hp) (by simp; lia) hl ?_
+  intro k hk
+  cases k with
+  | zero => exact List.getElem_insertIdx_self _
+  | succ k =>
+    have hkl : k < ((List.range n).erase p).length := by rw [length_erase_range hp]; lia
+    simp only [List.getElem_cons_succ]
+    rw [getElem_congr_idx (getElem_erase_range hp hkl)]
+    split
+    · rename_i h
+      exact List.getElem_insertIdx_of_lt h _
+    · rename_i h
+      rw [List.getElem_insertIdx_of_gt (by lia)]
+      simp
+
+/-- The lengths of the axes other than `p`. -/
+theorem map_erase_range {s : Shape} {p : Nat} (hp : p < s.length) :
+    ((List.range s.length).erase p).map (s.getD · 0) = s.eraseIdx p := by
+  apply List.ext_getElem (by simp [length_erase_range hp, List.length_eraseIdx, hp])
+  intro k h1 h2
+  rw [List.getElem_map, getElem_erase_range hp (by simpa using h1), List.getElem_eraseIdx]
+  have hk : k < s.length - 1 := by simpa [length_erase_range hp] using h1
+  split
+  · simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (show k < s.length by lia)]
+  · simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (show k + 1 < s.length by lia)]
+
+/-- A multi-index of the shape without the axis `p`, with a coordinate `t` of that axis inserted, is
+a multi-index of the shape. -/
+theorem InBounds.insertIdx_getD {s : Shape} {p : Nat} (hp : p < s.length) {i : List Nat}
+    (hi : InBounds i (s.eraseIdx p)) {t : Nat} (ht : t < s.getD p 0) :
+    InBounds (i.insertIdx p t) s :=
+  hi.insertIdx_of_eraseIdx hp (by
+    rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hp, Option.getD_some] at ht)
+
+theorem freeAxes_singleton {n p : Nat} : freeAxes n [p] = (List.range n).erase p := by
+  rw [freeAxes, List.Nodup.erase_eq_filter List.nodup_range]
+  congr 1
+  funext x
+  by_cases hx : x = p <;> simp [hx]
+
+theorem tdAxes?_singleton {n : Nat} {x : Int} {p : Nat} (h : normalizeAxis n x = some p) :
+    tdAxes? n [x] = some [p] := by
+  simp [tdAxes?, h]
+
+theorem tdAxes?_singleton_eq_none {n : Nat} {x : Int} (h : normalizeAxis n x = none) :
+    tdAxes? n [x] = none := by
+  simp [tdAxes?, h]
+
+theorem tdFreeShape_singleton {s : Shape} {p : Nat} (hp : p < s.length) :
+    tdFreeShape s [p] = s.eraseIdx p := by
+  rw [tdFreeShape, freeAxes_singleton, map_erase_range hp]
+
+@[simp] theorem tdAxesShape_singleton (s : Shape) (p : Nat) : tdAxesShape s [p] = [s.getD p 0] := by
+  rfl
+
+theorem unflattenIndex_singleton (m t : Nat) : unflattenIndex [m] t = [t] := by
+  simp
+
+/-- A fold over `Fin n` does not depend on how `n` is written. -/
+theorem foldl_fin_congr {γ : Type u} {n m : Nat} (e : n = m) (f : γ → Fin m → γ) (init : γ) :
+    Fin.foldl n (fun acc k => f acc (k.cast e)) init = Fin.foldl m f init := by
+  subst e; rfl
+
+end
+
+namespace NDArray
+
+variable {α : Type u} [Storage α]
+
+/-- `tensordotAxes?` over one axis of each factor succeeds exactly when both axes are in range and
+have the same length. -/
+theorem isSome_tensordotAxes?_singleton_iff [Add α] [Mul α] [Zero α] (a b : NDArray α) (x y : Int) :
+    (a.tensordotAxes? b [x] [y]).isSome ↔
+      ∃ p q, normalizeAxis a.ndim x = some p ∧ normalizeAxis b.ndim y = some q ∧
+        a.shape.getD p 0 = b.shape.getD q 0 := by
+  rw [isSome_tensordotAxes?_iff]
+  constructor
+  · rintro ⟨ax, bx, hax, hbx, hs⟩
+    cases hx : normalizeAxis a.ndim x with
+    | none => rw [tdAxes?_singleton_eq_none hx] at hax; cases hax
+    | some p =>
+      cases hy : normalizeAxis b.ndim y with
+      | none => rw [tdAxes?_singleton_eq_none hy] at hbx; cases hbx
+      | some q =>
+        rw [tdAxes?_singleton hx] at hax
+        rw [tdAxes?_singleton hy] at hbx
+        cases hax; cases hbx
+        exact ⟨p, q, rfl, rfl, by simpa using hs⟩
+  · rintro ⟨p, q, hp, hq, hs⟩
+    exact ⟨[p], [q], tdAxes?_singleton hp, tdAxes?_singleton hq, by
+      rw [tdAxesShape_singleton, tdAxesShape_singleton, hs]⟩
+
+/-- The shape of `tensordotAxes?` over the axis `p` of `a` and the axis `q` of `b`: the other axes
+of `a`, then the other axes of `b`. -/
+theorem shape_tensordotAxes?_singleton [Add α] [Mul α] [Zero α] {a b c : NDArray α} {x y : Int}
+    (h : a.tensordotAxes? b [x] [y] = some c) {p q : Nat} (hp : normalizeAxis a.ndim x = some p)
+    (hq : normalizeAxis b.ndim y = some q) :
+    c.shape = a.shape.eraseIdx p ++ b.shape.eraseIdx q := by
+  rw [shape_tensordotAxes? h (tdAxes?_singleton hp) (tdAxes?_singleton hq),
+    tdFreeShape_singleton (normalizeAxis_lt hp), tdFreeShape_singleton (normalizeAxis_lt hq)]
+
+/-- When `tensordotAxes?` over one axis of each factor succeeds, the two axes have the same
+length. -/
+theorem getD_eq_of_tensordotAxes?_singleton [Add α] [Mul α] [Zero α] {a b c : NDArray α}
+    {x y : Int} (h : a.tensordotAxes? b [x] [y] = some c) {p q : Nat}
+    (hp : normalizeAxis a.ndim x = some p) (hq : normalizeAxis b.ndim y = some q) :
+    a.shape.getD p 0 = b.shape.getD q 0 := by
+  have := tdAxesShape_eq_of_tensordotAxes? h (tdAxes?_singleton hp) (tdAxes?_singleton hq)
+  simpa using this
+
+/-- The entries of `tensordotAxes?` over the axis `p` of `a` and the axis `q` of `b`, both of length
+`n`: the entry at `i ++ j` is `a[i'₀] * b[j'₀] + ⋯ + a[i'ₙ₋₁] * b[j'ₙ₋₁]`, accumulated from `0` from
+left to right, where `i'ₖ` is `i` with `k` inserted at `p` and `j'ₖ` is `j` with `k` inserted at
+`q`. -/
+theorem getElem_tensordotAxes?_singleton [Add α] [Mul α] [Zero α] {a b c : NDArray α} {x y : Int}
+    (h : a.tensordotAxes? b [x] [y] = some c) {p q : Nat} (hp : normalizeAxis a.ndim x = some p)
+    (hq : normalizeAxis b.ndim y = some q) {i j : List Nat} (hi : InBounds i (a.shape.eraseIdx p))
+    (hj : InBounds j (b.shape.eraseIdx q)) (hij : InBounds (i ++ j) c.shape) :
+    c[i ++ j] = Fin.foldl (a.shape.getD p 0) (fun acc k =>
+      acc + a[i.insertIdx p k]'(hi.insertIdx_getD (normalizeAxis_lt hp) k.isLt) *
+        b[j.insertIdx q k]'(hj.insertIdx_getD (normalizeAxis_lt hq)
+          (getD_eq_of_tensordotAxes?_singleton h hp hq ▸ k.isLt))) 0 := by
+  have hpl := normalizeAxis_lt hp
+  have hql := normalizeAxis_lt hq
+  have hil : i.length = a.ndim - 1 := by
+    rw [hi.length_eq, List.length_eraseIdx_of_lt hpl]; rfl
+  have hjl : j.length = b.ndim - 1 := by
+    rw [hj.length_eq, List.length_eraseIdx_of_lt hql]; rfl
+  rw [getElem_tensordotAxes? h (tdAxes?_singleton hp) (tdAxes?_singleton hq)
+    ((tdFreeShape_singleton hpl).symm ▸ hi) ((tdFreeShape_singleton hql).symm ▸ hj) hij]
+  refine Eq.trans ?_ (foldl_fin_congr (n := (tdAxesShape a.shape [p]).size)
+    (by simp only [tdAxesShape_singleton, size_cons, size_nil, Nat.mul_one]) _ 0)
+  congr 1
+  funext acc k
+  congr 2
+  · apply getElem_congr
+    simp only [tdAxesShape_singleton, unflattenIndex_singleton, freeAxes_singleton]
+    exact permuteSource_erase_range_append hpl hil k
+  · apply getElem_congr
+    simp only [tdAxesShape_singleton, unflattenIndex_singleton, freeAxes_singleton,
+      List.singleton_append]
+    exact permuteSource_cons_erase_range hql hjl k
 
 end NDArray
 
