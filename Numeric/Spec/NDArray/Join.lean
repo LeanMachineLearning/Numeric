@@ -36,7 +36,9 @@ their code needs, are in `Numeric.NDArray.Join`.
 * `getElem_squeeze`, `squeeze?_eq`, `squeeze?_none` (`keptShape_map_beq_one`), `isSome_squeeze?`.
 * `getElem_flip`, `flip_flip`, `flip?_eq`, `isSome_flip?`.
 * `getElem_roll`, `getElem_rollFlat`, `roll?_none`, `roll?_eq_of_rollPairs`, `isSome_roll?`.
-* `moveaxes?_eq`.
+* `isSome_moveaxes?`, `moveaxes?_eq_permuteDims`, `getElem?_shape_of_moveaxes?_eq_some`,
+  `getElem_of_moveaxes?_eq_some`: `moveaxes?` puts the axis `src[t]` at position `dst[t]`
+  (`getElem?_moveaxesPerm`) and keeps the other axes in order (`filter_moveaxesPerm`).
 * `concat!_eq`, `stack!_eq`, `unstack!_eq`, … : each `!` version is its `?` version where that
   succeeds.
 -/
@@ -1404,6 +1406,379 @@ theorem moveaxes?_eq {a : NDArray α} {source destination : List Int} {src dst :
 theorem moveaxes!_eq {a b : NDArray α} {source destination : List Int}
     (h : a.moveaxes? source destination = some b) : a.moveaxes! source destination = b := by
   simp [moveaxes!, h]
+
+end NDArray
+
+/-! ### Inserting at increasing positions -/
+
+section InsertIdx
+
+variable {β : Type u}
+
+/-- Insertions at increasing positions `p.1`, each at most the length of the list at that point,
+starting from a list of length `n`. -/
+@[expose] def InsertFeasible (ps : List (Nat × β)) (n : Nat) : Prop :=
+  ps.Pairwise (fun p q => p.1 < q.1) ∧ ∀ k (hk : k < ps.length), (ps[k]).1 ≤ n + k
+
+/-- Feasible insertions stay feasible after the first one. -/
+theorem InsertFeasible.tail {p : Nat × β} {ps : List (Nat × β)} {n : Nat}
+    (h : InsertFeasible (p :: ps) n) : InsertFeasible ps (n + 1) :=
+  ⟨(List.pairwise_cons.1 h.1).2, fun k hk => by
+    have := h.2 (k + 1) (by simpa using hk)
+    simp only [List.getElem_cons_succ] at this
+    lia⟩
+
+/-- Feasible insertions add one entry each. -/
+theorem length_foldl_insertIdx : ∀ (ps : List (Nat × β)) (base : List β),
+    InsertFeasible ps base.length →
+    (ps.foldl (fun l p => l.insertIdx p.1 p.2) base).length = base.length + ps.length
+  | [], base, _ => by simp
+  | p :: ps, base, h => by
+    have hp : p.1 ≤ base.length := by
+      have := h.2 0 (by simp)
+      simp only [List.getElem_cons_zero, Nat.add_zero] at this
+      exact this
+    have hl : (base.insertIdx p.1 p.2).length = base.length + 1 :=
+      List.length_insertIdx_of_le_length hp _
+    simp only [List.foldl_cons, List.length_cons]
+    rw [length_foldl_insertIdx ps _ (by rw [hl]; exact h.tail), hl]
+    lia
+
+/-- Feasible insertions give a permutation of the list followed by the inserted entries. -/
+theorem perm_foldl_insertIdx : ∀ (ps : List (Nat × β)) (base : List β),
+    InsertFeasible ps base.length →
+    (ps.foldl (fun l p => l.insertIdx p.1 p.2) base).Perm (base ++ ps.map (·.2))
+  | [], base, _ => by simp
+  | p :: ps, base, h => by
+    have hp : p.1 ≤ base.length := by
+      have := h.2 0 (by simp)
+      simp only [List.getElem_cons_zero, Nat.add_zero] at this
+      exact this
+    have hl : (base.insertIdx p.1 p.2).length = base.length + 1 :=
+      List.length_insertIdx_of_le_length hp _
+    simp only [List.foldl_cons, List.map_cons]
+    refine (perm_foldl_insertIdx ps _ (by rw [hl]; exact h.tail)).trans ?_
+    refine ((List.perm_insertIdx _ _ hp).append_right _).trans ?_
+    exact List.perm_middle.symm
+
+/-- Feasible insertions keep the entries before all the insertion positions. -/
+theorem getElem?_foldl_insertIdx_of_lt : ∀ (ps : List (Nat × β)) (base : List β),
+    InsertFeasible ps base.length → ∀ i, (∀ p ∈ ps, i < p.1) →
+    (ps.foldl (fun l p => l.insertIdx p.1 p.2) base)[i]? = base[i]?
+  | [], base, _, _, _ => by simp
+  | p :: ps, base, h, i, hi => by
+    have hp : p.1 ≤ base.length := by
+      have := h.2 0 (by simp)
+      simp only [List.getElem_cons_zero, Nat.add_zero] at this
+      exact this
+    have hl : (base.insertIdx p.1 p.2).length = base.length + 1 :=
+      List.length_insertIdx_of_le_length hp _
+    simp only [List.foldl_cons]
+    rw [getElem?_foldl_insertIdx_of_lt ps _ (by rw [hl]; exact h.tail) i
+      (fun q hq => hi q (List.mem_cons_of_mem _ hq))]
+    exact List.getElem?_insertIdx_of_lt (hi p List.mem_cons_self)
+
+/-- After feasible insertions at increasing positions, each inserted entry is at its position. -/
+theorem getElem?_foldl_insertIdx_of_mem : ∀ (ps : List (Nat × β)) (base : List β),
+    InsertFeasible ps base.length → ∀ q ∈ ps,
+    (ps.foldl (fun l p => l.insertIdx p.1 p.2) base)[q.1]? = some q.2
+  | [], _, _, _, hq => by simp at hq
+  | p :: ps, base, h, q, hq => by
+    have hp : p.1 ≤ base.length := by
+      have := h.2 0 (by simp)
+      simp only [List.getElem_cons_zero, Nat.add_zero] at this
+      exact this
+    have hl : (base.insertIdx p.1 p.2).length = base.length + 1 :=
+      List.length_insertIdx_of_le_length hp _
+    simp only [List.foldl_cons]
+    rcases List.mem_cons.1 hq with rfl | hq
+    · rw [getElem?_foldl_insertIdx_of_lt ps _ (by rw [hl]; exact h.tail) q.1
+        (fun r hr => (List.pairwise_cons.1 h.1).1 r hr)]
+      rw [List.getElem?_insertIdx_self]
+      simp [hp]
+    · exact getElem?_foldl_insertIdx_of_mem ps _ (by rw [hl]; exact h.tail) q hq
+
+/-- Inserting an entry that the filter rejects does not change the filtered list. -/
+theorem filter_insertIdx_of_not {q : β → Bool} {x : β} (hx : q x = false) (l : List β) (i : Nat) :
+    (l.insertIdx i x).filter q = l.filter q := by
+  by_cases hi : i ≤ l.length
+  · rw [insertIdx_eq_take_cons_drop hi, List.filter_append, List.filter_cons, hx]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [← List.filter_append, List.take_append_drop]
+  · rw [List.insertIdx_of_length_lt (by lia)]
+
+/-- Inserting entries that the filter rejects does not change the filtered list. -/
+theorem filter_foldl_insertIdx {q : β → Bool} : ∀ (ps : List (Nat × β)) (base : List β),
+    (∀ p ∈ ps, q p.2 = false) →
+    (ps.foldl (fun l p => l.insertIdx p.1 p.2) base).filter q = base.filter q
+  | [], _, _ => rfl
+  | p :: ps, base, h => by
+    simp only [List.foldl_cons]
+    rw [filter_foldl_insertIdx ps _ (fun r hr => h r (List.mem_cons_of_mem _ hr)),
+      filter_insertIdx_of_not (h p List.mem_cons_self)]
+
+end InsertIdx
+
+/-! ### `moveaxesPerm` -/
+
+namespace NDArray
+
+/-- In a strictly increasing list of numbers below `n`, the entry `k` leaves room for the
+`length - k` entries from it on. -/
+theorem getElem_add_le_of_pairwise_lt {l : List Nat} {n : Nat} (hl : l.Pairwise (· < ·))
+    (hn : ∀ x ∈ l, x < n) (k : Nat) (hk : k < l.length) : l[k] + (l.length - k) ≤ n := by
+  have step : ∀ j, (hj : k + j < l.length) → l[k] + j ≤ l[k + j] := by
+    intro j
+    induction j with
+    | zero => intro _; simp
+    | succ j ih =>
+      intro hj
+      have h1 := ih (by lia)
+      have h2 : l[k + j] < l[k + j + 1] :=
+        List.pairwise_iff_getElem.1 hl (k + j) (k + j + 1) (by lia) hj (by lia)
+      have e : k + (j + 1) = k + j + 1 := by lia
+      simp only [e]
+      lia
+  have h1 := step (l.length - 1 - k) (by lia)
+  have h2 := hn _ (List.getElem_mem (show k + (l.length - 1 - k) < l.length by lia))
+  lia
+
+/-- The pairs of destinations and sources of `moveaxesPerm`, sorted by destination. -/
+abbrev moveaxesPairs (src dst : List Nat) : List (Nat × Nat) :=
+  (dst.zip src).mergeSort fun p q => p.1 ≤ q.1
+
+/-- The sorted pairs are a permutation of the pairs. -/
+theorem moveaxesPairs_perm (src dst : List Nat) : (moveaxesPairs src dst).Perm (dst.zip src) :=
+  List.mergeSort_perm _ _
+
+/-- The destinations of the sorted pairs are a permutation of `dst`. -/
+theorem map_fst_moveaxesPairs_perm {src dst : List Nat} (hl : src.length = dst.length) :
+    ((moveaxesPairs src dst).map (·.1)).Perm dst := by
+  have := (moveaxesPairs_perm src dst).map (·.1)
+  rwa [List.map_fst_zip (by lia)] at this
+
+/-- The sources of the sorted pairs are a permutation of `src`. -/
+theorem map_snd_moveaxesPairs_perm {src dst : List Nat} (hl : src.length = dst.length) :
+    ((moveaxesPairs src dst).map (·.2)).Perm src := by
+  have := (moveaxesPairs_perm src dst).map (·.2)
+  rwa [List.map_snd_zip (by lia)] at this
+
+/-- For distinct destinations, the sorted pairs have increasing destinations. -/
+theorem pairwise_moveaxesPairs {src dst : List Nat} (hl : src.length = dst.length)
+    (hd : dst.Nodup) : (moveaxesPairs src dst).Pairwise (fun p q => p.1 < q.1) := by
+  have hle := List.pairwise_mergeSort (le := fun p q : Nat × Nat => decide (p.1 ≤ q.1))
+    (by intro a b c h1 h2; simp only [decide_eq_true_eq] at *; lia)
+    (by intro a b; simp only [Bool.or_eq_true, decide_eq_true_eq]; lia) (dst.zip src)
+  have hne : (moveaxesPairs src dst).Pairwise (fun p q => p.1 ≠ q.1) := by
+    have := (map_fst_moveaxesPairs_perm hl).nodup_iff.2 hd
+    rwa [List.Nodup, List.pairwise_map] at this
+  refine (hle.and hne).imp ?_
+  intro a b ⟨h1, h2⟩
+  simp only [decide_eq_true_eq] at h1
+  lia
+
+/-- The axes of `n` that `moveaxesPerm` does not move, in increasing order. -/
+abbrev moveaxesBase (n : Nat) (src : List Nat) : List Nat := (List.range n).filter fun x => x ∉ src
+
+/-- The axes not in `src`, followed by `src`, are a permutation of the axes. -/
+theorem moveaxesBase_append_perm {n : Nat} {src : List Nat} (hs : src.Nodup) (hn : ∀ x ∈ src, x < n) :
+    (moveaxesBase n src ++ src).Perm (List.range n) := by
+  refine List.Perm.trans ?_ (List.filter_append_perm (fun x => decide (x ∉ src)) (List.range n))
+  refine List.Perm.append_left _ ?_
+  rw [List.perm_ext_iff_of_nodup hs (List.nodup_range.filter _)]
+  intro x
+  simp only [List.mem_filter, List.mem_range, decide_not, Bool.not_not, decide_eq_true_eq]
+  exact ⟨fun h => ⟨hn x h, h⟩, fun h => h.2⟩
+
+/-- There are `n - src.length` axes not in `src`. -/
+theorem length_moveaxesBase {n : Nat} {src : List Nat} (hs : src.Nodup) (hn : ∀ x ∈ src, x < n) :
+    (moveaxesBase n src).length = n - src.length := by
+  have := (moveaxesBase_append_perm hs hn).length_eq
+  simp only [List.length_append, List.length_range] at this
+  lia
+
+/-- On valid axes, NumPy's insertions of `moveaxis` are feasible. -/
+theorem insertFeasible_moveaxesPairs {n : Nat} {src dst : List Nat} (hs : src.Nodup) (hd : dst.Nodup)
+    (hl : src.length = dst.length) (hsn : ∀ x ∈ src, x < n) (hdn : ∀ x ∈ dst, x < n) :
+    InsertFeasible (moveaxesPairs src dst) (moveaxesBase n src).length := by
+  refine ⟨pairwise_moveaxesPairs hl hd, fun k hk => ?_⟩
+  rw [length_moveaxesBase hs hsn]
+  have hlen : (moveaxesPairs src dst).length = src.length := by
+    rw [(moveaxesPairs_perm src dst).length_eq]; simp; lia
+  have hinc : ((moveaxesPairs src dst).map (·.1)).Pairwise (· < ·) := by
+    rw [List.pairwise_map]; exact pairwise_moveaxesPairs hl hd
+  have hbound : ∀ x ∈ (moveaxesPairs src dst).map (·.1), x < n := fun x hx =>
+    hdn x ((map_fst_moveaxesPairs_perm hl).mem_iff.1 hx)
+  have := getElem_add_le_of_pairwise_lt hinc hbound k (by simpa using hk)
+  simp only [List.getElem_map, List.length_map] at this
+  have hm : src.length ≤ n := by
+    have := (moveaxesBase_append_perm hs hsn).length_eq
+    simp at this; lia
+  lia
+
+/-- `moveaxesPerm` inserts the sorted pairs into the axes not in `src`. -/
+theorem moveaxesPerm_eq (n : Nat) (src dst : List Nat) :
+    moveaxesPerm n src dst =
+      (moveaxesPairs src dst).foldl (fun l p => l.insertIdx p.1 p.2) (moveaxesBase n src) := by
+  rfl
+
+/-- On valid axes (distinct sources, distinct destinations, as many of each, all below `n`),
+`moveaxesPerm n src dst` is a permutation of the `n` axes. -/
+theorem isPermutation_moveaxesPerm {n : Nat} {src dst : List Nat} (hs : src.Nodup) (hd : dst.Nodup)
+    (hl : src.length = dst.length) (hsn : ∀ x ∈ src, x < n) (hdn : ∀ x ∈ dst, x < n) :
+    IsPermutation (moveaxesPerm n src dst) n := by
+  rw [moveaxesPerm_eq]
+  refine (perm_foldl_insertIdx _ _ (insertFeasible_moveaxesPairs hs hd hl hsn hdn)).trans ?_
+  exact ((map_snd_moveaxesPairs_perm hl).append_left _).trans (moveaxesBase_append_perm hs hsn)
+
+/-- On valid axes, `moveaxesPerm n src dst` puts the axis `src[t]` at position `dst[t]`. -/
+theorem getElem?_moveaxesPerm {n : Nat} {src dst : List Nat} (hs : src.Nodup) (hd : dst.Nodup)
+    (hl : src.length = dst.length) (hsn : ∀ x ∈ src, x < n) (hdn : ∀ x ∈ dst, x < n) {t : Nat}
+    (ht : t < src.length) :
+    (moveaxesPerm n src dst)[dst[t]'(by lia)]? = some src[t] := by
+  rw [moveaxesPerm_eq]
+  have hmem : (dst[t]'(by lia), src[t]) ∈ moveaxesPairs src dst := by
+    rw [(moveaxesPairs_perm src dst).mem_iff]
+    have : (dst.zip src)[t]'(by simp; lia) = (dst[t]'(by lia), src[t]) := List.getElem_zip
+    rw [← this]
+    exact List.getElem_mem _
+  exact getElem?_foldl_insertIdx_of_mem _ _ (insertFeasible_moveaxesPairs hs hd hl hsn hdn) _ hmem
+
+/-- `moveaxesPerm n src dst` keeps the axes not in `src` in increasing order. -/
+theorem filter_moveaxesPerm (n : Nat) (src dst : List Nat) :
+    (moveaxesPerm n src dst).filter (fun x => x ∉ src) = (List.range n).filter fun x => x ∉ src := by
+  rw [moveaxesPerm_eq, filter_foldl_insertIdx]
+  · simp [List.filter_filter]
+  · intro p hp
+    have := (List.of_mem_zip ((moveaxesPairs_perm src dst).mem_iff.1 hp)).2
+    simp [this]
+
+/-- The axes normalized by `normalizeAxis n` are below `n`. -/
+theorem lt_of_mem_of_mapM_normalizeAxis {n : Nat} :
+    ∀ {axes : List Int} {ks : List Nat}, axes.mapM (normalizeAxis n) = some ks → ∀ x ∈ ks, x < n
+  | [], ks, h => by
+    simp only [List.mapM_nil] at h
+    cases h
+    simp
+  | y :: ys, ks, h => by
+    rw [List.mapM_cons] at h
+    cases hy : normalizeAxis n y with
+    | none => simp [hy] at h
+    | some b =>
+      cases hys : ys.mapM (normalizeAxis n) with
+      | none => simp [hy, hys] at h
+      | some bs =>
+        simp only [hy, hys, Option.bind_eq_bind, Option.bind_some, Option.pure_def,
+          Option.some.injEq] at h
+        subst h
+        intro x hx
+        rcases List.mem_cons.1 hx with rfl | hx
+        · exact normalizeAxis_lt hy
+        · exact lt_of_mem_of_mapM_normalizeAxis hys x hx
+
+/-- The source multi-index of `moveaxes`: its coordinate `src[t]` is the coordinate `dst[t]` of
+`j`. -/
+theorem getElem?_permuteSource_moveaxesPerm {n : Nat} {src dst : List Nat} (hs : src.Nodup)
+    (hd : dst.Nodup) (hl : src.length = dst.length) (hsn : ∀ x ∈ src, x < n)
+    (hdn : ∀ x ∈ dst, x < n) {j : List Nat} (hj : j.length = n) {t : Nat} (ht : t < src.length) :
+    (permuteSource (moveaxesPerm n src dst) n j)[src[t]]? = j[dst[t]'(by lia)]? := by
+  have hp := isPermutation_moveaxesPerm hs hd hl hsn hdn
+  have hg := getElem?_moveaxesPerm hs hd hl hsn hdn ht
+  have hk : dst[t]'(by lia) < (moveaxesPerm n src dst).length := by
+    rw [hp.length_eq]; exact hdn _ (List.getElem_mem _)
+  rw [List.getElem?_eq_getElem hk, Option.some.injEq] at hg
+  have := getElem_permuteSource hp hj hk
+  simp only [hg] at this
+  rw [List.getElem?_eq_getElem (by simp; exact hsn _ (List.getElem_mem _)), this,
+    List.getElem?_eq_getElem]
+
+variable {α : Type u} [Storage α]
+
+/-- `moveaxes?` succeeds exactly when the source and destination axes are valid (possibly
+negative), distinct, and as many. -/
+theorem isSome_moveaxes? (a : NDArray α) (source destination : List Int) :
+    (a.moveaxes? source destination).isSome ↔ ∃ src dst,
+      source.mapM (normalizeAxis a.ndim) = some src ∧
+      destination.mapM (normalizeAxis a.ndim) = some dst ∧
+      src.Nodup ∧ dst.Nodup ∧ src.length = dst.length := by
+  cases hs : source.mapM (normalizeAxis a.ndim) with
+  | none => simp [moveaxes?, hs]
+  | some src =>
+    cases hd : destination.mapM (normalizeAxis a.ndim) with
+    | none => simp [moveaxes?, hs, hd]
+    | some dst =>
+      by_cases h : src.Nodup ∧ dst.Nodup ∧ src.length = dst.length
+      · rw [moveaxes?_eq hs hd h, permuteDims?_eq (isPermutation_moveaxesPerm h.1 h.2.1 h.2.2
+          (lt_of_mem_of_mapM_normalizeAxis hs) (lt_of_mem_of_mapM_normalizeAxis hd))]
+        simp only [Option.isSome_some, Option.some.injEq, true_iff]
+        exact ⟨src, dst, rfl, rfl, h⟩
+      · simp only [moveaxes?, hs, hd, h, ↓reduceIte, Option.isSome_none, Bool.false_eq_true,
+          Option.some.injEq, false_iff]
+        rintro ⟨_, _, rfl, rfl, h'⟩
+        exact h h'
+
+/-- On valid axes, `moveaxes?` is `permuteDims` with `moveaxesPerm`, which puts the axis `src[t]`
+at position `dst[t]` (`getElem?_moveaxesPerm`) and keeps the other axes in order
+(`filter_moveaxesPerm`). -/
+theorem moveaxes?_eq_permuteDims {a : NDArray α} {source destination : List Int} {src dst : List Nat}
+    (hs : source.mapM (normalizeAxis a.ndim) = some src)
+    (hd : destination.mapM (normalizeAxis a.ndim) = some dst)
+    (h : src.Nodup ∧ dst.Nodup ∧ src.length = dst.length) :
+    a.moveaxes? source destination = some (a.permuteDims (moveaxesPerm a.ndim src dst)
+      (isPermutation_moveaxesPerm h.1 h.2.1 h.2.2 (lt_of_mem_of_mapM_normalizeAxis hs)
+        (lt_of_mem_of_mapM_normalizeAxis hd))) := by
+  rw [moveaxes?_eq hs hd h, permuteDims?_eq]
+
+/-- The shape of a successful `moveaxes?`: the axis `dst[t]` of the result is the axis `src[t]` of
+`a`. -/
+theorem getElem?_shape_of_moveaxes?_eq_some {a b : NDArray α} {source destination : List Int}
+    {src dst : List Nat} (h : a.moveaxes? source destination = some b)
+    (hs : source.mapM (normalizeAxis a.ndim) = some src)
+    (hd : destination.mapM (normalizeAxis a.ndim) = some dst) {t : Nat} (ht : t < src.length) :
+    b.shape[dst[t]'(by
+        obtain ⟨src', dst', hs', hd', -, -, hl⟩ := (isSome_moveaxes? a source destination).1
+          (by rw [h]; rfl)
+        rw [hs] at hs'; rw [hd] at hd'; cases hs'; cases hd'; lia)]? = a.shape[src[t]]? := by
+  obtain ⟨src', dst', hs', hd', hv⟩ := (isSome_moveaxes? a source destination).1 (by rw [h]; rfl)
+  rw [hs] at hs'; rw [hd] at hd'; cases hs'; cases hd'
+  rw [moveaxes?_eq_permuteDims hs hd hv, Option.some.injEq] at h
+  subst h
+  have hsn := lt_of_mem_of_mapM_normalizeAxis hs
+  have hdn := lt_of_mem_of_mapM_normalizeAxis hd
+  have hp := isPermutation_moveaxesPerm hv.1 hv.2.1 hv.2.2 hsn hdn
+  have hg := getElem?_moveaxesPerm hv.1 hv.2.1 hv.2.2 hsn hdn ht
+  have hk : dst[t]'(by lia) < (moveaxesPerm a.ndim src dst).length := by
+    rw [hp.length_eq]; exact hdn _ (List.getElem_mem _)
+  rw [List.getElem?_eq_getElem hk, Option.some.injEq] at hg
+  rw [shape_permuteDims, List.getElem?_eq_getElem (by simpa using hk)]
+  simp only [permuteShape, List.getElem_map, hg]
+  rw [List.getElem?_eq_getElem (by have := hsn _ (List.getElem_mem ht); simpa [ndim] using this)]
+  simp [List.getD_eq_getElem?_getD,
+    List.getElem?_eq_getElem (show src[t] < a.shape.length from hsn _ (List.getElem_mem ht))]
+
+/-- The entry at `j` of a successful `moveaxes?` is the entry of `a` at the source multi-index of
+`permuteDims` with `moveaxesPerm`, whose coordinate `src[t]` is `j[dst[t]]`
+(`getElem?_permuteSource_moveaxesPerm`) and whose other coordinates are those of `j` at the
+positions not in `dst`, in order. -/
+theorem getElem_of_moveaxes?_eq_some {a b : NDArray α} {source destination : List Int}
+    {src dst : List Nat} (h : a.moveaxes? source destination = some b)
+    (hs : source.mapM (normalizeAxis a.ndim) = some src)
+    (hd : destination.mapM (normalizeAxis a.ndim) = some dst) (j : List Nat)
+    (hj : InBounds j b.shape) :
+    b[j] = a[permuteSource (moveaxesPerm a.ndim src dst) a.ndim j]'(by
+      obtain ⟨src', dst', hs', hd', hv⟩ := (isSome_moveaxes? a source destination).1
+        (by rw [h]; rfl)
+      rw [hs] at hs'; rw [hd] at hd'; cases hs'; cases hd'
+      rw [moveaxes?_eq_permuteDims hs hd hv, Option.some.injEq] at h
+      subst h
+      rw [shape_permuteDims] at hj
+      exact inBounds_permuteSource (isPermutation_moveaxesPerm hv.1 hv.2.1 hv.2.2
+        (lt_of_mem_of_mapM_normalizeAxis hs) (lt_of_mem_of_mapM_normalizeAxis hd)) hj) := by
+  obtain ⟨src', dst', hs', hd', hv⟩ := (isSome_moveaxes? a source destination).1 (by rw [h]; rfl)
+  rw [hs] at hs'; rw [hd] at hd'; cases hs'; cases hd'
+  rw [moveaxes?_eq_permuteDims hs hd hv, Option.some.injEq] at h
+  subst h
+  exact getElem_permuteDims ..
 
 end NDArray
 
