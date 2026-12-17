@@ -14,6 +14,7 @@ public import Numeric.Shape
 public import Numeric.Storage
 public import Numeric.Storage.Sort
 public import Numeric.Storage.Unique
+public import Numeric.Storage.Matmul
 public import Numeric.NDArray.Basic
 public import Numeric.NDArray.Broadcast
 public import Numeric.NDArray.Manipulation
@@ -21,6 +22,7 @@ public import Numeric.NDArray.Reduce
 public import Numeric.Pairwise
 public import Numeric.NDArray.Sum
 public import Numeric.NDArray.Linalg
+public import Numeric.NDArray.Contraction
 public import Numeric.NDArray.Index
 public import Numeric.Complex
 public import Numeric.NDArray.Elementwise
@@ -74,6 +76,7 @@ public import Numeric.Spec.NDArray.Edit
 public import Numeric.Spec.NDArray.NanStats
 public import Numeric.Spec.NDArray.Histogram
 public import Numeric.Spec.NDArray.Products
+public import Numeric.Spec.NDArray.Contraction
 public import Numeric.Spec.NDArray.Rearrange
 public import Numeric.Spec.NDArray.Assign
 public import Numeric.Spec.NDArray.Affine
@@ -98,6 +101,7 @@ public import Numeric.Spec.Shape
 public import Numeric.Spec.Storage
 public import Numeric.Spec.Storage.Sort
 public import Numeric.Spec.Storage.Unique
+public import Numeric.Spec.Storage.Matmul
 
 /-!
 # Numeric
