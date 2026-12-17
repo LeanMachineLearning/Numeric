@@ -60,7 +60,7 @@ order, a complex number being NaN when a part is (`LawfulNaNOrder.complex`).
 ## Mean, variance, standard deviation and cumulative operations
 
 These are specified as folds in a fixed order, which matters for floating-point numbers:
-`getElem_mean` (`meanAll` of the fiber), `getElem_var` (`varAll`), `getElem_std`,
+`getElem_mean` (`meanAll` of the fiber, in NumPy's order), `getElem_var` (`varAll`), `getElem_std`,
 `getElem_cumulative` (the fold of the prefix of the line through `j`), `getElem_cumulativeSum`,
 `getElem_cumulativeProd`, and `cumulative?_eq`, `isSome_cumulative?` for the `?` versions;
 `cumulative?_eq_atLeast1d` with `getElem_atLeast1d_of_ndim_eq_zero` cover 0-dimensional arrays,

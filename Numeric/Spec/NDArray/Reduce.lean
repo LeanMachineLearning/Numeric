@@ -23,11 +23,14 @@ their code needs, are in `Numeric.NDArray.Reduce`.
 
 * `shape_reduce`, `getElem_reduce`: the entry of a reduction at `j` is the function of the fiber of
   `j`; `reduceAxes_eq`, `reduceFold_eq`, `reduceFoldFirst_eq` reduce the other forms to it.
-* `sum`, `prod`, `all`, `any`: `shape_sum`, `getElem_sum` (the sum of the fiber from `0` in
-  row-major order), `shape_prod`, `getElem_prod`, `shape_all`, `getElem_all` (all the entries of the
-  fiber are true), `shape_any`, `getElem_any`.
+* `sum`, `prod`, `all`, `any`: `shape_sum`, `getElem_sum` (NumPy's sum of the fiber, `sumRuns`),
+  `shape_prod`, `getElem_prod` (the product of the fiber from `1` in row-major order), `shape_all`,
+  `getElem_all` (all the entries of the fiber are true), `shape_any`, `getElem_any`.
+  `sum_eq_reduceAxes_foldl`: for an associative and commutative addition, the sums are left folds.
 * With a conversion (`dtype`): `shape_sumMap`, `getElem_sumMap`, `shape_prodMap`, `getElem_prodMap`,
   `sumMap?_eq`, `isSome_sumMap?`, `sumMap_eq_sum_map`, and the same for products.
+* The code of the sums: `sum_eq_sumImpl`, `sum?_eq_sumImpl?`, `sumMap_eq_sumMapImpl` and
+  `sumMap?_eq_sumMapImpl?` are `@[csimp]` theorems, from `reduceRuns_eq`.
 -/
 
 public section

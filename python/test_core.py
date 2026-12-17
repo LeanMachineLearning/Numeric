@@ -48,9 +48,9 @@ def test_neg(a):
 
 # --- Reductions ----------------------------------------------------------------------------------
 
-@given(SHAPES.flatmap(lambda s: st.tuples(numeric_arrays(s, exact=True), axes_for(len(s)))),
-       st.booleans())
+@given(SHAPES.flatmap(lambda s: st.tuples(numeric_arrays(s), axes_for(len(s)))), st.booleans())
 def test_sum(a_axes, keepdims):
+    # Arbitrary floats, compared bit for bit: `sum` follows NumPy's order (`test_pairwise.py`).
     a, axes = a_axes
     ax = None if axes is None else tuple(axes)
     check("sum", [a], [axes_arg(axes), str(keepdims).lower()],

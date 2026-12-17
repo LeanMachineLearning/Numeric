@@ -16,12 +16,15 @@ public import Numeric.Spec.NDArray.Statistics
 NumPy's `sum`, `prod`, `cumulative_sum` and `cumulative_prod` take a `dtype` argument: the data
 type of the result, in which the entries are accumulated. NumPy casts each entry to it (as
 `astype`), then adds (multiplies) it to the running value, in the order of the reductions without
-`dtype` (`NDArray.sum`, `NDArray.cumulativeSum`, …).
+`dtype` (`NDArray.prod`, `NDArray.cumulativeSum`, …). Its sums with a cast to another data type cut
+the runs that `NDArray.sum` sums pairwise into pieces of `bufferSize` entries, the size of the
+buffer in which NumPy casts them (`NDArray.sumMap`, `AnyNDArray.sumIn?`).
 
 * On typed arrays, `NDArray.sumAs β`, `prodAs β`, `cumulativeSumAs β` and `cumulativeProdAs β`
-  accumulate in the type `β`, casting with `AsType`: `a.sumAs β` is `(a.astype β).sum`
-  (`sumAs_eq_sum_astype`), computed without building `a.astype β` (`NDArray.sumMap`). The
-  functions without `As` (`NDArray.sum`, …) accumulate in the type of the entries.
+  accumulate in the type `β`, casting with `AsType`: `a.sumAs β` is NumPy's sum with a cast, which
+  is `(a.astype β).sum` when the runs have at most `bufferSize` entries (`sumAs_eq_sum_astype`),
+  computed without building `a.astype β` (`NDArray.sumMap`). The functions without `As`
+  (`NDArray.sum`, …) accumulate in the type of the entries.
 * On arrays of any data type, `AnyNDArray.sum?`, `prod?`, `cumulativeSum?` and `cumulativeProd?`
   take NumPy's `dtype` argument. Without it, they accumulate in NumPy's default data type
   (`DType.sumType`): `int64` for `bool` and the signed integer types of at most 32 bits, `uint64`
@@ -36,8 +39,9 @@ floating-point numbers out of the range of an integer type differ too (`Numeric.
 
 ## Computation
 
-`AnyNDArray.reduceCast?` and `AnyNDArray.cumulativeCast?` are the general case, for any data type
-and any operation, and specify the functions on `AnyNDArray` (`sum?_eq`, …). They call the
+`AnyNDArray.sumIn?`, `AnyNDArray.reduceCast?` and `AnyNDArray.cumulativeCast?` are the general
+case, for any data type and any operation, and specify the functions on `AnyNDArray` (`sum?_eq`,
+…). They call the
 operations through closures. Without `dtype` (or with the default one), the functions dispatch on
 the data type to the typed functions (`sumDefault?`, …), which the compiler specializes, so that
 the default sums run at the speed of the typed sums.

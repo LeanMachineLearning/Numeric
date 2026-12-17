@@ -95,8 +95,8 @@ Statuses:
 | `searchsorted` | `searchsorted`, `searchsortedSorter?` | done | |
 | `isin`, `unique_all`, `unique_counts`, `unique_inverse`, `unique_values` | same names | done | |
 | `sort`, `argsort` | `sort`, `argsort` | done | Stable; NaNs last. |
-| `max`, `min`, `mean`, `std`, `var` | same names | done | |
-| `sum`, `prod`, `cumulative_sum`, `cumulative_prod` | same names, `AnyNDArray.sum?` … with `dtype` | done | See the first table. |
+| `max`, `min`, `mean`, `std`, `var` | same names | done | `mean`, `var` and `std` sum in NumPy's pairwise order: bit for bit on arbitrary floats. |
+| `sum`, `prod`, `cumulative_sum`, `cumulative_prod` | same names, `AnyNDArray.sum?` … with `dtype` | done | See the first table. `sum` follows NumPy's pairwise order, with the pieces of NumPy's buffer when it casts (`dtype`): bit for bit on arbitrary floats (`python/PAIRWISE.md`). |
 | `all`, `any` | `all`, `any` | done | |
 | `diff` | `diff?` | done | |
 | Constants `inf`, `nan`, `newaxis` | `Float.inf`, `Float.nan` (core), `newaxis` in indexing | done | |
@@ -130,15 +130,23 @@ Partly covered: each row names what is done and what is missing.
 
 ## Specifications
 
-`NumericTests/SpecCoverage.lean`, run by `lake test`, sorts the 521 array operations of the code
+`NumericTests/SpecCoverage.lean`, run by `lake test`, sorts the 535 array operations of the code
 modules by what their theorems say:
 
 | Level | Operations | Meaning |
 |---|---|---|
-| Entries | 307 | A theorem gives the entries of the result (`getElem_*`), next to its shape and when it succeeds. |
-| Reduced | 192 | A theorem equates the operation with an expression of specified operations: `?` versions and their kernels, `!` versions (`f! = r` when `f? = some r`), the `AnyNDArray` operations as their typed versions. |
-| Other theorems | 15 | Internal helpers (`setFlat`, `scatterIndex`, `tdLeft`, …) and `AnyNDArray.flatten`, `replaceNaN`, specified through the operations that use them. |
+| Entries | 312 | A theorem gives the entries of the result (`getElem_*`), next to its shape and when it succeeds. |
+| Reduced | 200 | A theorem equates the operation with an expression of specified operations: `?` versions and their kernels, `!` versions (`f! = r` when `f? = some r`), the `AnyNDArray` operations as their typed versions, the code of a specification through its `@[csimp]` theorem (`sumImpl`). |
+| Other theorems | 16 | Internal helpers (`setFlat`, `scatterIndex`, `tdLeft`, …) and `AnyNDArray.flatten`, `replaceNaN`, specified through the operations that use them. |
 | Exceptions | 7 | Reading `.npy` files (input and output, checked by every differential test), and four kernels specified through their only operation. The check fails on any other operation without a theorem. |
+
+Sums are specified in NumPy's order (`Numeric/Pairwise.lean`, `python/PAIRWISE.md`): the runs of
+consecutive entries along the last reduced axes are summed pairwise (`pairwiseSum`, with NumPy's 8
+accumulators, 4 for complex numbers, and its blocks of 128 entries) and added in order to `0`, in
+pieces of 8192 entries when NumPy casts them. `NDArray.sum` is this specification, a definition the
+kernel can evaluate; its code is a proved twin registered by `@[csimp]` (`sum_eq_sumImpl`), with the
+accumulators in local variables. For an associative and commutative addition, as on integers, the
+sums are left folds (`sum_eq_reduceAxes_foldl`).
 
 Beyond entries, the characteristic properties are proved: `sort` sorts each lane and `argsort` is
 stable, `lexsort` sorts lexicographically and stably, `argmax` is the first maximum (the first NaN
@@ -169,6 +177,9 @@ the order of evaluation matters, they fix it. Known limits:
    `cov`, `corrcoef`, `nanvar`, `nanstd`, the other `quantile` methods and array `q`, `histogram` with
    bin edges, the elementwise functions missing above, and tests of the standard's functions on every
    dtype.
-2. **NumPy's summation order:** pairwise sums for floats, so that sums of non-integer floats are bit
-   for bit with NumPy (today the tests use sums that are exact in any order).
+2. **The rest of NumPy's summation order:** `nanmean` (still a left fold of the numbers), `trace` of
+   arrays with axes after `axis1` and `axis2` (NumPy then adds the diagonals one by one), and
+   `mean`/`var` of integer arrays with runs of more than 8192 entries (NumPy casts them through its
+   buffer; Numeric converts them to `float64` first). `sum`, `mean`, `var`, `std`, `nansum` and the
+   trace of matrices follow NumPy's order.
 3. **Later:** the `linalg` and `fft` extensions, random arrays, other file formats, other dtypes.

@@ -2,10 +2,8 @@
 
 `max`, `min`, `argmax`, `argmin`, `cumulative_sum` and `cumulative_prod` are compared bit for bit on
 arbitrary values: NumPy's accumulations add from left to right, as the specification does. `mean`,
-`var` and `std` are compared bit for bit on small integers, where every partial sum is exact, so
-that NumPy's pairwise summation gives the same result as Numeric's left fold. For `var` and `std`
-the lengths of the axes are `0`, `1`, `2` or `4`: the means are then dyadic, and the squared
-deviations and their sums are exact too.
+`var` and `std` are compared bit for bit on arbitrary values too: they sum in NumPy's pairwise order
+(`test_pairwise.py` tests long fibers).
 """
 import numpy as np
 import pytest
@@ -69,16 +67,14 @@ def test_argmax_argmin_ties(op, a_axis):
 
 # --- mean, var and std ---------------------------------------------------------------------------
 
-def small_integers(shapes):
+def any_values(shapes):
     return shapes.flatmap(lambda s: st.tuples(
-        st.one_of(arrays(np.float64, s, SMALL_INT_FLOAT),
-                  arrays(np.float32, s, SMALL_INT_FLOAT),
-                  arrays(np.int64, s, st.integers(-1000, 1000))),
+        st.one_of(arrays(np.float64, s), arrays(np.float32, s), arrays(np.int64, s)),
         axes_for(len(s))))
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")  # mean of empty fibers
-@given(small_integers(SHAPES), st.booleans())
+@given(any_values(SHAPES), st.booleans())
 def test_mean(a_axes, keepdims):
     a, axes = a_axes
     ax = None if axes is None else tuple(axes)
@@ -87,14 +83,9 @@ def test_mean(a_axes, keepdims):
               lambda: np.mean(a, axis=ax, keepdims=keepdims))
 
 
-# Axes of length 0, 1, 2 or 4: the number of entries of a fiber is a power of two.
-POW2_SHAPES = st.lists(st.sampled_from([0, 1, 2, 4]), max_size=4).map(tuple)
-
-
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")  # degrees of freedom <= 0
 @pytest.mark.parametrize("op", ["var", "std"])
-@given(small_integers(POW2_SHAPES).filter(lambda a_axes: a_axes[0].dtype != np.float32),
-       st.sampled_from([0, 1, 2, 0.5, -1]), st.booleans())
+@given(any_values(SHAPES), st.sampled_from([0, 1, 2, 0.5, -1]), st.booleans())
 def test_var_std(op, a_axes, correction, keepdims):
     a, axes = a_axes
     ax = None if axes is None else tuple(axes)

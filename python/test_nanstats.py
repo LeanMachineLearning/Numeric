@@ -1,8 +1,9 @@
 """Differential tests of `Numeric.NDArray.NanStats`: nansum, nanprod, nancumsum, nancumprod, nanmax,
 nanmin, nanargmax, nanargmin and ptp, on arrays of every data type with NaNs.
 
-Float sums and products take small integer values with NaNs, so that every partial result is exact
-and NumPy's pairwise summation gives the same result as Numeric's left fold."""
+Float sums and products take small integer values with NaNs, so that every partial result is exact:
+`nanmean` still adds the numbers one by one, while NumPy sums them pairwise. `nansum` follows
+NumPy's order and is tested on arbitrary values in `test_pairwise.py`."""
 
 import numpy as np
 from hypothesis import assume, given
@@ -102,7 +103,7 @@ def test_nanmean(case):
         return
     if a.dtype.kind in "iu":
         # Small values: their float64 sums are exact, so that NumPy's pairwise summation gives the
-        # same result as Numeric's left fold.
+        # same result as Numeric's left fold, which `nanmean` still uses.
         a = (a % 7).astype(a.dtype)
     check("nanmean", [a], [axes_arg(axes), str(keepdims).lower()],
           lambda: numpy_call(lambda: np.nanmean(a, axis=axis_kw(axes), keepdims=keepdims)))

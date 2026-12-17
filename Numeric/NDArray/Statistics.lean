@@ -29,10 +29,10 @@ matters for floating-point numbers:
 * `max` and `min` fold each fiber with `Scalar.maximum` and `Scalar.minimum` in row-major order,
   starting from its first entry, so that NaNs propagate. NumPy raises when a fiber is empty, since
   `maximum` has no identity: `max?` returns `none` then.
-* `mean` sums each fiber from `0` in row-major order and divides by its number of entries; `var`
-  sums the squared deviations from the mean in the same order and divides by
-  `max (n - correction) 0`; `std` is the square root of `var`. NumPy sums floats pairwise, so for
-  long fibers the last bits can differ.
+* `mean` sums each fiber as `sum` does, in NumPy's order (`meanAll`), and divides by its number of
+  entries; `var` sums the squared deviations from the mean in the same order and divides by
+  `max (n - correction) 0` (`varAll`); `std` is the square root of `var`. These are the sums of
+  NumPy's `_mean` and `_var`, bit for bit.
 * `argmax` and `argmin` return the position of the first maximum (minimum) in the fiber, in
   row-major order; a NaN counts as larger (smaller) than every number, so the position of the first
   NaN is returned if there is one, as in NumPy.
@@ -45,8 +45,8 @@ matters for floating-point numbers:
 ## Computation
 
 `max`, `min`, `mean` and `var` use the kernels of `Numeric.NDArray.Reduce` when the reduced axes are
-consecutive (`reduceFoldFirst`, `reduceFold`, `reduceBlockWith`), and the divisions are made in
-place (`mapInPlace`). `argmax` and `argmin` scan contiguous fibers with `Storage.argRange` when the
+consecutive (`reduceFoldFirst`, `reduceRuns`, `reduceBlockWith`, `Storage.sumRunsRange`), and the
+divisions are made in place (`mapInPlace`). `argmax` and `argmin` scan contiguous fibers with `Storage.argRange` when the
 reduced axes are the last ones. The cumulative folds scan the columns of the blocks of rows in place
 (`Storage.scanBlock`), keeping the running value in a register along a contiguous axis
 (`Storage.scanLoop`).

@@ -3,9 +3,10 @@
 lists of axes, and `searchsorted` with `sorter`.
 
 Integer inputs take any value of their type, so that overflow (which wraps, in NumPy and in
-Numeric) is tested. Float inputs take small integer values: every partial sum and product of a test
-is then exact, so that NumPy's pairwise summation and BLAS give the same results as the specified
-left folds.
+Numeric) is tested. Float inputs take small integer values, which every cast keeps in range (Numeric
+saturates the out-of-range casts of floats to integers, NumPy does not), and which keep the results
+of `tensordot` exact: NumPy's BLAS does not fix their order. The order of the sums with a `dtype` on
+arbitrary values is tested in `test_pairwise.py`.
 """
 import warnings
 
@@ -67,7 +68,8 @@ def cast_in_range(a, dt):
 
 def exact_ints(a, dt):
     """Integer entries accumulated in a float type are kept small, so that every partial result is
-    exact and NumPy's pairwise summation gives the same result as the specified left fold."""
+    exact: the products are left folds in both libraries, but the sums of the cumulative functions in
+    another type are tested here only on exact values."""
     if dt is not None and np.dtype(dt).kind in "fc" and a.dtype.kind in "iu":
         return (a % 7).astype(a.dtype)
     return a

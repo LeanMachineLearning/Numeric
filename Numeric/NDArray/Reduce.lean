@@ -20,9 +20,12 @@ mask: a list of booleans with one entry per axis, `true` for the reduced axes.
 
 For an output multi-index `j`, the *fiber* of `j` is the array of the entries of `a` whose kept
 coordinates are `j`, indexed by their reduced coordinates. The entry of `reduce φ a m` at `j` is `φ` of the fiber of
-`j` (`getElem_reduce`). `sum` and `prod` fold the fiber in row-major order from `0` and `1`: the order
-of evaluation is part of the specification, since for floating point numbers it determines the
-result.
+`j` (`getElem_reduce`). The order of evaluation is part of the specification, since for floating
+point numbers it determines the result. `prod` folds the fiber in row-major order from `1`. `sum`
+follows NumPy's order (`Numeric.Pairwise`): the runs of `runLength m a.shape` consecutive entries
+of the fiber, along the last reduced axes, are summed pairwise and added in order to `0`; when the
+last axis of length other than `1` is kept, the entries are added one by one. `sum` is a
+specification, computed by `sumImpl` (`sum_eq_sumImpl`, a `@[csimp]` theorem).
 
 `sum`, `prod`, `max`, `min`, `all` and `any` are reductions, with the array API's arguments `axis` and
 `keepdims`.
@@ -37,7 +40,9 @@ buffer of `a` in order: along the last axes (`inner = 1`) each fiber is contiguo
 the block of the output four at a time (`Storage.accumRow4`), then one at a time
 (`Storage.accumRow`). Every output entry sees the same operations, in the same order, as the fold
 of its fiber (`toArray_reduceBlock`, `getElem_reduceBlockWith`). Other masks fold each fiber with
-`foldAffine`.
+`foldAffine`. The sums (`reduceRuns`) sum the contiguous fibers of a block of trailing axes with
+`Storage.sumRunsRange`, add the slices one by one along other blocks (`reduceBlockWith`), and
+gather the fibers of other masks.
 -/
 
 public section
@@ -669,8 +674,10 @@ NumPy's `sum` and `prod` take a `dtype` argument: the type of the result, in whi
 accumulated. Each entry is converted to it, then added (multiplied) to the running value. By
 default NumPy accumulates booleans and the signed integer types of at most 32 bits in `int64`, and
 the unsigned ones in `uint64`, so that their sums do not wrap around as quickly (`Numeric.AnyReduce`).
-`sumMap f` sums the entries converted by `f`, in the order of `sum`: it is `(a.map f).sum`
-(`sumMap_eq_sum_map`), computed by the same kernels without building `a.map f`. -/
+`sumMap f` sums the entries converted by `f` as NumPy does with a cast: NumPy converts them in a
+buffer of `bufferSize` entries, so that the runs are summed pairwise in pieces of `bufferSize`
+entries. It is `(a.map f).sum` when the runs are shorter (`sumMap_eq_sum_map`), and is computed by
+the same kernels without building `a.map f`. -/
 
 /-- `reduceFold` along the axes `axis` (all of them if `none`) of the entries converted by `f`: each
 fiber is folded with `op` from `init`, each entry being converted by `f` before it is combined. Returns
