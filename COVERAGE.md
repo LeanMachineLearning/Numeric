@@ -116,7 +116,7 @@ Partly covered: each row names what is done and what is missing.
 | Area | Status | Examples |
 |---|---|---|
 | Indexing | partial | Done: several integer arrays and masks at once (`indexArrays?`), `argwhere`. Missing: `put`, `place`, `ix_` |
-| Manipulation | partial | Done: `split`, `array_split`, `hsplit`, `vsplit`, `dsplit`, `vstack`, `hstack`, `dstack`, `column_stack`, `pad` (modes constant, edge, reflect, symmetric, wrap), `swapaxes`, `ravel`, `atleast_1d`, `atleast_2d`, `atleast_3d`, `insert`, `delete`, `append`. `resize`, `trim_zeros`. Missing: `pad` with other modes or per-axis constants |
+| Manipulation | partial | Done: `split`, `array_split`, `hsplit`, `vsplit`, `dsplit`, `vstack`, `hstack`, `dstack`, `column_stack`, `pad` (modes constant, edge, reflect, symmetric, wrap), `swapaxes`, `ravel`, `atleast_1d`, `atleast_2d`, `atleast_3d`, `insert`, `delete`, `append`, `resize`, `trim_zeros`. Missing: `pad` with other modes or per-axis constants |
 | Creation | partial | Done: `logspace`, `geomspace`, `diag`, `identity`. Missing: `fromfunction`, `logspace`/`geomspace` with array arguments or `dtype` |
 | Elementwise | partial | Missing: `round` with `decimals`, `cbrt`, `exp2`, `fmod`, `divmod`, `modf`, `gcd`, `lcm`, `ldexp`, `frexp`, `degrees`, `radians`, `sinc`, `heaviside` (some exist as scalar functions in `Numeric/Scalar/`) |
 | Linear algebra | partial | Done: `dot`, `inner`, `vdot`, `outer`, `kron`, `trace`, `diagonal`. Missing: `einsum`, `numpy.linalg` (the extension above) |
