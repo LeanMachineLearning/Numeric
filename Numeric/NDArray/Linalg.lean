@@ -6,6 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Broadcast
+public import Numeric.Complex
 public import Numeric.Spec.NDArray.Broadcast
 public import Numeric.NDArray.Manipulation
 public import Numeric.Spec.NDArray.Manipulation
@@ -842,10 +843,15 @@ its last axis. -/
 def moveaxisLast? (a : NDArray α) (k : Nat) : Option (NDArray α) :=
   if k + 1 = a.ndim then some a else a.moveaxis? k (a.ndim - 1)
 
-/-- The array API's `vecdot` for real entries: the sum of the products of the entries of `a` and `b`
-along `axis` (the last one by default), whose lengths must agree, the other axes broadcasting
-together. It runs as a batched matrix product of rows by columns. -/
-def vecdot? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axis : Int := -1) : Option (NDArray α) :=
+/-- The conjugates of the entries of `a`, as NumPy's `conj`: `a` itself on a real type. -/
+def conjugate [Conjugate α] (a : NDArray α) : NDArray α :=
+  if Conjugate.isReal α then a else a.mapSame Conjugate.conj
+
+/-- `vecdot` without the conjugation: the sum of the products of the entries of `a` and `b` along
+`axis` (the last one by default), whose lengths must agree, the other axes broadcasting together.
+It runs as a batched matrix product of rows by columns. -/
+def vecdotCore? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axis : Int := -1) :
+    Option (NDArray α) :=
   match normalizeAxis a.ndim axis, normalizeAxis b.ndim axis with
   | some ka, some kb =>
     -- Move the contracted axis to the end, as a row of `a` and a column of `b`.
@@ -873,6 +879,13 @@ def vecdot? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axis : Int := -1) : 
       | _, _ => none
     | _, _ => none
   | _, _ => none
+
+/-- The array API's `vecdot`, as NumPy's: the sum of the products of the conjugates of the entries
+of `a` with the entries of `b` along `axis` (the last one by default), whose lengths must agree, the
+other axes broadcasting together. On real entries the conjugation does nothing. -/
+def vecdot? [Add α] [Mul α] [Zero α] [Conjugate α] (a b : NDArray α) (axis : Int := -1) :
+    Option (NDArray α) :=
+  vecdotCore? a.conjugate b axis
 
 end NDArray
 

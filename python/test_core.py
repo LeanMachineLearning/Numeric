@@ -133,8 +133,15 @@ def vecdot_inputs(draw):
     s.insert(len(s) - pos, n)
     t.insert(len(t) - pos, n if draw(st.integers(0, 5)) else n + 1)
     axis = -pos - 1
-    dtype = draw(st.sampled_from([np.float64, np.int64]))
-    elems = st.integers(-50, 50).map(float) if dtype == np.float64 else st.integers(-50, 50)
+    dtype = draw(st.sampled_from([np.float64, np.int64, np.complex128, np.complex64]))
+    if dtype == np.int64:
+        elems = st.integers(-50, 50)
+    elif np.dtype(dtype).kind == "c":
+        # `vecdot` conjugates its first argument: complex entries check it.
+        part = st.integers(-50, 50).map(float)
+        elems = st.builds(complex, part, part)
+    else:
+        elems = st.integers(-50, 50).map(float)
     return draw(arrays(dtype, tuple(s), elems)), draw(arrays(dtype, tuple(t), elems)), axis
 
 

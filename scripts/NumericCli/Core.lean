@@ -25,6 +25,13 @@ def binary (name : String) (f : {α : Type} → [CliNum α] → α → α → α
       | none => reject s!"shapes {x.shape} and {y.shape} do not broadcast"
     | _, _ => reject "expected two inputs and no argument"⟩
 
+/-- `vecdot` along `axis` of two arrays of the same element type, written to `out`. -/
+def vecdotRun {α : Type} [Storage α] [HasDType α] [Add α] [Mul α] [Zero α] [Conjugate α]
+    (out : String) (x y : NDArray α) (axis : Int) : IO UInt32 :=
+  match x.vecdot? y axis with
+  | some c => write out c
+  | none => reject s!"shapes {x.shape} and {y.shape} do not fit along axis {axis}"
+
 /-- The operations of the core library. -/
 def ops : List Op := [
   ⟨"roundtrip", 1, fun out ins args => match ins, args with
@@ -66,13 +73,20 @@ def ops : List Op := [
         | none => reject s!"shapes {x.shape} and {y.shape} do not fit for {n} axes"
     | _, _ => reject "expected two inputs and the number of axes"⟩,
   ⟨"vecdot", 2, fun out ins args => match ins, args with
-    | [a, b], [axis] => withNum2 a b fun x y =>
+    | [a, b], [axis] =>
       match axis.toInt? with
       | none => reject s!"bad axis {axis}"
       | some axis =>
-        match x.vecdot? y axis with
-        | some c => write out c
-        | none => reject s!"shapes {x.shape} and {y.shape} do not fit along axis {axis}"
+        match a.dtype, b.dtype with
+        | .complex128, .complex128 =>
+          match HasDType.ofAny? (α := Complex128) a, HasDType.ofAny? (α := Complex128) b with
+          | some x, some y => vecdotRun out x y axis
+          | _, _ => reject "unreachable"
+        | .complex64, .complex64 =>
+          match HasDType.ofAny? (α := Complex64) a, HasDType.ofAny? (α := Complex64) b with
+          | some x, some y => vecdotRun out x y axis
+          | _, _ => reject "unreachable"
+        | _, _ => withNum2 a b fun x y => vecdotRun out x y axis
     | _, _ => reject "expected two inputs and an axis"⟩,
   unary "reshape" fun x args => match args with
     | [out, dims] => do

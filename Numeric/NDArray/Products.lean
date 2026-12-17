@@ -17,8 +17,8 @@ import all Numeric.NDArray.Dims
   last axis of `a` and the second-to-last axis of `b` (the only axis if `b` is 1-dimensional), by
   `tensordotAxes?`.
 * `inner?` is NumPy's `inner(a, b)`: the sum over the last axes of `a` and `b`.
-* `vdot?` is NumPy's `vdot(a, b)` on real arrays: the sum of the products of the entries of the
-  flattened arrays.
+* `vdot?` is NumPy's `vdot(a, b)`: the sum of the products of the conjugates of the entries of the
+  flattened `a` with the entries of the flattened `b` (`vdotCore?` without the conjugation).
 * `kron` is NumPy's `kron(a, b)`: with the shapes padded on the left by `1`s to the same number of
   axes, the entry at `(i_k * n_k + j_k)_k` is `a[i] * b[j]` (`n` the shape of `b`). It is the broadcast
   product of `a` and `b` reshaped with interleaved axes, reshaped to the products of the shapes.
@@ -65,9 +65,16 @@ def inner? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) 
   if a.ndim = 0 ∨ b.ndim = 0 then zipWith? (· * ·) a b
   else tensordotAxes? a b [-1] [-1]
 
-/-- NumPy's `vdot(a, b)` on real arrays. `none` if the arrays have different sizes. -/
-def vdot? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
+/-- `vdot` without the conjugation: the sum of the products of the entries of `a` and `b` in
+row-major order. `none` if the arrays have different sizes. -/
+def vdotCore? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
   if a.shape.size = b.shape.size then tensordotAxes? a.ravel b.ravel [0] [0] else none
+
+/-- NumPy's `vdot(a, b)`: the sum of the products of the conjugates of the entries of `a` with the
+entries of `b`, in row-major order. `none` if the arrays have different sizes. On real entries the
+conjugation does nothing. -/
+def vdot? [Add α] [Mul α] [Zero α] [Conjugate α] (a b : NDArray α) : Option (NDArray α) :=
+  vdotCore? a.conjugate b
 
 /-- NumPy's `kron(a, b)`. -/
 def kron [Mul α] (a b : NDArray α) : NDArray α :=

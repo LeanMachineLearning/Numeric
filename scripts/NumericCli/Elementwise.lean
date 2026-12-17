@@ -25,7 +25,8 @@ class CliAny (α : Type) extends Storage α, HasDType α, LT α, LE α, BEq α, 
 attribute [instance_reducible, instance] CliAny.decLt CliAny.decLe
 
 /-- The element types of `numeric-cli`'s functions on real numbers: integers and floats. -/
-class CliReal (α : Type) extends CliAny α, NumOps α, Add α, Sub α, Mul α, Neg α, Zero α, One α
+class CliReal (α : Type) extends CliAny α, NumOps α, Add α, Sub α, Mul α, Neg α, Zero α, One α,
+    Conjugate α
 
 /-- The element types of `numeric-cli`'s functions on floating-point numbers. -/
 class CliFloat (α : Type) extends CliReal α, FloatOps α, Div α, OfScientific α

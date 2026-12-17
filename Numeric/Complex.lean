@@ -167,4 +167,34 @@ instance [ToString α] : ToString (Complex α) where
 
 end Complex
 
+/-- The complex conjugation of entries, as NumPy's `conj`: the identity on the real types.
+`isReal` says that `conj` is the identity, so that array functions can skip it. -/
+class Conjugate (α : Type u) where
+  /-- The conjugate of an entry. -/
+  conj : α → α
+  /-- Whether `conj` is the identity. -/
+  isReal : Bool
+  /-- On a real type, `conj` is the identity. -/
+  conj_of_isReal : isReal = true → ∀ x, conj x = x
+
+/-- The conjugation of a real type: the identity. -/
+@[reducible] def Conjugate.ofReal (α : Type u) : Conjugate α := ⟨id, true, fun _ _ => rfl⟩
+
+instance : Conjugate Bool := .ofReal Bool
+instance : Conjugate Nat := .ofReal Nat
+instance : Conjugate Int := .ofReal Int
+instance : Conjugate Int8 := .ofReal Int8
+instance : Conjugate Int16 := .ofReal Int16
+instance : Conjugate Int32 := .ofReal Int32
+instance : Conjugate Int64 := .ofReal Int64
+instance : Conjugate UInt8 := .ofReal UInt8
+instance : Conjugate UInt16 := .ofReal UInt16
+instance : Conjugate UInt32 := .ofReal UInt32
+instance : Conjugate UInt64 := .ofReal UInt64
+instance : Conjugate Float32 := .ofReal Float32
+instance : Conjugate Float := .ofReal Float
+
+/-- The conjugation of complex numbers. -/
+instance {α : Type u} [Neg α] : Conjugate (Complex α) := ⟨Complex.conj, false, fun h => nomatch h⟩
+
 end Numeric

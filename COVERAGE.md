@@ -81,7 +81,7 @@ Statuses:
 | Function | Numeric | Status | Notes |
 |---|---|---|---|
 | `take`, `take_along_axis` | `take?`, `takeAlongAxis` | done | |
-| `matmul`, `matrix_transpose`, `vecdot` | `matmul`, `matrixTranspose`, `vecdot` | done | Departure: `vecdot` does not conjugate complex entries, which the standard and NumPy conjugate in the first argument; `numeric-cli` runs it on real dtypes only. |
+| `matmul`, `matrix_transpose`, `vecdot` | `matmul`, `matrixTranspose`, `vecdot` | done | `vecdot` conjugates the entries of its first argument, as the standard (`Conjugate`, the identity on real types). |
 | `tensordot` | `tensordot`, `tensordotAxes?` | done | |
 | `broadcast_to`, `broadcast_shapes` | `broadcastTo?`, `broadcastShapes` | done | |
 | `broadcast_arrays` | `broadcastArrays?` | done | |
@@ -119,7 +119,7 @@ Partly covered: each row names what is done and what is missing.
 | Manipulation | partial | Done: `split`, `array_split`, `hsplit`, `vsplit`, `dsplit`, `vstack`, `hstack`, `dstack`, `column_stack`, `pad` (modes constant, edge, reflect, symmetric, wrap), `swapaxes`, `ravel`, `atleast_1d`, `atleast_2d`, `atleast_3d`, `insert`, `delete`, `append`, `resize`, `trim_zeros`. Missing: `pad` with other modes or per-axis constants |
 | Creation | partial | Done: `logspace`, `geomspace`, `diag`, `identity`. Missing: `fromfunction`, `logspace`/`geomspace` with array arguments or `dtype` |
 | Elementwise | partial | Missing: `round` with `decimals`, `cbrt`, `exp2`, `fmod`, `divmod`, `modf`, `gcd`, `lcm`, `ldexp`, `frexp`, `degrees`, `radians`, `sinc`, `heaviside` (some exist as scalar functions in `Numeric/Scalar/`) |
-| Linear algebra | partial | Done: `dot`, `inner`, `vdot`, `outer`, `kron`, `trace`, `diagonal`. Missing: `einsum`, `numpy.linalg` (the extension above). Departure: `vdot` does not conjugate complex entries as NumPy does; `numeric-cli` runs it on real dtypes only. |
+| Linear algebra | partial | Done: `dot`, `inner`, `vdot`, `outer`, `kron`, `trace`, `diagonal`. `vdot` conjugates its first argument, as NumPy. Missing: `einsum`, `numpy.linalg` (the extension above) |
 | Statistics | partial | Done: `median`, `percentile`, `quantile` (method `linear`, scalar `q`), `ptp`, `bincount`, `digitize`, `nansum`, `nanprod`, `nancumsum`, `nancumprod`, `nanmax`, `nanmin`, `nanargmax`, `nanargmin`, `nanmean`, `nanmedian`, `nanquantile`, `nanpercentile`, `histogram` (number of bins, `range`, `weights`; `float64` and integer entries). Missing: `average`, `cov`, `corrcoef`, `histogram` with bin edges, estimators or `density`, `nanvar`, `nanstd`, the other quantile methods, array `q` |
 | Sorting and searching | partial | `lexsort` (1-dimensional keys) done. Missing: `partition`, `argpartition` |
 | Comparison | done | `isclose`, `allclose`, `array_equal` (with `equal_nan`), `array_equiv` |

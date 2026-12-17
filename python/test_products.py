@@ -1,8 +1,8 @@
 """Differential tests of `Numeric.NDArray.Products`: dot, inner, vdot and kron, on two arrays of the
-same real numeric data type.
+same numeric data type, real or complex (`vdot` conjugates its first argument).
 
-Float entries are small integers, so that every sum of products is exact and NumPy's BLAS gives the
-same result as Numeric's sums in order."""
+Float entries, and the parts of complex entries, are small integers, so that every sum of products
+is exact and NumPy's BLAS gives the same result as Numeric's sums in order."""
 
 import numpy as np
 from hypothesis import given
@@ -13,7 +13,7 @@ from harness import check
 from test_keywords import exact_arrays, numpy_call
 
 NUMERIC = [np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint16, np.uint32, np.uint64,
-           np.float32, np.float64]
+           np.float32, np.float64, np.complex64, np.complex128]
 SMALL_SHAPES = hnp.array_shapes(min_dims=0, max_dims=3, min_side=0, max_side=3)
 
 

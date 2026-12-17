@@ -16,9 +16,10 @@ import all Numeric.NDArray.Broadcast
 /-!
 # Properties of `Numeric.NDArray.Products`
 
-`dot?`, `inner?` and `vdot?` are `tensordotAxes?` with NumPy's axes, or the broadcast product with a
-0-dimensional array (`dot?_eq`, `inner?_eq`, `vdot?_eq`). Each contracted sum is accumulated from `0`
-from left to right, as `Fin.foldl`.
+`dot?`, `inner?` and `vdotCore?` are `tensordotAxes?` with NumPy's axes, or the broadcast product
+with a 0-dimensional array (`dot?_eq`, `inner?_eq`, `vdotCore?_eq`); `vdot?` is `vdotCore?` on the
+conjugates of the entries of `a` (`vdot?_eq`). Each contracted sum is accumulated from `0` from left
+to right, as `Fin.foldl`.
 * `isSome_dot?_iff`, `shape_dot?`, `getElem_dot?`: `dot?` succeeds when a factor is
   0-dimensional or the last axis of `a` has the length of the axis `b.ndim - 2` of `b` (its
   second-to-last axis, or its only axis). The entry at `i ++ j` is the sum over `k` of
@@ -28,9 +29,11 @@ from left to right, as `Fin.foldl`.
   `getElem_dot?_of_ndim_eq_zero_right` (a 0-dimensional factor: the broadcast product).
 * `isSome_inner?_iff`, `shape_inner?`, `getElem_inner?`: the entry of `inner?` at `i ++ j` is the
   sum over `k` of `a[i ++ [k]] * b[j ++ [k]]`; with a 0-dimensional factor it is `dot?`.
-* `isSome_vdot?_iff`, `shape_vdot?`, `getElem_vdot?`: `vdot?` succeeds when the arrays have the same
-  number of entries, and is the 0-dimensional array of the sum of the products of their entries in
-  row-major order.
+* `isSome_vdotCore?_iff`, `shape_vdotCore?`, `getElem_vdotCore?`: `vdotCore?` succeeds when the
+  arrays have the same number of entries, and is the 0-dimensional array of the sum of the products
+  of their entries in row-major order.
+* `isSome_vdot?_iff`, `shape_vdot?`, `getElem_vdot?`: the same for `vdot?`, with the conjugates of
+  the entries of `a`, as NumPy's `vdot`.
 
 `kron` is the broadcast product of the arrays reshaped with interleaved axes, reshaped to the
 products of the padded shapes (`kron_eq`): the broadcast never fails (`broadcastShapes_interleave`).
@@ -239,8 +242,8 @@ theorem inner?_eq [Add α] [Mul α] [Zero α] (a b : NDArray α) :
       else tensordotAxes? a b [-1] [-1] := by
   rfl
 
-theorem vdot?_eq [Add α] [Mul α] [Zero α] (a b : NDArray α) :
-    a.vdot? b = if a.shape.size = b.shape.size then tensordotAxes? a.ravel b.ravel [0] [0]
+theorem vdotCore?_eq [Add α] [Mul α] [Zero α] (a b : NDArray α) :
+    a.vdotCore? b = if a.shape.size = b.shape.size then tensordotAxes? a.ravel b.ravel [0] [0]
       else none := by
   rfl
 
@@ -568,10 +571,10 @@ theorem getElem_inner? [Add α] [Mul α] [Zero α] {a b c : NDArray α} (h : a.i
 
 /-! #### `vdot` -/
 
-/-- `vdot?` succeeds exactly when the arrays have the same number of entries. -/
-theorem isSome_vdot?_iff [Add α] [Mul α] [Zero α] (a b : NDArray α) :
-    (a.vdot? b).isSome ↔ a.shape.size = b.shape.size := by
-  unfold vdot?
+/-- `vdotCore?` succeeds exactly when the arrays have the same number of entries. -/
+theorem isSome_vdotCore?_iff [Add α] [Mul α] [Zero α] (a b : NDArray α) :
+    (a.vdotCore? b).isSome ↔ a.shape.size = b.shape.size := by
+  unfold vdotCore?
   split
   · rename_i hs
     simp only [hs, iff_true]
@@ -581,32 +584,32 @@ theorem isSome_vdot?_iff [Add α] [Mul α] [Zero α] (a b : NDArray α) :
   · rename_i hs
     simp [hs]
 
-/-- When `vdot?` succeeds, the arrays have the same number of entries. -/
-theorem size_eq_of_vdot? [Add α] [Mul α] [Zero α] {a b c : NDArray α} (h : a.vdot? b = some c) :
+/-- When `vdotCore?` succeeds, the arrays have the same number of entries. -/
+theorem size_eq_of_vdotCore? [Add α] [Mul α] [Zero α] {a b c : NDArray α} (h : a.vdotCore? b = some c) :
     a.shape.size = b.shape.size :=
-  (isSome_vdot?_iff a b).1 (by simp [h])
+  (isSome_vdotCore?_iff a b).1 (by simp [h])
 
-/-- The shape of `vdot?`: a 0-dimensional array. -/
-theorem shape_vdot? [Add α] [Mul α] [Zero α] {a b c : NDArray α} (h : a.vdot? b = some c) :
+/-- The shape of `vdotCore?`: a 0-dimensional array. -/
+theorem shape_vdotCore? [Add α] [Mul α] [Zero α] {a b c : NDArray α} (h : a.vdotCore? b = some c) :
     c.shape = [] := by
-  have hs := size_eq_of_vdot? h
-  unfold vdot? at h
+  have hs := size_eq_of_vdotCore? h
+  unfold vdotCore? at h
   simp only [hs, ↓reduceIte] at h
   rw [shape_tensordotAxes?_singleton h (normalizeAxis_zero (by simp [ndim]))
     (normalizeAxis_zero (by simp [ndim]))]
   simp
 
-/-- The entry of `vdot?`: with `n` entries in each array, the sum
+/-- The entry of `vdotCore?`: with `n` entries in each array, the sum
 `x₀ * y₀ + ⋯ + xₙ₋₁ * yₙ₋₁` of the products of their entries `x` and `y` in row-major order,
 accumulated from `0` from left to right. -/
-theorem getElem_vdot? [Add α] [Mul α] [Zero α] {a b c : NDArray α} (h : a.vdot? b = some c)
+theorem getElem_vdotCore? [Add α] [Mul α] [Zero α] {a b c : NDArray α} (h : a.vdotCore? b = some c)
     (hc : InBounds [] c.shape) :
     c[([] : List Nat)] = Fin.foldl a.shape.size (fun acc k =>
       acc + a.toArray[k.val]'(by simp) *
-        b.toArray[k.val]'(by rw [size_toArray, ← size_eq_of_vdot? h]; exact k.isLt)) 0 := by
-  have hs := size_eq_of_vdot? h
+        b.toArray[k.val]'(by rw [size_toArray, ← size_eq_of_vdotCore? h]; exact k.isLt)) 0 := by
+  have hs := size_eq_of_vdotCore? h
   have h' := h
-  unfold vdot? at h'
+  unfold vdotCore? at h'
   simp only [hs, ↓reduceIte] at h'
   have e := getElem_tensordotAxes?_singleton h' (normalizeAxis_zero (by simp [ndim]))
     (normalizeAxis_zero (by simp [ndim])) (i := []) (j := []) (by simp) (by simp) hc
@@ -754,6 +757,55 @@ theorem getElem_kron [Mul α] (a b : NDArray α) (j : List Nat) (hj : InBounds j
       flatIndex_ones_interleaveShapes hrl, flatIndex_padLeft hr,
       unflattenIndex_flatIndex hr.drop_padLeft]
     rfl
+
+/-! ### `vdot?` -/
+
+section Vdot
+
+variable [Add α] [Mul α] [Zero α] [Conjugate α]
+
+/-- `vdot?` is `vdotCore?` on the conjugates of the entries of `a`. -/
+theorem vdot?_eq (a b : NDArray α) : a.vdot? b = a.conjugate.vdotCore? b := by
+  rfl
+
+/-- On a real type, `vdot?` is `vdotCore?`: the conjugation does nothing. -/
+theorem vdot?_eq_vdotCore? (a b : NDArray α) (h : Conjugate.isReal α = true) :
+    a.vdot? b = a.vdotCore? b := by
+  rw [vdot?_eq, conjugate_of_isReal a h]
+
+/-- `vdot?` succeeds exactly when the arrays have the same number of entries. -/
+theorem isSome_vdot?_iff (a b : NDArray α) : (a.vdot? b).isSome ↔ a.shape.size = b.shape.size := by
+  rw [vdot?_eq, isSome_vdotCore?_iff, shape_conjugate]
+
+/-- When `vdot?` succeeds, the arrays have the same number of entries. -/
+theorem size_eq_of_vdot? {a b c : NDArray α} (h : a.vdot? b = some c) :
+    a.shape.size = b.shape.size :=
+  (isSome_vdot?_iff a b).1 (by simp [h])
+
+/-- The shape of `vdot?`: a 0-dimensional array. -/
+theorem shape_vdot? {a b c : NDArray α} (h : a.vdot? b = some c) : c.shape = [] := by
+  rw [vdot?_eq] at h
+  exact shape_vdotCore? h
+
+/-- The entry of `vdot?`: with `n` entries in each array, the sum
+`conj x₀ * y₀ + ⋯ + conj xₙ₋₁ * yₙ₋₁` of the products of the conjugates of the entries `x` of `a`
+with the entries `y` of `b` in row-major order, accumulated from `0` from left to right, as NumPy's
+`vdot`. -/
+theorem getElem_vdot? {a b c : NDArray α} (h : a.vdot? b = some c) (hc : InBounds [] c.shape) :
+    c[([] : List Nat)] = Fin.foldl a.shape.size (fun acc k =>
+      acc + Conjugate.conj (a.toArray[k.val]'(by simp)) *
+        b.toArray[k.val]'(by rw [size_toArray, ← size_eq_of_vdot? h]; exact k.isLt)) 0 := by
+  rw [vdot?_eq] at h
+  cases hr : Conjugate.isReal α
+  · rw [conjugate_of_not_isReal a hr, mapSame_eq_map] at h
+    rw [getElem_vdotCore? h hc]
+    simp only [toArray_map, Array.getElem_map]
+    rfl
+  · rw [conjugate_of_isReal a hr] at h
+    rw [getElem_vdotCore? h hc]
+    simp only [Conjugate.conj_of_isReal hr]
+
+end Vdot
 
 end NDArray
 
