@@ -35,4 +35,35 @@ example : a23.argsortBy (fun x y => decide (x ≤ y)) 1 (by decide) =
 example : a23.argsortBy (fun x y => decide (y ≤ x)) 0 (by decide) =
     NDArray.ofArray [2, 3] #[0, 1, 0, 1, 0, 1] rfl := by decide +kernel
 
+/-! ### Search: `searchsortedBy`, `searchsortedSorterBy?` and `nonzeroBy` -/
+
+/-- `[1, 2, 2, 4]`. -/
+def s4 : NDArray Int := NDArray.ofArray [4] #[1, 2, 2, 4] rfl
+
+/-- `[[0, 2], [3, 5]]`. -/
+def keys : NDArray Int := NDArray.ofArray [2, 2] #[0, 2, 3, 5] rfl
+
+-- NumPy's `side='left'`: before the first entry not below the key.
+example : NDArray.searchsortedBy (fun x y => decide (x ≤ y)) s4 keys =
+    NDArray.ofArray [2, 2] #[0, 1, 3, 4] rfl := by decide +kernel
+
+-- NumPy's `side='right'`: after the last entry not above the key.
+example : NDArray.searchsortedBy (fun x y => decide (x ≤ y)) s4 keys true =
+    NDArray.ofArray [2, 2] #[0, 3, 3, 4] rfl := by decide +kernel
+
+/-- `[4, 1, 2, 2]`, which `[1, 2, 3, 0]` sorts. -/
+def u4 : NDArray Int := NDArray.ofArray [4] #[4, 1, 2, 2] rfl
+
+example : NDArray.searchsortedSorterBy? (fun x y => decide (x ≤ y)) u4 keys
+    (NDArray.ofArray [4] #[1, 2, 3, 0] rfl) = some (NDArray.ofArray [2, 2] #[0, 1, 3, 4] rfl) := by
+  decide +kernel
+
+-- NumPy raises when the search reads an index of the sorter out of range.
+example : NDArray.searchsortedSorterBy? (fun x y => decide (x ≤ y)) u4 keys
+    (NDArray.ofArray [4] #[1, 2, 7, 0] rfl) = none := by decide +kernel
+
+-- The coordinates of the entries other than `1`: `(0, 0)`, `(0, 2)` and `(1, 1)`.
+example : NDArray.nonzeroBy (· != 1) a23 =
+    [NDArray.ofArray [3] #[0, 0, 1] rfl, NDArray.ofArray [3] #[0, 2, 1] rfl] := by decide +kernel
+
 end NumericTests.DecideOrder
