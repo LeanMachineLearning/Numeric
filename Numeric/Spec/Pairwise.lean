@@ -391,7 +391,7 @@ theorem block8Loop_eq (f : α → β) (b : Buf α) (hb : size b < USize.size) (i
     simp only [show min 8 (8 * (t + 1)) = 8 by lia, show 8 * (t + 1) - 8 = 8 * t by lia]
     congr 2
     simp only [rangeList, List.ofFn_succ, List.ofFn_zero, List.zipWith_cons_cons,
-      List.zipWith_nil_right, get_eq', Fin.val_zero, Fin.val_succ]
+      List.zipWith_nil_right, uget_eq, get_eq', Fin.val_zero, Fin.val_succ]
     simp only [e 1 (by lia), e 2 (by lia), e 3 (by lia), e 4 (by lia), e 5 (by lia),
       e 6 (by lia), e 7 (by lia), Nat.add_zero]
 
@@ -418,52 +418,192 @@ theorem block4Loop_eq (f : α → β) (b : Buf α) (hb : size b < USize.size) (i
     simp only [show min 4 (4 * (t + 1)) = 4 by lia, show 4 * (t + 1) - 4 = 4 * t by lia]
     congr 2
     simp only [rangeList, List.ofFn_succ, List.ofFn_zero, List.zipWith_cons_cons,
-      List.zipWith_nil_right, get_eq', Fin.val_zero, Fin.val_succ]
+      List.zipWith_nil_right, uget_eq, get_eq', Fin.val_zero, Fin.val_succ]
     simp only [e 1 (by lia), e 2 (by lia), e 3 (by lia), Nat.add_zero]
 
-theorem block8_eq (f : α → β) (b : Buf α) (lo n : Nat) (h : lo + n ≤ size b) (hn : 8 ≤ n) :
-    block8 f b lo n h hn = blockSum 8 (rangeList f b lo n h) := by
-  unfold block8
-  split
-  · rename_i hb
-    have hq := Nat.div_mul_le_self n 8
-    have hq' := Nat.div_add_mod n 8
-    rw [block8Loop_eq f b hb _ (n / 8 - 1) _ _ _ _ _ _ _ _ _ _ _ (by
-        rw [USize.toNat_ofNat_of_lt' (by lia), USize.toNat_zero]; lia), addRange_eq]
-    unfold blockSum
-    simp only [length_rangeList]
-    rw [drop_rangeList _ _ _ _ _ hq, take_rangeList, drop_rangeList _ _ _ _ _ hn,
-      addRows_take 8 (n / 8 - 1) _ (rangeList f b (lo + 8) (n - 8) _), take_rangeList]
-    congr 1
-    · congr 2
-      · rw [rangeList_congr f b rfl (show min 8 n = 8 by lia)]
-        simp only [rangeList, List.ofFn_succ, List.ofFn_zero, get_eq', Fin.val_zero, Fin.val_succ,
-          Nat.add_zero]
-      · exact rangeList_congr f b (USize.toNat_ofNat_of_lt' (by lia)) (by lia) _
-    · exact rangeList_congr f b rfl (by lia) _
-  · rfl
+omit [Zero β] in
+theorem addRangeU_eq (f : α → β) (b : Buf α) (pEnd : USize) (hEnd : pEnd.toNat ≤ size b) :
+    ∀ (t : Nat) (p : USize) (acc : β) (ht : p.toNat + t = pEnd.toNat),
+      addRangeU f b pEnd hEnd p acc =
+        (rangeList f b p.toNat t (by lia)).foldl (· + ·) acc
+  | 0, p, acc, ht => by
+    rw [addRangeU]
+    have h : ¬ p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte]
+    rfl
+  | t + 1, p, acc, ht => by
+    rw [addRangeU]
+    have h : p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte]
+    have hp : (p + 1).toNat = p.toNat + 1 :=
+      USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)
+    rw [addRangeU_eq f b pEnd hEnd t (p + 1) _ (by rw [hp]; lia)]
+    rw [show rangeList f b p.toNat (t + 1) (by lia) =
+        f (get b p.toNat (by lia)) :: rangeList f b (p + 1).toNat t (by rw [hp]; lia) by
+      apply List.ext_getElem (by simp)
+      intro i h₁ h₂
+      cases i with
+      | zero => simp
+      | succ i => simp [hp, Nat.add_assoc, Nat.add_comm 1]]
+    rw [uget_eq]
+    rfl
 
-theorem block4_eq (f : α → β) (b : Buf α) (lo n : Nat) (h : lo + n ≤ size b) (hn : 4 ≤ n) :
-    block4 f b lo n h hn = blockSum 4 (rangeList f b lo n h) := by
+theorem block8_eq (f : α → β) (b : Buf α) (hb : size b < USize.size) (lo n : USize)
+    (h : lo.toNat + n.toNat ≤ size b) (hn : 8 ≤ n.toNat) :
+    block8 f b hb lo n h hn = blockSum 8 (rangeList f b lo.toNat n.toNat h) := by
+  have h8 : (8 : USize).toNat = 8 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+  have hd : (n / 8).toNat = n.toNat / 8 := by rw [USize.toNat_div, h8]
+  have hd1 : (n / 8 - 1).toNat = n.toNat / 8 - 1 := by
+    rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hd, USize.toNat_one]; lia), hd,
+      USize.toNat_one]
+  have hq := Nat.div_mul_le_self n.toNat 8
+  have hq' := Nat.div_add_mod n.toNat 8
+  have hm : (n / 8 * 8).toNat = n.toNat / 8 * 8 := by
+    rw [USize.toNat_mul, hd, h8, Nat.mod_eq_of_lt (by
+      have := n.toNat_lt_size; rw [show 2 ^ System.Platform.numBits = USize.size from rfl]; lia)]
+  have hlm : (lo + n / 8 * 8).toNat = lo.toNat + n.toNat / 8 * 8 := by
+    rw [USize.toNat_add_of_le_size (N := size b) (by rw [hm]; lia) hb, hm]
+  have hln : (lo + n).toNat = lo.toNat + n.toNat := USize.toNat_add_of_le_size h hb
+  unfold block8
+  dsimp only
+  rw [addRangeU_eq f b _ _ (n.toNat % 8) _ _ (by rw [hlm, hln]; lia),
+    block8Loop_eq f b hb _ (n.toNat / 8 - 1) _ _ _ _ _ _ _ _ _ _ _ (by
+      rw [hd1, USize.toNat_zero]; lia)]
+  unfold blockSum
+  simp only [length_rangeList]
+  rw [drop_rangeList _ _ _ _ _ hq, take_rangeList, drop_rangeList _ _ _ _ _ hn,
+    addRows_take 8 (n.toNat / 8 - 1) _ (rangeList f b (lo.toNat + 8) (n.toNat - 8) _),
+    take_rangeList]
+  congr 1
+  · congr 2
+    · rw [rangeList_congr f b rfl (show min 8 n.toNat = 8 by lia)]
+      have e : ∀ k, k ≤ 8 → (lo + OfNat.ofNat k).toNat = lo.toNat + k := fun k hk =>
+        USize.toNat_add_ofNat_of_lt (by lia)
+      simp only [rangeList, List.ofFn_succ, List.ofFn_zero, uget_eq, get_eq', Fin.val_zero,
+        Fin.val_succ, Nat.add_zero]
+      simp only [e 1 (by lia), e 2 (by lia), e 3 (by lia), e 4 (by lia), e 5 (by lia),
+        e 6 (by lia), e 7 (by lia)]
+    · exact rangeList_congr f b (USize.toNat_add_ofNat_of_lt (by lia)) (by lia) _
+  · exact rangeList_congr f b hlm (by lia) _
+
+theorem block4_eq (f : α → β) (b : Buf α) (hb : size b < USize.size) (lo n : USize)
+    (h : lo.toNat + n.toNat ≤ size b) (hn : 4 ≤ n.toNat) :
+    block4 f b hb lo n h hn = blockSum 4 (rangeList f b lo.toNat n.toNat h) := by
+  have h4 : (4 : USize).toNat = 4 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+  have hd : (n / 4).toNat = n.toNat / 4 := by rw [USize.toNat_div, h4]
+  have hd1 : (n / 4 - 1).toNat = n.toNat / 4 - 1 := by
+    rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hd, USize.toNat_one]; lia), hd,
+      USize.toNat_one]
+  have hq := Nat.div_mul_le_self n.toNat 4
+  have hq' := Nat.div_add_mod n.toNat 4
+  have hm : (n / 4 * 4).toNat = n.toNat / 4 * 4 := by
+    rw [USize.toNat_mul, hd, h4, Nat.mod_eq_of_lt (by
+      have := n.toNat_lt_size; rw [show 2 ^ System.Platform.numBits = USize.size from rfl]; lia)]
+  have hlm : (lo + n / 4 * 4).toNat = lo.toNat + n.toNat / 4 * 4 := by
+    rw [USize.toNat_add_of_le_size (N := size b) (by rw [hm]; lia) hb, hm]
+  have hln : (lo + n).toNat = lo.toNat + n.toNat := USize.toNat_add_of_le_size h hb
   unfold block4
-  split
-  · rename_i hb
-    have hq := Nat.div_mul_le_self n 4
-    have hq' := Nat.div_add_mod n 4
-    rw [block4Loop_eq f b hb _ (n / 4 - 1) _ _ _ _ _ _ _ (by
-        rw [USize.toNat_ofNat_of_lt' (by lia), USize.toNat_zero]; lia), addRange_eq]
-    unfold blockSum
-    simp only [length_rangeList]
-    rw [drop_rangeList _ _ _ _ _ hq, take_rangeList, drop_rangeList _ _ _ _ _ hn,
-      addRows_take 4 (n / 4 - 1) _ (rangeList f b (lo + 4) (n - 4) _), take_rangeList]
-    congr 1
-    · congr 2
-      · rw [rangeList_congr f b rfl (show min 4 n = 4 by lia)]
-        simp only [rangeList, List.ofFn_succ, List.ofFn_zero, get_eq', Fin.val_zero, Fin.val_succ,
-          Nat.add_zero]
-      · exact rangeList_congr f b (USize.toNat_ofNat_of_lt' (by lia)) (by lia) _
-    · exact rangeList_congr f b rfl (by lia) _
-  · rfl
+  dsimp only
+  rw [addRangeU_eq f b _ _ (n.toNat % 4) _ _ (by rw [hlm, hln]; lia),
+    block4Loop_eq f b hb _ (n.toNat / 4 - 1) _ _ _ _ _ _ _ (by
+      rw [hd1, USize.toNat_zero]; lia)]
+  unfold blockSum
+  simp only [length_rangeList]
+  rw [drop_rangeList _ _ _ _ _ hq, take_rangeList, drop_rangeList _ _ _ _ _ hn,
+    addRows_take 4 (n.toNat / 4 - 1) _ (rangeList f b (lo.toNat + 4) (n.toNat - 4) _),
+    take_rangeList]
+  congr 1
+  · congr 2
+    · rw [rangeList_congr f b rfl (show min 4 n.toNat = 4 by lia)]
+      have e : ∀ k, k ≤ 4 → (lo + OfNat.ofNat k).toNat = lo.toNat + k := fun k hk =>
+        USize.toNat_add_ofNat_of_lt (by lia)
+      simp only [rangeList, List.ofFn_succ, List.ofFn_zero, uget_eq, get_eq', Fin.val_zero,
+        Fin.val_succ, Nat.add_zero]
+      simp only [e 1 (by lia), e 2 (by lia), e 3 (by lia)]
+    · exact rangeList_congr f b (USize.toNat_add_ofNat_of_lt (by lia)) (by lia) _
+  · exact rangeList_congr f b hlm (by lia) _
+
+/-- `pairwise8` computes `pairwiseSum 8 start` of the entries of a range of a buffer. -/
+theorem pairwise8_eq (f : α → β) (start : β) (b : Buf α) (hb : size b < USize.size) :
+    ∀ (t : Nat) (lo n : USize) (h : lo.toNat + n.toNat ≤ size b), n.toNat = t →
+      pairwise8 f start b hb lo n h = pairwiseSum 8 start (rangeList f b lo.toNat n.toNat h) := by
+  intro t
+  induction t using Nat.strongRecOn with
+  | ind t ih =>
+    intro lo n h ht
+    have h8 : (8 : USize).toNat = 8 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+    have h128 : (128 : USize).toNat = 128 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+    rw [pairwise8]
+    split
+    · rename_i hlt
+      rw [USize.lt_iff_toNat_lt, h8] at hlt
+      rw [addRangeU_eq f b _ _ n.toNat _ _ (USize.toNat_add_of_le_size h hb).symm,
+        pairwiseSum_of_lt _ (by simpa using hlt)]
+    · rename_i hlt
+      rw [USize.lt_iff_toNat_lt, h8] at hlt
+      split
+      · rename_i hle
+        rw [USize.le_iff_toNat_le, h128] at hle
+        rw [block8_eq, pairwiseSum_of_le _ (by simp; lia) (by simpa using hle) (by decide)]
+      · rename_i hle
+        rw [USize.le_iff_toNat_le, h128] at hle
+        have hk := USize.toNat_split (n := n) (w := 8) (w₂ := 16) (by decide) rfl
+        have hgt : 16 * 8 < n.toNat := by lia
+        have h1 := pairwiseSplit_lt (by decide) hgt
+        have h2 := pos_pairwiseSplit (by decide) hgt
+        have hsub : (n - 8 * (n / 16)).toNat = n.toNat - pairwiseSplit 8 n.toNat := by
+          rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hk]; lia), hk]
+        dsimp only
+        rw [ih _ (by rw [← ht, hk]; lia) _ _ _ rfl, ih _ (by rw [← ht, hsub]; lia) _ _ _ rfl,
+          pairwiseSum_of_gt (l := rangeList f b lo.toNat n.toNat h) _ (by simp; lia) (by decide),
+          take_rangeList, drop_rangeList _ _ _ _ _ (by simp; lia)]
+        simp only [length_rangeList]
+        congr 2
+        · refine rangeList_congr f b rfl ?_ _
+          rw [hk]; lia
+        · refine rangeList_congr f b ?_ hsub _
+          rw [USize.toNat_add_of_le_size (N := size b) (by rw [hk]; lia) hb, hk]
+
+/-- `pairwise4` computes `pairwiseSum 4 start` of the entries of a range of a buffer. -/
+theorem pairwise4_eq (f : α → β) (start : β) (b : Buf α) (hb : size b < USize.size) :
+    ∀ (t : Nat) (lo n : USize) (h : lo.toNat + n.toNat ≤ size b), n.toNat = t →
+      pairwise4 f start b hb lo n h = pairwiseSum 4 start (rangeList f b lo.toNat n.toNat h) := by
+  intro t
+  induction t using Nat.strongRecOn with
+  | ind t ih =>
+    intro lo n h ht
+    have h4 : (4 : USize).toNat = 4 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+    have h64 : (64 : USize).toNat = 64 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+    rw [pairwise4]
+    split
+    · rename_i hlt
+      rw [USize.lt_iff_toNat_lt, h4] at hlt
+      rw [addRangeU_eq f b _ _ n.toNat _ _ (USize.toNat_add_of_le_size h hb).symm,
+        pairwiseSum_of_lt _ (by simpa using hlt)]
+    · rename_i hlt
+      rw [USize.lt_iff_toNat_lt, h4] at hlt
+      split
+      · rename_i hle
+        rw [USize.le_iff_toNat_le, h64] at hle
+        rw [block4_eq, pairwiseSum_of_le _ (by simp; lia) (by simpa using hle) (by decide)]
+      · rename_i hle
+        rw [USize.le_iff_toNat_le, h64] at hle
+        have hk := USize.toNat_split (n := n) (w := 4) (w₂ := 8) (by decide) rfl
+        have hgt : 16 * 4 < n.toNat := by lia
+        have h1 := pairwiseSplit_lt (by decide) hgt
+        have h2 := pos_pairwiseSplit (by decide) hgt
+        have hsub : (n - 4 * (n / 8)).toNat = n.toNat - pairwiseSplit 4 n.toNat := by
+          rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hk]; lia), hk]
+        dsimp only
+        rw [ih _ (by rw [← ht, hk]; lia) _ _ _ rfl, ih _ (by rw [← ht, hsub]; lia) _ _ _ rfl,
+          pairwiseSum_of_gt (l := rangeList f b lo.toNat n.toNat h) _ (by simp; lia) (by decide),
+          take_rangeList, drop_rangeList _ _ _ _ _ (by simp; lia)]
+        simp only [length_rangeList]
+        congr 2
+        · refine rangeList_congr f b rfl ?_ _
+          rw [hk]; lia
+        · refine rangeList_congr f b ?_ hsub _
+          rw [USize.toNat_add_of_le_size (N := size b) (by rw [hk]; lia) hb, hk]
 
 variable [PairwiseSumOps β]
 
@@ -471,37 +611,21 @@ variable [PairwiseSumOps β]
 theorem pairwiseRange_eq (f : α → β) (b : Buf α) (n lo : Nat) (h : lo + n ≤ size b) :
     pairwiseRange f b lo n h = pairwiseSum (PairwiseSumOps.accumulators β) PairwiseSumOps.start
       (rangeList f b lo n h) := by
-  induction n using Nat.strongRecOn generalizing lo with
-  | ind n ih =>
-    have hw := PairwiseSumOps.accumulators_pos (α := β)
-    rw [pairwiseRange]
+  unfold pairwiseRange
+  split
+  · rename_i hb
+    have e : ∀ k, k ≤ size b → k.toUSize.toNat = k := fun k hk =>
+      USize.toNat_ofNat_of_lt' (by lia)
     split
-    · rename_i h1
-      rw [addRange_eq, pairwiseSum_of_lt _ (by simpa using h1)]
-    · rename_i h1
-      split
-      · rename_i h2
-        rw [pairwiseSum_of_le _ (by simp; lia) (by simpa using h2) hw]
-        split
-        · rename_i hw8
-          rw [block8_eq]
-          congr 1
-          exact hw8.symm
-        · split
-          · rename_i hw4
-            rw [block4_eq]
-            congr 1
-            exact hw4.symm
-          · rfl
-      · rename_i h2
-        have := pairwiseSplit_lt hw (Nat.lt_of_not_le h2)
-        dsimp only
-        rw [pairwiseSum_of_gt _ (by simp; lia) hw, ih _ this, ih _ (by
-            have := pos_pairwiseSplit hw (Nat.lt_of_not_le h2); lia),
-          take_rangeList, drop_rangeList _ _ _ _ _ (by simp; lia)]
-        simp only [length_rangeList]
-        rw [rangeList_congr f b rfl (show min (pairwiseSplit (PairwiseSumOps.accumulators β) n) n =
-          pairwiseSplit (PairwiseSumOps.accumulators β) n by lia)]
+    · rename_i hw
+      rw [pairwise8_eq f _ b hb _ _ _ _ rfl, hw]
+      exact congrArg _ (rangeList_congr f b (e lo (by lia)) (e n (by lia)) _)
+    · split
+      · rename_i hw
+        rw [pairwise4_eq f _ b hb _ _ _ _ rfl, hw]
+        exact congrArg _ (rangeList_congr f b (e lo (by lia)) (e n (by lia)) _)
+      · rfl
+  · rfl
 
 theorem addPieces_eq (B : Nat) (hB : 0 < B) (f : α → β) (b : Buf α) (lo len : Nat)
     (h : lo + len ≤ size b) (acc : β) :

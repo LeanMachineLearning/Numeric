@@ -206,13 +206,14 @@ converting them by `f`), then adds the accumulators as `((r₀ + r₁) + (r₂ +
         rw [USize.toNat_add_one_of_lt (by have := iEnd.toNat_lt_size; lia),
           USize.toNat_add_ofNat_of_lt (by lia)]
         lia)
-      (r₀ + f (get b p.toNat (by lia))) (r₁ + f (get b (p + 1).toNat (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
-      (r₂ + f (get b (p + 2).toNat (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
-      (r₃ + f (get b (p + 3).toNat (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
-      (r₄ + f (get b (p + 4).toNat (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
-      (r₅ + f (get b (p + 5).toNat (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
-      (r₆ + f (get b (p + 6).toNat (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
-      (r₇ + f (get b (p + 7).toNat (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (r₀ + f (uget b p (by lia)))
+      (r₁ + f (uget b (p + 1) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (r₂ + f (uget b (p + 2) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (r₃ + f (uget b (p + 3) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (r₄ + f (uget b (p + 4) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (r₅ + f (uget b (p + 5) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (r₆ + f (uget b (p + 6) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (r₇ + f (uget b (p + 7) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
   else ((r₀ + r₁) + (r₂ + r₃)) + ((r₄ + r₅) + (r₆ + r₇))
 termination_by iEnd.toNat - i.toNat
 decreasing_by
@@ -230,67 +231,173 @@ decreasing_by
         rw [USize.toNat_add_one_of_lt (by have := iEnd.toNat_lt_size; lia),
           USize.toNat_add_ofNat_of_lt (by lia)]
         lia)
-      (r₀ + f (get b p.toNat (by lia))) (r₁ + f (get b (p + 1).toNat (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
-      (r₂ + f (get b (p + 2).toNat (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
-      (r₃ + f (get b (p + 3).toNat (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (r₀ + f (uget b p (by lia)))
+      (r₁ + f (uget b (p + 1) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (r₂ + f (uget b (p + 2) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (r₃ + f (uget b (p + 3) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
   else (r₀ + r₁) + (r₂ + r₃)
 termination_by iEnd.toNat - i.toNat
 decreasing_by
   rw [USize.toNat_add_one_of_lt (by have := iEnd.toNat_lt_size; lia)]
   lia
 
-/-- `blockSum 8` of the entries `lo, …, lo + n - 1` of `b`, converted by `f`, for `8 ≤ n`: the
-accumulators are local variables of `block8Loop`. -/
-@[inline] def block8 (f : α → β) (b : Buf α) (lo n : Nat) (h : lo + n ≤ size b) (hn : 8 ≤ n) : β :=
-  if hb : size b < USize.size then
-    have hq : n / 8 * 8 ≤ n := Nat.div_mul_le_self n 8
-    addRange f
-      (block8Loop f b hb (n / 8 - 1).toUSize 0 (lo + 8).toUSize (by
-          rw [USize.toNat_ofNat_of_lt' (by lia), USize.toNat_ofNat_of_lt' (by lia),
-            USize.toNat_zero]
-          lia)
-        (f (get b lo (by lia))) (f (get b (lo + 1) (by lia))) (f (get b (lo + 2) (by lia)))
-        (f (get b (lo + 3) (by lia))) (f (get b (lo + 4) (by lia))) (f (get b (lo + 5) (by lia)))
-        (f (get b (lo + 6) (by lia))) (f (get b (lo + 7) (by lia))))
-      b (lo + n / 8 * 8) (n % 8) (by have := Nat.div_add_mod n 8; lia)
-  else blockSum 8 (rangeList f b lo n h)
+/-- Adds `f` of the entries `p, …, pEnd - 1` of `b`, in order, to `acc`, with a `USize` counter
+(`addRangeU_eq`). -/
+@[specialize] def addRangeU (f : α → β) (b : Buf α) (pEnd : USize) (hEnd : pEnd.toNat ≤ size b)
+    (p : USize) (acc : β) : β :=
+  if h : p < pEnd then
+    have : p.toNat < pEnd.toNat := USize.lt_iff_toNat_lt.1 h
+    addRangeU f b pEnd hEnd (p + 1) (acc + f (uget b p (by lia)))
+  else acc
+termination_by pEnd.toNat - p.toNat
+decreasing_by
+  rw [USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
+  lia
 
-/-- `blockSum 4` of the entries `lo, …, lo + n - 1` of `b`, converted by `f`, for `4 ≤ n`: the
-accumulators are local variables of `block4Loop`. -/
-@[inline] def block4 (f : α → β) (b : Buf α) (lo n : Nat) (h : lo + n ≤ size b) (hn : 4 ≤ n) : β :=
-  if hb : size b < USize.size then
-    have hq : n / 4 * 4 ≤ n := Nat.div_mul_le_self n 4
-    addRange f
-      (block4Loop f b hb (n / 4 - 1).toUSize 0 (lo + 4).toUSize (by
-          rw [USize.toNat_ofNat_of_lt' (by lia), USize.toNat_ofNat_of_lt' (by lia),
-            USize.toNat_zero]
-          lia)
-        (f (get b lo (by lia))) (f (get b (lo + 1) (by lia))) (f (get b (lo + 2) (by lia)))
-        (f (get b (lo + 3) (by lia))))
-      b (lo + n / 4 * 4) (n % 4) (by have := Nat.div_add_mod n 4; lia)
-  else blockSum 4 (rangeList f b lo n h)
+theorem USize.toNat_add_of_le_size {lo n : USize} {N : Nat} (h : lo.toNat + n.toNat ≤ N)
+    (hN : N < USize.size) : (lo + n).toNat = lo.toNat + n.toNat :=
+  USize.toNat_add_of_lt (by lia)
+
+/-- `blockSum 8` of the entries `lo, …, lo + n - 1` of `b`, converted by `f`, for `8 ≤ n`, with
+`USize` positions: the accumulators are local variables of `block8Loop` (`block8_eq`). -/
+@[inline] def block8 (f : α → β) (b : Buf α) (hb : size b < USize.size) (lo n : USize)
+    (h : lo.toNat + n.toNat ≤ size b) (hn : 8 ≤ n.toNat) : β :=
+  have h8 : (8 : USize).toNat = 8 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+  have hd : (n / 8).toNat = n.toNat / 8 := by rw [USize.toNat_div, h8]
+  have hd1 : (n / 8 - 1).toNat = n.toNat / 8 - 1 := by
+    rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hd, USize.toNat_one]; lia), hd,
+      USize.toNat_one]
+  have hm : (n / 8 * 8).toNat = n.toNat / 8 * 8 := by
+    rw [USize.toNat_mul, hd, h8, Nat.mod_eq_of_lt (by
+      have := Nat.div_mul_le_self n.toNat 8; have := n.toNat_lt_size
+      rw [show 2 ^ System.Platform.numBits = USize.size from rfl]; lia)]
+  have := Nat.div_mul_le_self n.toNat 8
+  addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le_size h hb]; exact h) (lo + n / 8 * 8)
+    (block8Loop f b hb (n / 8 - 1) 0 (lo + 8) (by
+        rw [hd1, USize.toNat_zero, USize.toNat_add_ofNat_of_lt (by lia)]
+        lia)
+      (f (uget b lo (by lia)))
+      (f (uget b (lo + 1) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (f (uget b (lo + 2) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (f (uget b (lo + 3) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (f (uget b (lo + 4) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (f (uget b (lo + 5) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (f (uget b (lo + 6) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (f (uget b (lo + 7) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia))))
+
+/-- `blockSum 4` of the entries `lo, …, lo + n - 1` of `b`, converted by `f`, for `4 ≤ n`, with
+`USize` positions: the accumulators are local variables of `block4Loop` (`block4_eq`). -/
+@[inline] def block4 (f : α → β) (b : Buf α) (hb : size b < USize.size) (lo n : USize)
+    (h : lo.toNat + n.toNat ≤ size b) (hn : 4 ≤ n.toNat) : β :=
+  have h4 : (4 : USize).toNat = 4 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+  have hd : (n / 4).toNat = n.toNat / 4 := by rw [USize.toNat_div, h4]
+  have hd1 : (n / 4 - 1).toNat = n.toNat / 4 - 1 := by
+    rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hd, USize.toNat_one]; lia), hd,
+      USize.toNat_one]
+  have hm : (n / 4 * 4).toNat = n.toNat / 4 * 4 := by
+    rw [USize.toNat_mul, hd, h4, Nat.mod_eq_of_lt (by
+      have := Nat.div_mul_le_self n.toNat 4; have := n.toNat_lt_size
+      rw [show 2 ^ System.Platform.numBits = USize.size from rfl]; lia)]
+  have := Nat.div_mul_le_self n.toNat 4
+  addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le_size h hb]; exact h) (lo + n / 4 * 4)
+    (block4Loop f b hb (n / 4 - 1) 0 (lo + 4) (by
+        rw [hd1, USize.toNat_zero, USize.toNat_add_ofNat_of_lt (by lia)]
+        lia)
+      (f (uget b lo (by lia)))
+      (f (uget b (lo + 1) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (f (uget b (lo + 2) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia)))
+      (f (uget b (lo + 3) (by rw [USize.toNat_add_ofNat_of_lt (by lia)]; lia))))
+
+theorem USize.toNat_split {n : USize} {w w₂ : Nat} (hw : w < 2 ^ 16) (hw₂ : w₂ = 2 * w) :
+    ((OfNat.ofNat w : USize) * (n / OfNat.ofNat w₂)).toNat = pairwiseSplit w n.toNat := by
+  subst hw₂
+  have h1 : (OfNat.ofNat w : USize).toNat = w := USize.toNat_ofNat_of_lt_two_pow (by lia)
+  have h2 : (OfNat.ofNat (2 * w) : USize).toNat = 2 * w := USize.toNat_ofNat_of_lt_two_pow (by lia)
+  have := two_mul_pairwiseSplit_le w n.toNat
+  have := n.toNat_lt_size
+  rw [USize.toNat_mul, USize.toNat_div, h1, h2, Nat.mod_eq_of_lt (by
+    rw [show 2 ^ System.Platform.numBits = USize.size from rfl]; unfold pairwiseSplit at *; lia)]
+  rfl
+
+/-- `pairwiseSum 8 start` of the entries `lo, …, lo + n - 1` of `b`, converted by `f`, with `USize`
+positions and lengths (`pairwise8_eq`). -/
+@[specialize] def pairwise8 (f : α → β) (start : β) (b : Buf α) (hb : size b < USize.size)
+    (lo n : USize) (h : lo.toNat + n.toNat ≤ size b) : β :=
+  have h8 : (8 : USize).toNat = 8 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+  have h128 : (128 : USize).toNat = 128 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+  if hlt : n < 8 then
+    addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le_size h hb]; exact h) lo start
+  else if hle : n ≤ 128 then
+    block8 f b hb lo n h (by rw [USize.lt_iff_toNat_lt, h8] at hlt; lia)
+  else
+    have hk := USize.toNat_split (n := n) (w := 8) (w₂ := 16) (by decide) rfl
+    have hgt : 16 * 8 < n.toNat := by rw [USize.le_iff_toNat_le, h128] at hle; lia
+    have := pairwiseSplit_lt (by decide) hgt
+    have hsub : (n - 8 * (n / 16)).toNat = n.toNat - pairwiseSplit 8 n.toNat := by
+      rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hk]; lia), hk]
+    pairwise8 f start b hb lo (8 * (n / 16)) (by rw [hk]; lia) +
+      pairwise8 f start b hb (lo + 8 * (n / 16)) (n - 8 * (n / 16)) (by
+        rw [hsub, USize.toNat_add_of_le_size (N := size b) (by rw [hk]; lia) hb, hk]; lia)
+termination_by n.toNat
+decreasing_by
+  all_goals
+    have hk := USize.toNat_split (n := n) (w := 8) (w₂ := 16) (by decide) rfl
+    have h128 : (128 : USize).toNat = 128 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+    have hgt : 16 * 8 < n.toNat := by rw [USize.le_iff_toNat_le, h128] at hle; lia
+    have := pairwiseSplit_lt (by decide) hgt
+    have := pos_pairwiseSplit (by decide) hgt
+    first
+    | rw [hk]; lia
+    | rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hk]; lia), hk]; lia
+
+/-- `pairwiseSum 4 start` of the entries `lo, …, lo + n - 1` of `b`, converted by `f`, with `USize`
+positions and lengths (`pairwise4_eq`). -/
+@[specialize] def pairwise4 (f : α → β) (start : β) (b : Buf α) (hb : size b < USize.size)
+    (lo n : USize) (h : lo.toNat + n.toNat ≤ size b) : β :=
+  have h4 : (4 : USize).toNat = 4 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+  have h64 : (64 : USize).toNat = 64 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+  if hlt : n < 4 then
+    addRangeU f b (lo + n) (by rw [USize.toNat_add_of_le_size h hb]; exact h) lo start
+  else if hle : n ≤ 64 then
+    block4 f b hb lo n h (by rw [USize.lt_iff_toNat_lt, h4] at hlt; lia)
+  else
+    have hk := USize.toNat_split (n := n) (w := 4) (w₂ := 8) (by decide) rfl
+    have hgt : 16 * 4 < n.toNat := by rw [USize.le_iff_toNat_le, h64] at hle; lia
+    have := pairwiseSplit_lt (by decide) hgt
+    have hsub : (n - 4 * (n / 8)).toNat = n.toNat - pairwiseSplit 4 n.toNat := by
+      rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hk]; lia), hk]
+    pairwise4 f start b hb lo (4 * (n / 8)) (by rw [hk]; lia) +
+      pairwise4 f start b hb (lo + 4 * (n / 8)) (n - 4 * (n / 8)) (by
+        rw [hsub, USize.toNat_add_of_le_size (N := size b) (by rw [hk]; lia) hb, hk]; lia)
+termination_by n.toNat
+decreasing_by
+  all_goals
+    have hk := USize.toNat_split (n := n) (w := 4) (w₂ := 8) (by decide) rfl
+    have h64 : (64 : USize).toNat = 64 := USize.toNat_ofNat_of_lt_two_pow (by decide)
+    have hgt : 16 * 4 < n.toNat := by rw [USize.le_iff_toNat_le, h64] at hle; lia
+    have := pairwiseSplit_lt (by decide) hgt
+    have := pos_pairwiseSplit (by decide) hgt
+    first
+    | rw [hk]; lia
+    | rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, hk]; lia), hk]; lia
 
 variable [PairwiseSumOps β]
 
 /-- `pairwiseSum` of the entries `lo, …, lo + n - 1` of `b`, converted by `f`, with NumPy's
-parameters of `β` (`pairwiseRange_eq`). The blocks are summed by `block8` or `block4`, with the
-accumulators in local variables; with another number of accumulators, by the specification. -/
+parameters of `β` (`pairwiseRange_eq`): with 8 or 4 accumulators, by `pairwise8` or `pairwise4`,
+which recurse on `USize` positions and keep the accumulators in local variables; with another number
+of accumulators, or a buffer of `USize.size` entries or more, by the specification. -/
 @[specialize] def pairwiseRange (f : α → β) (b : Buf α) (lo n : Nat) (h : lo + n ≤ size b) : β :=
-  if hlt : n < PairwiseSumOps.accumulators β then addRange f PairwiseSumOps.start b lo n h
-  else if hle : n ≤ 16 * PairwiseSumOps.accumulators β then
-    if hw : PairwiseSumOps.accumulators β = 8 then block8 f b lo n h (by lia)
-    else if hw : PairwiseSumOps.accumulators β = 4 then block4 f b lo n h (by lia)
-    else blockSum (PairwiseSumOps.accumulators β) (rangeList f b lo n h)
-  else
-    have := pairwiseSplit_lt (PairwiseSumOps.accumulators_pos (α := β)) (Nat.lt_of_not_le hle)
-    pairwiseRange f b lo (pairwiseSplit (PairwiseSumOps.accumulators β) n) (by lia) +
-      pairwiseRange f b (lo + pairwiseSplit (PairwiseSumOps.accumulators β) n)
-        (n - pairwiseSplit (PairwiseSumOps.accumulators β) n) (by lia)
-termination_by n
-decreasing_by
-  all_goals
-    have := pos_pairwiseSplit (PairwiseSumOps.accumulators_pos (α := β)) (Nat.lt_of_not_le hle)
-    lia
+  if hb : size b < USize.size then
+    have e : ∀ k, k ≤ size b → k.toUSize.toNat = k := fun k hk => USize.toNat_ofNat_of_lt' (by lia)
+    if PairwiseSumOps.accumulators β = 8 then
+      pairwise8 f PairwiseSumOps.start b hb lo.toUSize n.toUSize (by
+        rw [e lo (by lia), e n (by lia)]; exact h)
+    else if PairwiseSumOps.accumulators β = 4 then
+      pairwise4 f PairwiseSumOps.start b hb lo.toUSize n.toUSize (by
+        rw [e lo (by lia), e n (by lia)]; exact h)
+    else pairwiseSum (PairwiseSumOps.accumulators β) PairwiseSumOps.start (rangeList f b lo n h)
+  else pairwiseSum (PairwiseSumOps.accumulators β) PairwiseSumOps.start (rangeList f b lo n h)
 
 /-- Adds to `acc`, in order, the pairwise sums (`pairwiseRange`) of the pieces of `B` entries of
 the run of the entries `lo, …, lo + len - 1` of `b`, converted by `f`. -/
