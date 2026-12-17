@@ -35,33 +35,10 @@ namespace NDArray
 variable {α : Type u} {β : Type v} {γ : Type w} {δ : Type x} [Storage α] [Storage β] [Storage γ]
   [Storage δ]
 
-@[simp] theorem shape_zipWith3Rows (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
-    (c : NDArray γ) (r : Shape) (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r)
-    (hc : BroadcastsTo c.shape r) (hr : r ≠ []) : (zipWith3Rows f a b c r ha hb hc hr).shape = r := by
-  rfl
-
-theorem getElem_zipWith3Rows (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
-    (c : NDArray γ) (r : Shape) (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r)
-    (hc : BroadcastsTo c.shape r) (hr : r ≠ []) (j : List Nat)
-    (hj : InBounds j (zipWith3Rows f a b c r ha hb hc hr).shape) :
-    (zipWith3Rows f a b c r ha hb hc hr)[j] =
-      f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex ha (by simpa using hj)))
-        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex hb (by simpa using hj)))
-        (c[broadcastIndex c.shape j]'(inBounds_broadcastIndex hc (by simpa using hj))) := by
-  have hj' : InBounds j r := by simpa using hj
-  rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b),
-    getElem_eq_toArray (a := c)]
-  simp only [toArray, zipWith3Rows, Storage.toArray_ofFn2, Array.getElem_ofFn, Storage.get_eq']
-  congr 1
-  · exact getElem_congr_idx (bcastPos_flatIndex ha.1 hr hj')
-  · exact getElem_congr_idx (bcastPos_flatIndex hb.1 hr hj')
-  · exact getElem_congr_idx (bcastPos_flatIndex hc.1 hr hj')
-
 @[simp] theorem shape_zipWith3 (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ)
     (r : Shape) (h : broadcastShapes3 a.shape b.shape c.shape = some r) :
     (zipWith3 f a b c r h).shape = r := by
-  unfold zipWith3
-  split <;> rfl
+  rfl
 
 @[simp] theorem getElem_zipWith3 (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
     (c : NDArray γ) (r : Shape) (h : broadcastShapes3 a.shape b.shape c.shape = some r)
@@ -72,16 +49,8 @@ theorem getElem_zipWith3Rows (f : α → β → γ → δ) (a : NDArray α) (b :
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex
           (broadcastsTo_of_broadcastShapes3 h).2.1 (by simpa using hj)))
         (c[broadcastIndex c.shape j]'(inBounds_broadcastIndex
-          (broadcastsTo_of_broadcastShapes3 h).2.2 (by simpa using hj))) := by
-  by_cases hr : r = []
-  · have e : zipWith3 f a b c r h = zipWith3Gen f a b c r h := by
-      unfold zipWith3; simp only [hr, ↓reduceDIte]
-    rw [getElem_of_eq e]
-    exact getElem_ofFn _ _ j _
-  · have e : zipWith3 f a b c r h = zipWith3Rows f a b c r (broadcastsTo_of_broadcastShapes3 h).1
-        (broadcastsTo_of_broadcastShapes3 h).2.1 (broadcastsTo_of_broadcastShapes3 h).2.2 hr := by
-      unfold zipWith3; simp only [hr, ↓reduceDIte]
-    rw [getElem_of_eq e, getElem_zipWith3Rows]
+          (broadcastsTo_of_broadcastShapes3 h).2.2 (by simpa using hj))) :=
+  getElem_ofFn ..
 
 theorem zipWith3!_eq (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ)
     {r : Shape} (h : broadcastShapes3 a.shape b.shape c.shape = some r) :
