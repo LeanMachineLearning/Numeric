@@ -1148,8 +1148,8 @@ theorem pairwise_lane_sort [LawfulSortOrder α] (a : NDArray α) (axis : Nat) (h
 
 /-- For a lawful sort order, `argsort` is stable, ascending or descending: when `p < q` and the entry
 at `p` may come before the entry at `q` (for instance, when they are equal), `p` comes before `q`.
-This applies to the integer types, `Bool`, `Float` and `Float32`; for floats, two NaNs may come in
-either order, so their positions keep their order. -/
+This applies to the integer types, `Bool`, `Float` and `Float32`; for floats, two NaNs compare both
+ways, so their positions keep their order. -/
 theorem sublist_lane_argsort [LawfulSortOrder α] (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
     (descending : Bool) {i : List Nat} (hi : InBounds i (a.shape.eraseIdx axis)) {p q : Nat}
     (hpq : p < q) (hq : q < a.shape.getD axis 0)
