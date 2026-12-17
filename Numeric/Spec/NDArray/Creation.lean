@@ -16,6 +16,23 @@ import all Numeric.NDArray.Broadcast
 The theorems about the definitions of `Numeric.NDArray.Creation`: the shapes and the entries of
 their results, when they succeed, and their other properties. The definitions, and the lemmas
 their code needs, are in `Numeric.NDArray.Creation`.
+
+## Main theorems
+
+* `getElem_empty`, `getElem_fullLike`, `getElem_zerosLike`, `getElem_onesLike`.
+* `arange?_eq`, `shape_of_arange?_eq_some`, `getElem_of_arange?_eq_some` (and the same for
+  `arangeFloat?`): the length `arangeLengthInt?` and the entries `arangeValue`;
+  `arangeCeil?_eq_none_iff`, `arangeCeil?_eq_some`, `arangeLengthInt?_eq`: how the length is
+  computed.
+* `getElem_linspace`: the entries are NumPy's floating-point expressions `linspaceAt`;
+  `getElem_linspace_last`: with the endpoint, the last entry is `stop`.
+* `getElem_logspace`; `isSome_geomspace?`, `geomspace?_eq`, `getElem_of_geomspace?_eq_some`
+  (entries `geomspaceAt`), `getElem_zero_of_geomspace?_eq_some` and
+  `getElem_last_of_geomspace?_eq_some` (the endpoints NumPy forces).
+* `getElem_getElem_meshgrid`.
+* `getElem_tril`, `getElem_triu`, `isSome_tril?`, `getElem_tril?_of_ndim_eq_one`, `tril!_eq`, and
+  the same for `triu`.
+* `getElem_identity`.
 -/
 
 public section
@@ -156,6 +173,106 @@ theorem arangeLengthFloat?_eq_none_of_step_eq_zero (start stop step : Float) (h 
     arangeLengthFloat? start stop step = none := by
   simp [arangeLengthFloat?, h]
 
+/-- The shape of a successful `arange?`: one axis, of the length `arangeLengthInt?`. -/
+theorem shape_of_arange?_eq_some {start stop step : Int} {a : NDArray γ}
+    (h : arange? start stop step = some a) : a.shape = [(arangeLengthInt? start stop step).getD 0] := by
+  rw [arange?_eq] at h
+  cases hn : arangeLengthInt? start stop step with
+  | none => rw [hn] at h; cases h
+  | some n =>
+    rw [hn, Option.map_some, Option.some.injEq] at h
+    rw [← h]; rfl
+
+/-- The entry `i` of a successful `arange?`: `start`, `start + step`, then
+`start + i * ((start + step) - start)`, computed in `γ` (`arangeValue`). -/
+theorem getElem_of_arange?_eq_some {start stop step : Int} {a : NDArray γ}
+    (h : arange? start stop step = some a) (j : List Nat) (hj : InBounds j a.shape) :
+    a[j] = arangeValue castIdx (CastTarget.ofInt64 (Int64.ofInt start))
+      (CastTarget.ofInt64 (Int64.ofInt (start + step))) (j.headD 0) := by
+  rw [arange?_eq] at h
+  cases hn : arangeLengthInt? start stop step with
+  | none => rw [hn] at h; cases h
+  | some n =>
+    rw [hn, Option.map_some, Option.some.injEq] at h
+    subst h
+    rw [getElem_arangeFill]
+
+/-- The shape of a successful `arangeFloat?`: one axis, of the length `arangeLengthFloat?`. -/
+theorem shape_of_arangeFloat?_eq_some {start stop step : Float} {a : NDArray γ}
+    (h : arangeFloat? start stop step = some a) :
+    a.shape = [(arangeLengthFloat? start stop step).getD 0] := by
+  rw [arangeFloat?_eq] at h
+  cases hn : arangeLengthFloat? start stop step with
+  | none => rw [hn] at h; cases h
+  | some n =>
+    rw [hn, Option.map_some, Option.some.injEq] at h
+    rw [← h]; rfl
+
+/-- The entry `i` of a successful `arangeFloat?`: `start`, `start + step`, then
+`start + i * ((start + step) - start)`, computed in `γ` (`arangeValue`). -/
+theorem getElem_of_arangeFloat?_eq_some {start stop step : Float} {a : NDArray γ}
+    (h : arangeFloat? start stop step = some a) (j : List Nat) (hj : InBounds j a.shape) :
+    a[j] = arangeValue castIdx (CastTarget.ofFloat start) (CastTarget.ofFloat (start + step))
+      (j.headD 0) := by
+  rw [arangeFloat?_eq] at h
+  cases hn : arangeLengthFloat? start stop step with
+  | none => rw [hn] at h; cases h
+  | some n =>
+    rw [hn, Option.map_some, Option.some.injEq] at h
+    subst h
+    rw [getElem_arangeFill]
+
+/-- `arangeCeil? v` fails exactly when `ceil v` is NaN or beyond `±2 ^ 63`. -/
+theorem arangeCeil?_eq_none_iff (v : Float) :
+    arangeCeil? v = none ↔ v.ceil.isNaN = true ∨ v.ceil < -twoPow63 ∨ twoPow63 < v.ceil := by
+  unfold arangeCeil?
+  dsimp only
+  by_cases h1 : v.ceil.isNaN = true
+  · simp [h1]
+  · by_cases h2 : v.ceil < -twoPow63 ∨ twoPow63 < v.ceil
+    · simp only [h1, h2, Bool.false_eq_true, ↓reduceIte, or_true]
+    · simp only [h1, h2, Bool.false_eq_true, ↓reduceIte, false_or]
+      split <;> simp
+
+/-- Where it succeeds, `arangeCeil? v` is `0` when `ceil v ≤ 0` or `ceil v = 2 ^ 63`, and `ceil v`
+converted to an integer otherwise. -/
+theorem arangeCeil?_eq_some {v : Float} (h : arangeCeil? v ≠ none) :
+    arangeCeil? v = some (if v.ceil ≤ 0 ∨ (v.ceil == twoPow63) = true then 0 else v.ceil.toUInt64.toNat) := by
+  unfold arangeCeil? at h ⊢
+  dsimp only at h ⊢
+  by_cases h1 : v.ceil.isNaN = true
+  · simp [h1] at h
+  · by_cases h2 : v.ceil < -twoPow63 ∨ twoPow63 < v.ceil
+    · simp [h1, h2] at h
+    · simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
+      split <;> rfl
+
+/-- The length that `arangeCeil?` gives is below `2 ^ 64`. -/
+theorem lt_of_arangeCeil?_eq_some {v : Float} {n : Nat} (h : arangeCeil? v = some n) : n < 2 ^ 64 := by
+  rw [arangeCeil?_eq_some (by rw [h]; simp), Option.some.injEq] at h
+  subst h
+  split
+  · exact Nat.two_pow_pos 64
+  · exact UInt64.toNat_lt _
+
+/-- `arange` with an integer `stop = start` and a valid step is empty. -/
+theorem arangeLengthInt?_self {start step : Int} (hs : step ≠ 0) (h1 : InInt64Range start)
+    (h2 : InInt64Range step) : arangeLengthInt? start start step = some 0 := by
+  simp [arangeLengthInt?, hs, h1, h2]
+
+/-- For integer arguments in the range of `int64`, a nonzero step and `stop ≠ start`, the length of
+`arange` is `arangeCeil?` of Python's true division `(stop - start) / step`. -/
+theorem arangeLengthInt?_eq {start stop step : Int} (hs : step ≠ 0) (h1 : InInt64Range start)
+    (h2 : InInt64Range stop) (h3 : InInt64Range step) (hne : stop ≠ start) :
+    arangeLengthInt? start stop step = arangeCeil? (intDivFloat (stop - start) step) := by
+  simp [arangeLengthInt?, hs, h1, h2, h3, hne]
+
+/-- `arangeLengthInt?` fails for an argument outside the range of `int64`. -/
+theorem arangeLengthInt?_eq_none_of_not_inRange {start stop step : Int}
+    (h : ¬ (InInt64Range start ∧ InInt64Range stop ∧ InInt64Range step)) :
+    arangeLengthInt? start stop step = none := by
+  simp only [arangeLengthInt?, h, not_false_eq_true, or_true, ↓reduceIte]
+
 end Arange
 
 /-! ### `linspace` -/
@@ -234,6 +351,14 @@ theorem getElem_linspaceBuild (start stop : γ) (num last : Nat) (f : Nat → γ
   · refine key (fun i => castIdx i * (stop - start)) (by simp only [linspace, hdiv, ↓reduceIte]) ?_
     intro i _ hl
     simp only [linspaceAt, hl, hdiv, ↓reduceIte]
+
+/-- With the endpoint and at least two entries, the last entry of `linspace` is `stop` exactly, as
+NumPy forces it. -/
+theorem getElem_linspace_last (start stop : γ) {num : Nat} (hn : 1 < num) :
+    (linspace start stop num true)[[num - 1]]'(by rw [shape_linspace]; exact ⟨by lia, trivial⟩) =
+      stop := by
+  rw [getElem_linspace]
+  simp [linspaceAt, hn, show num - 1 + 1 = num by lia]
 
 end Linspace
 
@@ -541,27 +666,202 @@ theorem getElem_triu?_of_ndim_eq_one [Zero α] {a b : NDArray α} {k : Int} (h1 
   · rfl
 
 
+/-! ### `tril!` and `triu!` -/
+
+/-- `tril!` is `tril?` where it succeeds. -/
+theorem tril!_eq [Zero α] {a b : NDArray α} {k : Int} (h : a.tril? k = some b) : a.tril! k = b := by
+  simp [tril!, h]
+
+/-- `triu!` is `triu?` where it succeeds. -/
+theorem triu!_eq [Zero α] {a b : NDArray α} {k : Int} (h : a.triu? k = some b) : a.triu! k = b := by
+  simp [triu!, h]
+
+/-- On an array with at least two axes, `tril!` is `tril`. -/
+theorem tril!_of_two_le [Zero α] {a : NDArray α} (k : Int) (h : 2 ≤ a.ndim) :
+    a.tril! k = a.tril k h :=
+  tril!_eq (tril?_of_two_le k h)
+
+/-- On an array with at least two axes, `triu!` is `triu`. -/
+theorem triu!_of_two_le [Zero α] {a : NDArray α} (k : Int) (h : 2 ≤ a.ndim) :
+    a.triu! k = a.triu k h :=
+  triu!_eq (triu?_of_two_le k h)
+
 /-! ### `logspace`, `geomspace` and `identity` -/
 
 @[simp] theorem shape_logspace (start stop : Float) (num : Nat) (endpoint : Bool) (base : Float) :
     (logspace start stop num endpoint base).shape = [num] := by
   simp [logspace]
 
-/-- The entries of `logspace` are the powers of `base` at the entries of `linspace`. -/
+/-- The entry `i` of `logspace start stop num endpoint base` is `base` to the power of the entry
+`i` of `linspace` (`linspaceAt`), with C's `pow`. -/
 theorem getElem_logspace (start stop : Float) (num : Nat) (endpoint : Bool) (base : Float)
     (j : List Nat) (hj : InBounds j (logspace start stop num endpoint base).shape) :
     (logspace start stop num endpoint base)[j] =
-      Float.pow base ((linspace start stop num endpoint)[j]'(by simpa [logspace] using hj)) := by
+      Float.pow base (linspaceAt start stop num endpoint (j.headD 0)) := by
   unfold logspace
-  exact getElem_map ..
+  exact (getElem_map _ _ _ _).trans (congrArg _ (getElem_linspace _ _ _ _ _ _))
 
+/-- With the endpoint and at least two entries, the last entry of `logspace` is `base` to the power
+`stop`. -/
+theorem getElem_logspace_last (start stop base : Float) {num : Nat} (hn : 1 < num) :
+    (logspace start stop num true base)[[num - 1]]'(by
+      rw [shape_logspace]; exact ⟨by lia, trivial⟩) = Float.pow base stop := by
+  rw [getElem_logspace]
+  simp [linspaceAt, hn, show num - 1 + 1 = num by lia]
+
+/-- `geomspace?` fails when `start` or `stop` is zero, as NumPy raises. -/
 theorem geomspace?_eq_none (start stop : Float) (num : Nat) (endpoint : Bool)
     (h : (start == 0 || stop == 0) = true) : geomspace? start stop num endpoint = none := by
   simp [geomspace?, h]
 
+/-- The entry `i` of `geomspace? start stop num endpoint`, as NumPy computes it: with `s` the sign
+of `start`, the entry is `x * s` where `x` is `stop / s` at the last position when `endpoint` holds
+(and `num > 1`), `start / s` at the position `0`, and otherwise `10` to the power of the entry `i` of
+`linspace (log10 (start / s)) (log10 (stop / s)) num endpoint`. -/
+@[expose] def geomspaceAt (start stop : Float) (num : Nat) (endpoint : Bool) (i : Nat) : Float :=
+  let s := Scalar.sign start
+  (if endpoint = true ∧ 1 < num ∧ i = num - 1 then stop / s
+    else if i = 0 then start / s
+    else Float.pow 10 (linspaceAt (Float.log10 (start / s)) (Float.log10 (stop / s)) num endpoint i)) * s
+
+/-- `geomspace?` succeeds exactly when neither `start` nor `stop` is zero, as NumPy checks it with
+`==` (so `-0.0` counts as zero, and NaN does not). -/
+theorem isSome_geomspace? (start stop : Float) (num : Nat) (endpoint : Bool) :
+    (geomspace? start stop num endpoint).isSome ↔ (start == 0 || stop == 0) = false := by
+  unfold geomspace?
+  split
+  · rename_i h
+    simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
+    rw [h]
+    simp
+  · rename_i h
+    simp only [Option.isSome_some, true_iff]
+    simpa using h
+
+/-- The array that `geomspace?` builds from the entries `L` of `logspace`, with its first entry set
+to `a` and, with `endpoint`, its last entry set to `b`, all multiplied by `sg`. -/
+theorem ofArray_geomspace (L : Array Float) {n : Nat} (hn : L.size = n) (endpoint : Bool)
+    (a b sg : Float) (P : Nat → Float) (hL : ∀ i (hi : i < L.size), L[i] = P i)
+    (hr : (Array.map (fun x => x * sg) (if (decide (1 < n) && endpoint) = true then
+      (if 0 < n then L.set! 0 a else L).set! (n - 1) b
+      else if 0 < n then L.set! 0 a else L)).size =
+      Shape.size [(if (decide (1 < n) && endpoint) = true then
+      (if 0 < n then L.set! 0 a else L).set! (n - 1) b
+      else if 0 < n then L.set! 0 a else L).size]) :
+    ofArray [(if (decide (1 < n) && endpoint) = true then
+      (if 0 < n then L.set! 0 a else L).set! (n - 1) b
+      else if 0 < n then L.set! 0 a else L).size]
+      (Array.map (fun x => x * sg) (if (decide (1 < n) && endpoint) = true then
+      (if 0 < n then L.set! 0 a else L).set! (n - 1) b
+      else if 0 < n then L.set! 0 a else L)) hr =
+    ofFn [n] fun j _ => (if endpoint = true ∧ 1 < n ∧ j.headD 0 = n - 1 then b
+      else if j.headD 0 = 0 then a else P (j.headD 0)) * sg := by
+  subst hn
+  have hsz : ((if (decide (1 < L.size) && endpoint) = true then
+      (if 0 < L.size then L.set! 0 a else L).set! (L.size - 1) b
+      else if 0 < L.size then L.set! 0 a else L)).size = L.size := by
+    split <;> (try split) <;> simp
+  apply NDArray.ext
+  · simp only [shape_ofArray, shape_ofFn]; rw [hsz]
+  · intro j h1 h2
+    have hj : InBounds j [L.size] := by simpa using h2
+    obtain ⟨i, rfl, hi⟩ : ∃ i, j = [i] ∧ i < L.size := by
+      match j, hj with
+      | [i], hj => exact ⟨i, rfl, hj.1⟩
+    rw [getElem_ofFn, getElem_ofArray]
+    simp only [flatIndex_cons_cons, size_nil, Nat.mul_one, flatIndex_nil_left, Nat.add_zero,
+      Array.getElem_map, List.headD_cons]
+    congr 1
+    simp only [Array.set!, Bool.and_eq_true, decide_eq_true_eq]
+    have hpos : 0 < L.size := by lia
+    by_cases hc : 1 < L.size ∧ endpoint = true
+    · simp only [hc, and_self, ↓reduceIte, hpos, true_and]
+      rw [Array.getElem_setIfInBounds (by simpa using hi), Array.getElem_setIfInBounds (by simpa using hi)]
+      by_cases h3 : i = L.size - 1
+      · simp [h3]
+      · by_cases h4 : i = 0
+        · subst h4; simp [h3, Ne.symm h3]
+        · simp only [Ne.symm h3, Ne.symm h4, h3, h4, ↓reduceIte]
+          exact hL i hi
+    · have hc' : ¬ (endpoint = true ∧ 1 < L.size ∧ i = L.size - 1) := fun h => hc ⟨h.2.1, h.1⟩
+      simp only [hc, ↓reduceIte, hpos, hc']
+      rw [Array.getElem_setIfInBounds (by simpa using hi)]
+      by_cases h4 : i = 0
+      · subst h4; simp
+      · simp only [Ne.symm h4, h4, ↓reduceIte]
+        exact hL i hi
+
+/-- The result of `geomspace?`: the 1-dimensional array of length `num` with entries
+`geomspaceAt`. -/
+theorem geomspace?_eq {start stop : Float} {num : Nat} {endpoint : Bool}
+    (h : (start == 0 || stop == 0) = false) :
+    geomspace? start stop num endpoint =
+      some (ofFn [num] fun j _ => geomspaceAt start stop num endpoint (j.headD 0)) := by
+  simp only [geomspace?, h, Bool.false_eq_true, ↓reduceIte, Option.some.injEq]
+  refine (ofArray_geomspace (logspace (Float.log10 (start / Scalar.sign start))
+    (Float.log10 (stop / Scalar.sign start)) num endpoint).toArray (n := num) (by simp) endpoint
+    (start / Scalar.sign start) (stop / Scalar.sign start) (Scalar.sign start)
+    (fun i => Float.pow 10 (linspaceAt (Float.log10 (start / Scalar.sign start))
+      (Float.log10 (stop / Scalar.sign start)) num endpoint i)) (fun i hi => by
+    rw [getElem_toArray, getElem_logspace]
+    simp) _).trans ?_
+  rfl
+
+/-- The shape of a successful `geomspace?`: one axis of length `num`. -/
+theorem shape_of_geomspace?_eq_some {start stop : Float} {num : Nat} {endpoint : Bool}
+    {g : NDArray Float} (h : geomspace? start stop num endpoint = some g) : g.shape = [num] := by
+  have hs := (isSome_geomspace? start stop num endpoint).1 (by rw [h]; rfl)
+  rw [geomspace?_eq hs, Option.some.injEq] at h
+  rw [← h, shape_ofFn]
+
+/-- The entry `i` of a successful `geomspace?` is `geomspaceAt start stop num endpoint i`. -/
+theorem getElem_of_geomspace?_eq_some {start stop : Float} {num : Nat} {endpoint : Bool}
+    {g : NDArray Float} (h : geomspace? start stop num endpoint = some g) (j : List Nat)
+    (hj : InBounds j g.shape) : g[j] = geomspaceAt start stop num endpoint (j.headD 0) := by
+  have hs := (isSome_geomspace? start stop num endpoint).1 (by rw [h]; rfl)
+  rw [geomspace?_eq hs, Option.some.injEq] at h
+  subst h
+  rw [getElem_ofFn]
+
+/-- The first entry of a successful `geomspace?` is `start / s * s`, for `s` the sign of `start`,
+computed in floating point. For a nonzero `start` that is not NaN, `s` is `±1` and IEEE arithmetic
+makes this `start` exactly, as NumPy guarantees; the theorem assumes nothing about `Float`
+arithmetic. -/
+theorem getElem_zero_of_geomspace?_eq_some {start stop : Float} {num : Nat} {endpoint : Bool}
+    {g : NDArray Float} (h : geomspace? start stop num endpoint = some g) (hn : 0 < num) :
+    g[[0]]'(by rw [shape_of_geomspace?_eq_some h]; exact ⟨hn, trivial⟩) =
+      start / Scalar.sign start * Scalar.sign start := by
+  rw [getElem_of_geomspace?_eq_some h]
+  simp only [geomspaceAt, List.headD_cons]
+  by_cases h1 : 1 < num
+  · simp [show (0 : Nat) ≠ num - 1 by lia]
+  · simp [h1]
+
+/-- With `endpoint` and `num > 1`, the last entry of a successful `geomspace?` is `stop / s * s`,
+for `s` the sign of `start`, computed in floating point: `stop` exactly in IEEE arithmetic for a
+nonzero `start` that is not NaN, as NumPy guarantees. -/
+theorem getElem_last_of_geomspace?_eq_some {start stop : Float} {num : Nat}
+    {g : NDArray Float} (h : geomspace? start stop num true = some g) (hn : 1 < num) :
+    g[[num - 1]]'(by rw [shape_of_geomspace?_eq_some h]; exact ⟨by lia, trivial⟩) =
+      stop / Scalar.sign start * Scalar.sign start := by
+  rw [getElem_of_geomspace?_eq_some h]
+  simp [geomspaceAt, hn]
+
+/-- `identity n` is `eye n n 0`. -/
 theorem identity_eq {α : Type u} [Storage α] [Zero α] [One α] (n : Nat) :
     (identity n : NDArray α) = eye n n 0 := by
   rfl
+
+/-- `identity n` is an `n × n` matrix. -/
+@[simp] theorem shape_identity [Zero α] [One α] (n : Nat) : (identity n : NDArray α).shape = [n, n] := by
+  rfl
+
+/-- The entry of `identity n` at `[i, l]` is `1` if `i = l`, and `0` otherwise. -/
+@[simp] theorem getElem_identity [Zero α] [One α] (n : Nat) (j : List Nat)
+    (hj : InBounds j (identity n : NDArray α).shape) :
+    (identity n : NDArray α)[j] = if j.getD 1 0 = j.getD 0 0 then 1 else 0 := by
+  simp only [identity, eye, getElem_ofFn, List.getD_eq_getElem?_getD, Int.add_zero]
+  simp only [Int.ofNat_inj]
 
 end NDArray
 

@@ -16,6 +16,13 @@ public import Numeric.Spec.NDArray.Elementwise
 The theorems about the definitions of `Numeric.NDArray.Utility`: the shapes and the entries of
 their results, when they succeed, and their other properties. The definitions, and the lemmas
 their code needs, are in `Numeric.NDArray.Utility`.
+## Main theorems
+
+* `getElem_diffStep`: the entry at `j` is `f` of the entries of `a` at the positions `j[ax] + 1` and
+  `j[ax]` along the axis; `diffIter_succ`, `shape_diffIter`: `n` steps, in that order.
+* `diffWith?_eq`, `diffWith?_eq_concat`, `isSome_diffWith?`, `diff!_eq`: NumPy's `diff`.
+* `getElem_getElem_broadcastArrays`, `isSome_broadcastArrays?`, `broadcastArrays!_eq_broadcastArrays`:
+  each array broadcast to the common shape.
 -/
 
 public section
@@ -192,6 +199,43 @@ theorem diff?_eq [Sub α] (a : NDArray α) (n : Nat) (axis : Int)
     (prepend append : Option (NDArray α)) :
     diff? a n axis prepend append = diffWith? (· - ·) a n axis prepend append := by rfl
 
+/-- `diffWith?` succeeds exactly for `n = 0`, or for an axis of `a` along which `prepend` and
+`append`, if any, can be concatenated with `a`. -/
+theorem isSome_diffWith? (f : α → α → α) (a : NDArray α) (n : Nat) (axis : Int)
+    (prepend append : Option (NDArray α)) :
+    (diffWith? f a n axis prepend append).isSome ↔
+      n = 0 ∨ ∃ ax, normalizeAxis a.ndim axis = some ax ∧
+        ((prepend = none ∧ append = none) ∨ ConcatCompat (shapes (diffParts a ax prepend append)) ax) := by
+  by_cases hn : n = 0
+  · subst hn; simp [diffWith?_zero]
+  · cases h : normalizeAxis a.ndim axis with
+    | none => simp [diffWith?_eq_none hn h, hn]
+    | some ax =>
+      by_cases hp : prepend = none ∧ append = none
+      · obtain ⟨rfl, rfl⟩ := hp
+        simp [diffWith?_eq hn h]
+      · have hpa : prepend.isSome ∨ append.isSome := by
+          cases prepend <;> cases append <;> simp_all
+        by_cases hc : ConcatCompat (shapes (diffParts a ax prepend append)) ax
+        · simp [diffWith?_eq_concat hn h hpa hc, hc]
+        · have : diffWith? f a n axis prepend append = none := by
+            unfold diffWith?
+            simp only [hn, ↓reduceIte]
+            split
+            · rfl
+            · rename_i ax' h'
+              rw [h] at h'
+              cases h'
+              have hp' : (prepend.isNone && append.isNone) = false := by
+                cases prepend <;> cases append <;> simp_all
+              simp only [hp', Bool.false_eq_true, ↓reduceIte, hc, ↓reduceDIte]
+          simp [this, hn, hp, hc]
+
+/-- `diff!` is `diff?` where it succeeds. -/
+theorem diff!_eq [Sub α] {a b : NDArray α} {n : Nat} {axis : Int} {prepend append : Option (NDArray α)}
+    (h : diff? a n axis prepend append = some b) : diff! a n axis prepend append = b := by
+  simp [diff!, h]
+
 /-! ### Broadcasting several arrays -/
 
 @[simp] theorem length_broadcastArrays (as : List (NDArray α)) (r : Shape)
@@ -246,6 +290,16 @@ theorem isSome_broadcastArrays? (as : List (NDArray α)) :
   cases h : broadcastShapesList (shapes as) with
   | none => simp [broadcastArrays?_eq_none h]
   | some r => simp [broadcastArrays?_eq h]
+
+/-- `broadcastArrays!` is `broadcastArrays?` where it succeeds. -/
+theorem broadcastArrays!_eq {as bs : List (NDArray α)} (h : broadcastArrays? as = some bs) :
+    broadcastArrays! as = bs := by
+  simp [broadcastArrays!, h]
+
+/-- When the shapes broadcast together to `r`, `broadcastArrays!` broadcasts each array to `r`. -/
+theorem broadcastArrays!_eq_broadcastArrays {as : List (NDArray α)} {r : Shape}
+    (h : broadcastShapesList (shapes as) = some r) : broadcastArrays! as = broadcastArrays as r h :=
+  broadcastArrays!_eq (broadcastArrays?_eq h)
 
 end NDArray
 

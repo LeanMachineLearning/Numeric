@@ -15,11 +15,14 @@ import all Numeric.NDArray.Index
 /-!
 # Properties of `Numeric.NDArray.Pad`
 
-* `getElem_padFrom`: in the modes other than `constant`, the entry of the padded array at `j` is the
-  entry of `a` at `padSourceIdx`: coordinate `i` of an axis of length `n > 0` padded by `(b, e)` comes
-  from coordinate `padSource mode n (i - b)`.
-* `getElem_padConstant`: in the mode `constant`, the entry at `j` is the entry of `a` at `j - b` if
-  `j` lies in the slices `[b, b + n)`, and the value otherwise.
+* `padFrom_spec`, `pad?_spec`: in the modes other than `constant`, the entry of the padded array at
+  `j` is the entry of `a` at `padSourceIdx`: coordinate `i` of an axis of length `n > 0` padded by
+  `(b, e)` comes from coordinate `padSource mode n (i - b)`.
+* `getElem_padConstant`: in the mode `constant`, the entry at `j` is the entry of `a` at `j - b`
+  (`padUnshift`) if `j` lies in the slices `[b, b + n)` (`PadInterior`), and the value otherwise.
+* `isSome_pad?`: `pad?` succeeds exactly with one pair of widths per axis and, in the modes other
+  than `constant`, no nonzero width on an axis of length `0`; `shape_of_pad?_eq_some`,
+  `getElem_of_pad?_eq_some` and `getElem_of_pad?_constant_eq_some` give its result.
 -/
 
 public section
@@ -353,9 +356,197 @@ theorem pad?_constant (a : NDArray α) (widths : List (Nat × Nat)) (x : α)
     a.pad? widths .constant x = some (a.padConstant widths hw x) := by
   simp [pad?, hw]
 
+/-- `pad?` fails without one pair of widths per axis. -/
 theorem pad?_eq_none_of_length (a : NDArray α) (widths : List (Nat × Nat)) (mode : PadMode) (x : α)
     (hw : a.ndim ≠ widths.length) : a.pad? widths mode x = none := by
   simp [pad?, hw]
+
+/-- The multi-index of `a` of a multi-index `i` of `a` padded by `widths` in the mode `constant`,
+inside the copy of `a`: each coordinate minus the width before it. -/
+@[expose] def padUnshift : List (Nat × Nat) → List Nat → List Nat
+  | w :: ws, i :: is => (i - w.1) :: padUnshift ws is
+  | _, _ => []
+
+/-- The multi-index `i` of an array of shape `s` padded by `widths` lies in the copy of the array:
+`b ≤ i[d] < b + n` on each axis `d` of length `n` padded by `(b, e)`. -/
+@[expose] def PadInterior : Shape → List (Nat × Nat) → List Nat → Prop
+  | n :: s, w :: ws, i :: is => w.1 ≤ i ∧ i < w.1 + n ∧ PadInterior s ws is
+  | _, _, _ => True
+
+instance instDecidablePadInterior : (s : Shape) → (ws : List (Nat × Nat)) → (i : List Nat) →
+    Decidable (PadInterior s ws i)
+  | _ :: s, _ :: ws, _ :: is =>
+    have := instDecidablePadInterior s ws is
+    inferInstanceAs (Decidable (_ ∧ _ ∧ _))
+  | [], _, _ => isTrue trivial
+  | _ :: _, [], _ => isTrue trivial
+  | _ :: _, _ :: _, [] => isTrue trivial
+
+/-- `padShift` coordinate by coordinate. -/
+theorem padShift_cons (w : Nat × Nat) (ws : List (Nat × Nat)) (i : Nat) (is : List Nat) :
+    padShift (w :: ws) (i :: is) = (w.1 + i) :: padShift ws is := by
+  simp [padShift]
+
+/-- `padShape` axis by axis. -/
+theorem padShape_cons (n : Nat) (s : Shape) (w : Nat × Nat) (ws : List (Nat × Nat)) :
+    padShape (n :: s) (w :: ws) = (w.1 + n + w.2) :: padShape s ws := by
+  simp [padShape]
+
+/-- Inside the copy of `a`, `padUnshift` gives a multi-index of `a`. -/
+theorem inBounds_padUnshift : ∀ {s : Shape} {ws : List (Nat × Nat)} {i : List Nat},
+    s.length = ws.length → InBounds i (padShape s ws) → PadInterior s ws i →
+    InBounds (padUnshift ws i) s
+  | [], [], [], _, _, _ => trivial
+  | n :: s, w :: ws, k :: is, hl, hi, hp => by
+    rw [padShape_cons] at hi
+    exact ⟨by have := hp.1; have := hp.2.1; lia, inBounds_padUnshift (by simpa using hl) hi.2 hp.2.2⟩
+  | [], _ :: _, _, hl, _, _ => by simp at hl
+  | _ :: _, [], _, hl, _, _ => by simp at hl
+  | [], [], _ :: _, _, hi, _ => by simp [padShape] at hi
+  | _ :: _, _ :: _, [], _, hi, _ => by rw [padShape_cons] at hi; exact hi.elim
+
+/-- Inside the copy of `a`, shifting back the multi-index of `padUnshift` gives the multi-index. -/
+theorem padShift_padUnshift : ∀ {s : Shape} {ws : List (Nat × Nat)} {i : List Nat},
+    s.length = ws.length → InBounds i (padShape s ws) → PadInterior s ws i →
+    padShift ws (padUnshift ws i) = i
+  | [], [], [], _, _, _ => rfl
+  | n :: s, w :: ws, k :: is, hl, hi, hp => by
+    rw [padShape_cons] at hi
+    simp only [padUnshift, padShift_cons]
+    rw [padShift_padUnshift (by simpa using hl) hi.2 hp.2.2]
+    have := hp.1
+    congr 1
+    lia
+  | [], _ :: _, _, hl, _, _ => by simp at hl
+  | _ :: _, [], _, hl, _, _ => by simp at hl
+  | [], [], _ :: _, _, hi, _ => by simp [padShape] at hi
+  | _ :: _, _ :: _, [], _, hi, _ => by rw [padShape_cons] at hi; exact hi.elim
+
+/-- The entries of `a` land inside its copy. -/
+theorem padInterior_padShift : ∀ {s : Shape} {ws : List (Nat × Nat)} {j : List Nat},
+    s.length = ws.length → InBounds j s → PadInterior s ws (padShift ws j)
+  | [], [], [], _, _ => trivial
+  | n :: s, w :: ws, k :: is, hl, hj => by
+    rw [padShift_cons]
+    exact ⟨by lia, by have := hj.1; lia, padInterior_padShift (by simpa using hl) hj.2⟩
+  | [], _ :: _, _, hl, _ => by simp at hl
+  | _ :: _, [], _, hl, _ => by simp at hl
+  | [], [], _ :: _, _, hj => hj.elim
+  | _ :: _, _ :: _, [], _, hj => hj.elim
+
+/-- In the modes other than `constant`, the source multi-index is a multi-index of `a`. -/
+theorem inBounds_padSourceIdx (mode : PadMode) : ∀ {s : Shape} {ws : List (Nat × Nat)} {i : List Nat},
+    s.length = ws.length → InBounds i (padFromShape s ws) → InBounds (padSourceIdx mode s ws i) s
+  | [], [], [], _, _ => trivial
+  | n :: s, w :: ws, k :: is, hl, hi => by
+    simp only [padFromShape] at hi
+    simp only [padSourceIdx]
+    refine ⟨?_, inBounds_padSourceIdx mode (by simpa using hl) hi.2⟩
+    by_cases hn : n = 0
+    · have := hi.1; simp [hn] at this
+    · simp only [hn, ↓reduceIte]
+      exact padSource_lt mode (by lia) _
+  | [], _ :: _, _, hl, _ => by simp at hl
+  | _ :: _, [], _, hl, _ => by simp at hl
+  | [], [], _ :: _, _, hi => by simp [padFromShape] at hi
+  | _ :: _, _ :: _, [], _, hi => by simp only [padFromShape] at hi; exact hi.elim
+
+/-- In the mode `constant`, the entry at `i` is the entry of `a` at `padUnshift widths i` inside the
+copy of `a` (`PadInterior`), and the value `x` outside. -/
+theorem getElem_padConstant (a : NDArray α) (widths : List (Nat × Nat))
+    (hw : a.ndim = widths.length) (x : α) (i : List Nat)
+    (hi : InBounds i (a.padConstant widths hw x).shape) :
+    (a.padConstant widths hw x)[i] =
+      if h : PadInterior a.shape widths i then
+        a[padUnshift widths i]'(inBounds_padUnshift hw (by simpa using hi) h)
+      else x := by
+  have hi' : InBounds i (padShape a.shape widths) := by simpa using hi
+  split
+  · rename_i h
+    obtain ⟨hb, e⟩ := getElem_padConstant_shift a widths hw x (padUnshift widths i)
+      (inBounds_padUnshift hw hi' h)
+    rw [← e]
+    exact getElem_congr (padShift_padUnshift hw hi' h).symm _
+  · rename_i h
+    apply getElem_padConstant_of_not_shift
+    intro j hj he
+    exact h (he ▸ padInterior_padShift hw hj)
+
+/-- `pad?` succeeds exactly with one pair of widths per axis and, in a mode other than `constant`,
+no nonzero width on an axis of length `0`. -/
+theorem isSome_pad? (a : NDArray α) (widths : List (Nat × Nat)) (mode : PadMode) (x : α) :
+    (a.pad? widths mode x).isSome ↔ a.ndim = widths.length ∧
+      (mode = .constant ∨ ∀ p ∈ a.shape.zip widths, p.1 ≠ 0 ∨ (p.2.1 = 0 ∧ p.2.2 = 0)) := by
+  unfold pad?
+  split
+  · rename_i hw
+    split
+    · rename_i hm; simp [hw, hm]
+    · rename_i hm
+      simp only [hw, hm, false_or, true_and]
+      split
+      · rename_i hall
+        simp only [Option.isSome_some, true_iff]
+        intro p hp
+        have := List.all_eq_true.1 hall p hp
+        simp only [ne_eq, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at this
+        exact this
+      · rename_i hall
+        simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
+        intro hz
+        apply hall
+        rw [List.all_eq_true]
+        intro p hp
+        rcases hz p hp with h | ⟨h1, h2⟩
+        · simp [h]
+        · simp [h1, h2]
+  · rename_i hw; simp [hw]
+
+/-- The result of a successful `pad?` has the shape `padShape`: each axis of length `n` padded by
+`(b, e)` has length `b + n + e`. -/
+theorem shape_of_pad?_eq_some {a r : NDArray α} {widths : List (Nat × Nat)} {mode : PadMode} {x : α}
+    (h : a.pad? widths mode x = some r) : r.shape = padShape a.shape widths := by
+  obtain ⟨hw, hc⟩ := (isSome_pad? a widths mode x).1 (by rw [h]; rfl)
+  by_cases hm : mode = .constant
+  · subst hm
+    rw [pad?_constant a widths x hw, Option.some.injEq] at h
+    rw [← h, shape_padConstant]
+  · have hz := hc.resolve_left hm
+    obtain ⟨r', hr', hs, -⟩ := pad?_spec a x hm hw hz
+    rw [h, Option.some.injEq] at hr'
+    rw [hr', hs]
+
+/-- The entry at `j` of a successful `pad?` in a mode other than `constant`: the entry of `a` at
+`padSourceIdx` (coordinate `i` of an axis of length `n` padded by `(b, e)` comes from coordinate
+`padSource mode n (i - b)`). -/
+theorem getElem_of_pad?_eq_some {a r : NDArray α} {widths : List (Nat × Nat)} {mode : PadMode}
+    {x : α} (h : a.pad? widths mode x = some r) (hm : mode ≠ .constant) (j : List Nat)
+    (hj : InBounds j r.shape) :
+    r[j] = a[padSourceIdx mode a.shape widths j]'(by
+      obtain ⟨hw, hc⟩ := (isSome_pad? a widths mode x).1 (by rw [h]; rfl)
+      refine inBounds_padSourceIdx mode hw ?_
+      rw [padFromShape_eq_padShape hw (hc.resolve_left hm), ← shape_of_pad?_eq_some h]
+      exact hj) := by
+  obtain ⟨hw, hc⟩ := (isSome_pad? a widths mode x).1 (by rw [h]; rfl)
+  obtain ⟨r', hr', -, hg⟩ := pad?_spec a x hm hw (hc.resolve_left hm)
+  rw [h, Option.some.injEq] at hr'
+  subst hr'
+  obtain ⟨_, e⟩ := hg j hj
+  exact e
+
+/-- The entry at `i` of a successful `pad?` in the mode `constant`: the entry of `a` at
+`padUnshift widths i` inside the copy of `a`, and `x` outside. -/
+theorem getElem_of_pad?_constant_eq_some {a r : NDArray α} {widths : List (Nat × Nat)} {x : α}
+    (h : a.pad? widths .constant x = some r) (i : List Nat) (hi : InBounds i r.shape) :
+    r[i] = if hp : PadInterior a.shape widths i then
+        a[padUnshift widths i]'(inBounds_padUnshift
+          ((isSome_pad? a widths .constant x).1 (by rw [h]; rfl)).1
+          (shape_of_pad?_eq_some h ▸ hi) hp)
+      else x := by
+  have hw := ((isSome_pad? a widths .constant x).1 (by rw [h]; rfl)).1
+  rw [pad?_constant a widths x hw, Option.some.injEq] at h
+  subst h
+  exact getElem_padConstant ..
 
 end NDArray
 

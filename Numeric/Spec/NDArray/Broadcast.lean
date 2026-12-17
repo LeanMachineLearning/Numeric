@@ -16,6 +16,15 @@ import all Numeric.NDArray.Affine
 The theorems about the definitions of `Numeric.NDArray.Broadcast`: the shapes and the entries of their
 results, when they succeed, and their other properties. The definitions, and the lemmas
 their code needs, are in `Numeric.NDArray.Broadcast`.
+## Main theorems
+
+* `isSome_broadcastShapes_iff`: two shapes broadcast together exactly when some shape is a broadcast
+  of both.
+* `getElem_broadcastIndex`: the source multi-index of a broadcast, coordinate by coordinate.
+* `getElem_broadcastTo`, `isSome_broadcastTo?`, `getElem_of_broadcastTo?_eq_some`.
+* `getElem_zipWith`, `isSome_zipWith?`, `zipWith?_eq`, `zipWith!_eq`: entrywise operations after
+  broadcasting; `zipWithSame_eq`: the in-place version computes the same array.
+* `getElem_add`, `getElem_mul`, …: the arithmetic operators.
 -/
 
 public section
@@ -93,6 +102,46 @@ theorem broadcastIndex_self {s : Shape} {j : List Nat} (hj : InBounds j s) :
     broadcastIndex s j = j := by
   simp [broadcastIndex, hj.length_eq, broadcastIndexAux_self hj]
 
+/-- `broadcastIndexAux s j` has one entry per axis of `s` and coordinate of `j`. -/
+theorem length_broadcastIndexAux : ∀ (s : Shape) (j : List Nat),
+    (broadcastIndexAux s j).length = min s.length j.length
+  | [], _ => by simp [broadcastIndexAux]
+  | _ :: _, [] => by simp [broadcastIndexAux]
+  | _ :: s, _ :: j => by simp [broadcastIndexAux, length_broadcastIndexAux s j]
+
+/-- The coordinate `m` of `broadcastIndexAux s j`: `0` along an axis of length `1`, `j[m]`
+otherwise. -/
+theorem getElem_broadcastIndexAux : ∀ (s : Shape) (j : List Nat) (m : Nat)
+    (hm : m < (broadcastIndexAux s j).length),
+    (broadcastIndexAux s j)[m] = if s[m]'(by
+        rw [length_broadcastIndexAux] at hm; lia) = 1 then 0 else j[m]'(by
+        rw [length_broadcastIndexAux] at hm; lia)
+  | [], _, m, hm => by simp [broadcastIndexAux] at hm
+  | _ :: _, [], m, hm => by simp [broadcastIndexAux] at hm
+  | a :: s, x :: j, 0, hm => by simp [broadcastIndexAux]
+  | a :: s, x :: j, m + 1, hm => by
+    simp only [broadcastIndexAux, List.getElem_cons_succ]
+    exact getElem_broadcastIndexAux s j m _
+
+/-- The coordinate `m` of the multi-index of an array of shape `s` broadcast to `j`: `0` along an
+axis of length `1`, and otherwise the coordinate of `j` along the aligned axis (the axes are aligned
+on the last ones). -/
+theorem getElem_broadcastIndex {s : Shape} {j : List Nat} (hl : s.length ≤ j.length) (m : Nat)
+    (hm : m < (broadcastIndex s j).length) :
+    (broadcastIndex s j)[m] = if s[m]'(by
+        simp [broadcastIndex, length_broadcastIndexAux] at hm; lia) = 1 then 0
+      else j[j.length - s.length + m]'(by
+        simp [broadcastIndex, length_broadcastIndexAux] at hm; lia) := by
+  have e := getElem_broadcastIndexAux s (j.drop (j.length - s.length)) m (by
+    simpa [broadcastIndex] using hm)
+  simp only [List.getElem_drop] at e
+  exact e
+
+/-- The multi-index of the source of a broadcast has one coordinate per axis of the source. -/
+theorem length_broadcastIndex {s : Shape} {j : List Nat} (hl : s.length ≤ j.length) :
+    (broadcastIndex s j).length = s.length := by
+  simp [broadcastIndex, length_broadcastIndexAux]; lia
+
 /-! ### Strides -/
 
 open Shape
@@ -120,6 +169,36 @@ variable {α : Type u} {β : Type v} {γ : Type w} [Storage α] [Storage β] [St
     exact getElem_congr (broadcastIndex_self (hr ▸ hj')).symm _
   · have e : a.broadcastIfNeeded r h = a.broadcastTo r h := by unfold broadcastIfNeeded; simp [hr]
     rw [getElem_of_eq e, getElem_broadcastTo]
+
+/-- `broadcastTo?` on a shape to which `a` broadcasts is `broadcastTo`. -/
+theorem broadcastTo?_eq {a : NDArray α} {r : Shape} (h : BroadcastsTo a.shape r) :
+    a.broadcastTo? r = some (a.broadcastTo r h) := by
+  simp [broadcastTo?, h]
+
+/-- `broadcastTo?` succeeds exactly when the shape of `a` broadcasts to `r`. -/
+theorem isSome_broadcastTo? (a : NDArray α) (r : Shape) :
+    (a.broadcastTo? r).isSome ↔ BroadcastsTo a.shape r := by
+  unfold broadcastTo?
+  split <;> simp_all
+
+/-- A successful `broadcastTo? r` has the shape `r`. -/
+theorem shape_of_broadcastTo?_eq_some {a b : NDArray α} {r : Shape} (h : a.broadcastTo? r = some b) :
+    b.shape = r := by
+  unfold broadcastTo? at h
+  split at h
+  · cases h; exact shape_broadcastTo ..
+  · cases h
+
+/-- The entry at `j` of a successful `broadcastTo?` is the entry of `a` at `broadcastIndex a.shape j`:
+`j` without its leading coordinates, with `0` along the axes of length `1`. -/
+theorem getElem_of_broadcastTo?_eq_some {a b : NDArray α} {r : Shape} (h : a.broadcastTo? r = some b)
+    (j : List Nat) (hj : InBounds j b.shape) :
+    b[j] = a[broadcastIndex a.shape j]'(inBounds_broadcastIndex
+      ((isSome_broadcastTo? a r).1 (by rw [h]; rfl)) (shape_of_broadcastTo?_eq_some h ▸ hj)) := by
+  unfold broadcastTo? at h
+  split at h
+  · cases h; exact getElem_broadcastTo ..
+  · cases h
 
 @[simp] theorem shape_zipWithRows (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
     (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) :
@@ -244,6 +323,22 @@ theorem zipWith?_eq_none (f : α → β → γ) (a : NDArray α) (b : NDArray β
     rw [h] at h'
     cases h'
   · rfl
+
+/-- `zipWith?` succeeds exactly when the shapes broadcast together. -/
+theorem isSome_zipWith? (f : α → β → γ) (a : NDArray α) (b : NDArray β) :
+    (zipWith? f a b).isSome ↔ (broadcastShapes a.shape b.shape).isSome := by
+  cases h : broadcastShapes a.shape b.shape with
+  | none => simp [zipWith?_eq_none f a b h]
+  | some r => simp [zipWith?_eq f a b h]
+
+/-- `zipWith!` is `zipWith?` where it succeeds. -/
+theorem zipWith!_eq_of_zipWith?_eq_some {f : α → β → γ} {a : NDArray α} {b : NDArray β}
+    {c : NDArray γ} (h : zipWith? f a b = some c) : zipWith! f a b = c := by
+  cases hr : broadcastShapes a.shape b.shape with
+  | none => rw [zipWith?_eq_none f a b hr] at h; cases h
+  | some r =>
+    rw [zipWith?_eq f a b hr, Option.some.injEq] at h
+    rw [zipWith!_eq f a b hr, h]
 
 @[simp] theorem shape_zipWithIntoLeft (f : α → β → α) (a : NDArray α) (b : NDArray β) (r : Shape)
     (har : a.shape = r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) :
