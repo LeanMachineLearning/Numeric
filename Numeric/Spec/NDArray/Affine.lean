@@ -122,8 +122,8 @@ theorem foldAffine_eq {β : Type v} (a : NDArray α) (t : Shape) (o : Int) (st :
   split
   · rfl
   · rename_i ht
-    rw [foldl_eq]
-    unfold gatherAffine
+    rw [foldl_eq, gatherAffine_eq_gatherAffineImpl]
+    unfold gatherAffineImpl
     simp only [ht, ↓reduceDIte]
     rw [toArray_gatherAffineRows]
     unfold foldAffineRows

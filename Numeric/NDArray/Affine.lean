@@ -17,12 +17,15 @@ multi-index `j` is the entry of the input at the row-major position `o + dot j s
 and one stride per axis of the result. Transposes, broadcasts, slices and the fibers of reductions are
 of this kind, as NumPy's strided views.
 
-`gatherAffine` builds such a result row by row, with no multi-index computation: the start of each
-row comes from an odometer over the outer axes (`Storage.affineOdo`), rows of stride `1` are copied as
-contiguous blocks, and the other rows use one multiplication and one addition per entry.
-`getElem_gatherAffine` gives its entries. An operation uses it by proving an affine certificate: the
-row-major position of its source entry, `flatIndex a.shape (g j)`, is `o + dot j st`
-(`flatIndex_eq_dot` computes row-major positions as such a dot product).
+`gatherAffine` is the specification of such a result: an `ofFn` whose entry at `j` is the entry of
+the input at `o + dot j st` (`getElem_gatherAffine`). Its code, `gatherAffineImpl` (substituted by
+the `@[csimp]` theorem `gatherAffine_eq_gatherAffineImpl`), builds it row by row (`gatherAffineRows`,
+itself a specification with the twin `gatherAffineRowsImpl`), with no multi-index computation: the
+start of each row comes from an odometer over the outer axes (`Storage.affineOdo`), rows of stride
+`1` are copied as contiguous blocks, and the other rows use one multiplication and one addition per
+entry. An operation uses it by proving an affine certificate: the row-major position of its source
+entry, `flatIndex a.shape (g j)`, is `o + dot j st` (`flatIndex_eq_dot` computes row-major positions
+as such a dot product).
 
 The file also holds the buffer kernels of the other operations that copy entries around, each
 specified against `Storage.toArray`: `Storage.appendSlice` (a contiguous block), `Storage.gather3`
@@ -620,10 +623,25 @@ theorem toArray_downRow (src : Storage.Buf α) (L down : Nat) (b : Int)
   generalize l * down = m' at *
   lia
 
-/-- `gatherAffine` to the shape `t' ++ [L]`, with strides `st' ++ [sL]`: row by row, the start of
-each row given by an odometer over the outer axes (`Storage.affineOdo`). Rows of stride `1` are
-copied as contiguous blocks; the other rows use a loop specialized to the sign of the stride. -/
-@[specialize] def gatherAffineRows (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+theorem AffineValid.toNat_lt {a : NDArray α} {t : Shape} {o : Int} {st : List Int}
+    (h : AffineValid a t o st) {j : List Nat} (hj : InBounds j t) :
+    (o + dot j st).toNat < a.toArray.size := by
+  have := h j hj
+  rw [size_toArray]
+  lia
+
+/-- `gatherAffine` to the shape `t' ++ [L]`, with strides `st' ++ [sL]`: the entry at `j` is the
+entry of `a` at the row-major position `o + dot j st`. This is the specification; the code is
+`gatherAffineRowsImpl` (`gatherAffineRows_eq_gatherAffineRowsImpl`). -/
+noncomputable def gatherAffineRows (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (h : AffineValid a t o st) (t' : Shape) (L : Nat) (st' : List Int) (sL : Int)
+    (_ht : t = t' ++ [L]) (_hst : st = st' ++ [sL]) (_hlen : st'.length = t'.length) : NDArray α :=
+  ofFn t fun j hj => a.toArray[(o + dot j st).toNat]'(h.toNat_lt hj)
+
+/-- The code of `gatherAffineRows`: row by row, the start of each row given by an odometer over the
+outer axes (`Storage.affineOdo`). Rows of stride `1` are copied as contiguous blocks; the other rows
+use a loop specialized to the sign of the stride. -/
+@[specialize] def gatherAffineRowsImpl (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
     (h : AffineValid a t o st) (t' : Shape) (L : Nat) (st' : List Int) (sL : Int)
     (ht : t = t' ++ [L]) (hst : st = st' ++ [sL]) (hlen : st'.length = t'.length) : NDArray α where
   shape := t
@@ -658,33 +676,22 @@ theorem st_split {t : Shape} {st : List Int} (hst : st.length = t.length) (ht : 
   rw [List.getLast?_eq_some_getLast hs0, Option.getD_some]
   exact (List.dropLast_concat_getLast hs0).symm
 
-/-- The array of shape `t` whose entry at `j` is the entry of `a` at the row-major position
-`o + dot j st`. It is computed row by row, with one addition per entry; rows of stride `1` are
-copied as contiguous blocks. -/
-@[specialize] def gatherAffine (a : NDArray α) (t : Shape) (o : Int) (st : List Int) (hst : st.length = t.length)
-    (h : AffineValid a t o st) : NDArray α :=
-  if ht : t = [] then
-    ofFn t fun j hj => Storage.get a.buf (o + dot j st).toNat (h.pos hj)
-  else
-    a.gatherAffineRows t o st h t.dropLast (t.getLast ht) st.dropLast (st.getLast?.getD 0)
-      (eq_dropLast_append_getLast ht) (st_split hst ht) (by simp [hst])
-
-theorem shape_gatherAffineRows (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+theorem shape_gatherAffineRowsImpl (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
     (h : AffineValid a t o st) (t' : Shape) (L : Nat) (st' : List Int) (sL : Int)
     (ht : t = t' ++ [L]) (hst : st = st' ++ [sL]) (hlen : st'.length = t'.length) :
-    (a.gatherAffineRows t o st h t' L st' sL ht hst hlen).shape = t := rfl
+    (a.gatherAffineRowsImpl t o st h t' L st' sL ht hst hlen).shape = t := rfl
 
-theorem toArray_gatherAffineRows (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+theorem toArray_gatherAffineRowsImpl (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
     (h : AffineValid a t o st) (t' : Shape) (L : Nat) (st' : List Int) (sL : Int)
     (ht : t = t' ++ [L]) (hst : st = st' ++ [sL]) (hlen : st'.length = t'.length) :
-    (a.gatherAffineRows t o st h t' L st' sL ht hst hlen).toArray =
+    (a.gatherAffineRowsImpl t o st h t' L st' sL ht hst hlen).toArray =
       Array.ofFn (fun k : Fin (Shape.size t' * L) =>
         a.toArray[(o + dot (unflattenIndex t' (k / L)) st' + (k % L : Nat) * sL).toNat]'(by
           rw [size_toArray]
           have := h.row ht hst hlen (Nat.div_lt_of_lt_mul' k.isLt) (Nat.mod_lt_of_lt_mul k.isLt)
           generalize ((k % L : Nat) : Int) * sL = m at *
           lia)) := by
-  unfold gatherAffineRows
+  unfold gatherAffineRowsImpl
   simp only [toArray]
   split
   · rename_i hs
@@ -706,6 +713,78 @@ theorem toArray_gatherAffineRows (a : NDArray α) (t : Shape) (o : Int) (st : Li
       simp only [Storage.toArray_empty, Array.empty_append, Array.getElem_ofFn,
         Int.toNat_of_nonneg (show 0 ≤ -sL by lia), Int.neg_neg]
 
+theorem getElem_toArray_gatherAffineRowsImpl (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (h : AffineValid a t o st) (t' : Shape) (L : Nat) (st' : List Int) (sL : Int)
+    (ht : t = t' ++ [L]) (hst : st = st' ++ [sL]) (hlen : st'.length = t'.length) {j' : List Nat}
+    (hj' : InBounds j' t') {l : Nat} (hl : l < L)
+    (hk : flatIndex t' j' * L + l < (a.gatherAffineRowsImpl t o st h t' L st' sL ht hst hlen).toArray.size) :
+    (a.gatherAffineRowsImpl t o st h t' L st' sL ht hst hlen).toArray[flatIndex t' j' * L + l] =
+      a.toArray[(o + dot j' st' + l * sL).toNat]'(by
+        rw [size_toArray]
+        have := h.row ht hst hlen (flatIndex_lt hj') hl
+        rw [unflattenIndex_flatIndex hj'] at this
+        generalize (l : Int) * sL = m at *
+        lia) := by
+  have e1 : (flatIndex t' j' * L + l) / L = flatIndex t' j' := Nat.mul_add_div_of_lt hl
+  have e2 : (flatIndex t' j' * L + l) % L = l := Nat.mul_add_mod_of_lt hl
+  simp only [toArray_gatherAffineRowsImpl, Array.getElem_ofFn, e1, e2, unflattenIndex_flatIndex hj']
+
+/-- The entry of `gatherAffineRowsImpl` at `j` is the entry of `a` at the row-major position
+`o + dot j st`. -/
+theorem getElem_gatherAffineRowsImpl (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (h : AffineValid a t o st) (t' : Shape) (L : Nat) (st' : List Int) (sL : Int)
+    (ht : t = t' ++ [L]) (hst : st = st' ++ [sL]) (hlen : st'.length = t'.length) (j : List Nat)
+    (hj : InBounds j (a.gatherAffineRowsImpl t o st h t' L st' sL ht hst hlen).shape) :
+    (a.gatherAffineRowsImpl t o st h t' L st' sL ht hst hlen)[j] =
+      a.toArray[(o + dot j st).toNat]'(h.toNat_lt hj) := by
+  have hj' : InBounds j t := hj
+  have ht0 : t ≠ [] := by rw [ht]; simp
+  obtain ⟨hj1, hj2, hj3⟩ := inBounds_dropLast_append ht0 hj'
+  have htd : t.dropLast = t' := by rw [ht]; simp
+  have htl : t.getLast ht0 = L := by simp [ht]
+  rw [htd] at hj1
+  rw [htl] at hj2
+  have hlen' : j.dropLast.length = t'.length := hj1.length_eq
+  have hflat : flatIndex (a.gatherAffineRowsImpl t o st h t' L st' sL ht hst hlen).shape j =
+      flatIndex t' j.dropLast * L + j.getLast?.getD 0 := by
+    rw [shape_gatherAffineRowsImpl]
+    conv => lhs; rw [ht, hj3]
+    exact flatIndex_append_singleton hlen'
+  rw [getElem_eq_toArray]
+  simp only [hflat]
+  rw [getElem_toArray_gatherAffineRowsImpl _ _ _ _ _ _ _ _ _ _ _ _ hj1 hj2]
+  congr 2
+  conv => rhs; rw [hj3, hst]
+  rw [dot_append (by simp [hlen, hlen'])]
+  simp only [dot_cons_cons, dot_nil_left, Int.add_zero]
+  lia
+
+/-- The code of `gatherAffineRows` computes `gatherAffineRows`. -/
+@[csimp] theorem gatherAffineRows_eq_gatherAffineRowsImpl :
+    @gatherAffineRows = @gatherAffineRowsImpl := by
+  funext α _ a t o st h t' L st' sL ht hst hlen
+  refine NDArray.ext rfl fun j hj _ => ?_
+  rw [getElem_gatherAffineRowsImpl]
+  simp [gatherAffineRows]
+
+theorem shape_gatherAffineRows (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (h : AffineValid a t o st) (t' : Shape) (L : Nat) (st' : List Int) (sL : Int)
+    (ht : t = t' ++ [L]) (hst : st = st' ++ [sL]) (hlen : st'.length = t'.length) :
+    (a.gatherAffineRows t o st h t' L st' sL ht hst hlen).shape = t := rfl
+
+theorem toArray_gatherAffineRows (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (h : AffineValid a t o st) (t' : Shape) (L : Nat) (st' : List Int) (sL : Int)
+    (ht : t = t' ++ [L]) (hst : st = st' ++ [sL]) (hlen : st'.length = t'.length) :
+    (a.gatherAffineRows t o st h t' L st' sL ht hst hlen).toArray =
+      Array.ofFn (fun k : Fin (Shape.size t' * L) =>
+        a.toArray[(o + dot (unflattenIndex t' (k / L)) st' + (k % L : Nat) * sL).toNat]'(by
+          rw [size_toArray]
+          have := h.row ht hst hlen (Nat.div_lt_of_lt_mul' k.isLt) (Nat.mod_lt_of_lt_mul k.isLt)
+          generalize ((k % L : Nat) : Int) * sL = m at *
+          lia)) := by
+  rw [gatherAffineRows_eq_gatherAffineRowsImpl]
+  exact toArray_gatherAffineRowsImpl ..
+
 theorem getElem_toArray_gatherAffineRows (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
     (h : AffineValid a t o st) (t' : Shape) (L : Nat) (st' : List Int) (sL : Int)
     (ht : t = t' ++ [L]) (hst : st = st' ++ [sL]) (hlen : st'.length = t'.length) {j' : List Nat}
@@ -722,13 +801,57 @@ theorem getElem_toArray_gatherAffineRows (a : NDArray α) (t : Shape) (o : Int) 
   have e2 : (flatIndex t' j' * L + l) % L = l := Nat.mul_add_mod_of_lt hl
   simp only [toArray_gatherAffineRows, Array.getElem_ofFn, e1, e2, unflattenIndex_flatIndex hj']
 
+/-- The array of shape `t` whose entry at `j` is the entry of `a` at the row-major position
+`o + dot j st`. This is the specification; the code is `gatherAffineImpl`
+(`gatherAffine_eq_gatherAffineImpl`). -/
+noncomputable def gatherAffine (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (_hst : st.length = t.length) (h : AffineValid a t o st) : NDArray α :=
+  ofFn t fun j hj => a.toArray[(o + dot j st).toNat]'(h.toNat_lt hj)
+
+/-- The code of `gatherAffine`: row by row (`gatherAffineRows`), with one addition per entry; rows
+of stride `1` are copied as contiguous blocks. -/
+@[specialize] def gatherAffineImpl (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (hst : st.length = t.length) (h : AffineValid a t o st) : NDArray α :=
+  if ht : t = [] then
+    ofFn t fun j hj => Storage.get a.buf (o + dot j st).toNat (h.pos hj)
+  else
+    a.gatherAffineRows t o st h t.dropLast (t.getLast ht) st.dropLast (st.getLast?.getD 0)
+      (eq_dropLast_append_getLast ht) (st_split hst ht) (by simp [hst])
+
+theorem shape_gatherAffineImpl (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (hst : st.length = t.length) (h : AffineValid a t o st) :
+    (a.gatherAffineImpl t o st hst h).shape = t := by
+  unfold gatherAffineImpl
+  split <;> rfl
+
+theorem getElem_gatherAffineImpl (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
+    (hst : st.length = t.length) (h : AffineValid a t o st) (j : List Nat)
+    (hj : InBounds j (a.gatherAffineImpl t o st hst h).shape) :
+    (a.gatherAffineImpl t o st hst h)[j] =
+      a.toArray[(o + dot j st).toNat]'(h.toNat_lt (by rwa [shape_gatherAffineImpl] at hj)) := by
+  by_cases ht : t = []
+  · have e : a.gatherAffineImpl t o st hst h =
+        ofFn t fun j hj => Storage.get a.buf (o + dot j st).toNat (h.pos hj) := by
+      simp only [gatherAffineImpl, ht, ↓reduceDIte]
+    rw [getElem_of_eq e, getElem_ofFn, Storage.get_eq']
+    rfl
+  · have e : a.gatherAffineImpl t o st hst h =
+        a.gatherAffineRows t o st h t.dropLast (t.getLast ht) st.dropLast (st.getLast?.getD 0)
+          (eq_dropLast_append_getLast ht) (st_split hst ht) (by simp [hst]) := by
+      simp only [gatherAffineImpl, ht, ↓reduceDIte]
+    rw [getElem_of_eq e]
+    simp [gatherAffineRows]
+
+/-- The code of `gatherAffine` computes `gatherAffine`. -/
+@[csimp] theorem gatherAffine_eq_gatherAffineImpl : @gatherAffine = @gatherAffineImpl := by
+  funext α _ a t o st hst h
+  refine NDArray.ext (shape_gatherAffineImpl a t o st hst h).symm fun j hj _ => ?_
+  rw [getElem_gatherAffineImpl]
+  simp [gatherAffine]
+
 @[simp] theorem shape_gatherAffine (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
     (hst : st.length = t.length) (h : AffineValid a t o st) :
-    (a.gatherAffine t o st hst h).shape = t := by
-  unfold gatherAffine
-  split
-  · rfl
-  · exact shape_gatherAffineRows ..
+    (a.gatherAffine t o st hst h).shape = t := rfl
 
 /-- The entry of an affine gather at `j` is the entry of `a` at the row-major position
 `o + dot j st`. -/
@@ -738,34 +861,7 @@ theorem getElem_gatherAffine (a : NDArray α) (t : Shape) (o : Int) (st : List I
     (a.gatherAffine t o st hst h)[j] =
       a.toArray[(o + dot j st).toNat]'(by
         rw [size_toArray]; have := h j (by simpa using hj); lia) := by
-  have hj' : InBounds j t := by simpa using hj
-  rw [getElem_eq_toArray]
-  unfold gatherAffine
-  split
-  · rename_i ht
-    simp only [toArray_ofFn, Array.getElem_ofFn, Storage.get_eq']
-    congr 2
-    subst ht
-    have : j = [] := by have := hj'.length_eq; simpa using this
-    subst this
-    simp
-  · rename_i ht
-    obtain ⟨hj1, hj2, hj3⟩ := inBounds_dropLast_append ht hj'
-    have hlen : j.dropLast.length = t.dropLast.length := hj1.length_eq
-    have hflat : flatIndex (a.gatherAffineRows t o st h t.dropLast (t.getLast ht) st.dropLast
-        (st.getLast?.getD 0) (eq_dropLast_append_getLast ht) (st_split hst ht)
-        (by simp [hst])).shape j =
-        flatIndex t.dropLast j.dropLast * t.getLast ht + j.getLast?.getD 0 := by
-      rw [shape_gatherAffineRows]
-      conv => lhs; rw [eq_dropLast_append_getLast ht, hj3]
-      exact flatIndex_append_singleton hlen
-    simp only [hflat]
-    rw [getElem_toArray_gatherAffineRows _ _ _ _ _ _ _ _ _ _ _ _ hj1 hj2]
-    congr 2
-    conv => rhs; rw [hj3, st_split hst ht]
-    rw [dot_append (by simp [hst, hlen])]
-    simp only [dot_cons_cons, dot_nil_left, Int.add_zero]
-    lia
+  simp [gatherAffine]
 
 /-- `foldAffine` to the shape `t' ++ [L]`, with strides `st' ++ [sL]`: row by row. -/
 @[specialize] def foldAffineRows {β : Type v} (a : NDArray α) (t : Shape) (o : Int) (st : List Int)
