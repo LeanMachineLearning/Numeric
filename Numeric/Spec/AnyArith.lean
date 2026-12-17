@@ -375,6 +375,125 @@ theorem minimum?_isOk_iff (a b : AnyNDArray) :
   rw [minimum?_eq, apply2?_isOk_iff, hf]
   simp [Except.isOk, Except.toBool]
 
+/-! ### The panicking versions
+
+Each `f!` is `getOrPanic` of `f?`: it returns the array `f?` returns when `f?` succeeds. -/
+
+/-- `getOrPanic` returns the array of a success. -/
+@[simp] theorem getOrPanic_ok (a : AnyNDArray) : getOrPanic (.ok a) = a := by rfl
+
+/-- `add!` is the result of `add?` when it succeeds. -/
+theorem add!_eq {a b r : AnyNDArray} (h : a.add? b = .ok r) : a.add! b = r := by
+  simp [add!, h]
+
+/-- `sub!` is the result of `sub?` when it succeeds. -/
+theorem sub!_eq {a b r : AnyNDArray} (h : a.sub? b = .ok r) : a.sub! b = r := by
+  simp [sub!, h]
+
+/-- `mul!` is the result of `mul?` when it succeeds. -/
+theorem mul!_eq {a b r : AnyNDArray} (h : a.mul? b = .ok r) : a.mul! b = r := by
+  simp [mul!, h]
+
+/-- `div!` is the result of `div?` when it succeeds. -/
+theorem div!_eq {a b r : AnyNDArray} (h : a.div? b = .ok r) : a.div! b = r := by
+  simp [div!, h]
+
+/-- `floorDivide!` is the result of `floorDivide?` when it succeeds. -/
+theorem floorDivide!_eq {a b r : AnyNDArray} (h : a.floorDivide? b = .ok r) : a.floorDivide! b = r := by
+  simp [floorDivide!, h]
+
+/-- `remainder!` is the result of `remainder?` when it succeeds. -/
+theorem remainder!_eq {a b r : AnyNDArray} (h : a.remainder? b = .ok r) : a.remainder! b = r := by
+  simp [remainder!, h]
+
+/-- `pow!` is the result of `pow?` when it succeeds. -/
+theorem pow!_eq {a b r : AnyNDArray} (h : a.pow? b = .ok r) : a.pow! b = r := by
+  simp [pow!, h]
+
+/-- `maximum!` is the result of `maximum?` when it succeeds. -/
+theorem maximum!_eq {a b r : AnyNDArray} (h : a.maximum? b = .ok r) : a.maximum! b = r := by
+  simp [maximum!, h]
+
+/-- `minimum!` is the result of `minimum?` when it succeeds. -/
+theorem minimum!_eq {a b r : AnyNDArray} (h : a.minimum? b = .ok r) : a.minimum! b = r := by
+  simp [minimum!, h]
+
+/-- `atan2!` is the result of `atan2?` when it succeeds. -/
+theorem atan2!_eq {a b r : AnyNDArray} (h : a.atan2? b = .ok r) : a.atan2! b = r := by
+  simp [atan2!, h]
+
+/-- `hypot!` is the result of `hypot?` when it succeeds. -/
+theorem hypot!_eq {a b r : AnyNDArray} (h : a.hypot? b = .ok r) : a.hypot! b = r := by
+  simp [hypot!, h]
+
+/-- `copysign!` is the result of `copysign?` when it succeeds. -/
+theorem copysign!_eq {a b r : AnyNDArray} (h : a.copysign? b = .ok r) : a.copysign! b = r := by
+  simp [copysign!, h]
+
+/-- `nextafter!` is the result of `nextafter?` when it succeeds. -/
+theorem nextafter!_eq {a b r : AnyNDArray} (h : a.nextafter? b = .ok r) : a.nextafter! b = r := by
+  simp [nextafter!, h]
+
+/-- `logaddexp!` is the result of `logaddexp?` when it succeeds. -/
+theorem logaddexp!_eq {a b r : AnyNDArray} (h : a.logaddexp? b = .ok r) : a.logaddexp! b = r := by
+  simp [logaddexp!, h]
+
+/-- `equal!` is the result of `equal?` when it succeeds. -/
+theorem equal!_eq {a b r : AnyNDArray} (h : a.equal? b = .ok r) : a.equal! b = r := by
+  simp [equal!, h]
+
+/-- `notEqual!` is the result of `notEqual?` when it succeeds. -/
+theorem notEqual!_eq {a b r : AnyNDArray} (h : a.notEqual? b = .ok r) : a.notEqual! b = r := by
+  simp [notEqual!, h]
+
+/-- `less!` is the result of `less?` when it succeeds. -/
+theorem less!_eq {a b r : AnyNDArray} (h : a.less? b = .ok r) : a.less! b = r := by
+  simp [less!, h]
+
+/-- `lessEqual!` is the result of `lessEqual?` when it succeeds. -/
+theorem lessEqual!_eq {a b r : AnyNDArray} (h : a.lessEqual? b = .ok r) : a.lessEqual! b = r := by
+  simp [lessEqual!, h]
+
+/-- `greater!` is the result of `greater?` when it succeeds. -/
+theorem greater!_eq {a b r : AnyNDArray} (h : a.greater? b = .ok r) : a.greater! b = r := by
+  simp [greater!, h]
+
+/-- `greaterEqual!` is the result of `greaterEqual?` when it succeeds. -/
+theorem greaterEqual!_eq {a b r : AnyNDArray} (h : a.greaterEqual? b = .ok r) : a.greaterEqual! b = r := by
+  simp [greaterEqual!, h]
+
+/-- `bitwiseAnd!` is the result of `bitwiseAnd?` when it succeeds. -/
+theorem bitwiseAnd!_eq {a b r : AnyNDArray} (h : a.bitwiseAnd? b = .ok r) : a.bitwiseAnd! b = r := by
+  simp [bitwiseAnd!, h]
+
+/-- `bitwiseOr!` is the result of `bitwiseOr?` when it succeeds. -/
+theorem bitwiseOr!_eq {a b r : AnyNDArray} (h : a.bitwiseOr? b = .ok r) : a.bitwiseOr! b = r := by
+  simp [bitwiseOr!, h]
+
+/-- `bitwiseXor!` is the result of `bitwiseXor?` when it succeeds. -/
+theorem bitwiseXor!_eq {a b r : AnyNDArray} (h : a.bitwiseXor? b = .ok r) : a.bitwiseXor! b = r := by
+  simp [bitwiseXor!, h]
+
+/-- `bitwiseLeftShift!` is the result of `bitwiseLeftShift?` when it succeeds. -/
+theorem bitwiseLeftShift!_eq {a b r : AnyNDArray} (h : a.bitwiseLeftShift? b = .ok r) : a.bitwiseLeftShift! b = r := by
+  simp [bitwiseLeftShift!, h]
+
+/-- `bitwiseRightShift!` is the result of `bitwiseRightShift?` when it succeeds. -/
+theorem bitwiseRightShift!_eq {a b r : AnyNDArray} (h : a.bitwiseRightShift? b = .ok r) : a.bitwiseRightShift! b = r := by
+  simp [bitwiseRightShift!, h]
+
+/-- `logicalAnd!` is the result of `logicalAnd?` when it succeeds. -/
+theorem logicalAnd!_eq {a b r : AnyNDArray} (h : a.logicalAnd? b = .ok r) : a.logicalAnd! b = r := by
+  simp [logicalAnd!, h]
+
+/-- `logicalOr!` is the result of `logicalOr?` when it succeeds. -/
+theorem logicalOr!_eq {a b r : AnyNDArray} (h : a.logicalOr? b = .ok r) : a.logicalOr! b = r := by
+  simp [logicalOr!, h]
+
+/-- `logicalXor!` is the result of `logicalXor?` when it succeeds. -/
+theorem logicalXor!_eq {a b r : AnyNDArray} (h : a.logicalXor? b = .ok r) : a.logicalXor! b = r := by
+  simp [logicalXor!, h]
+
 end AnyNDArray
 
 end Numeric

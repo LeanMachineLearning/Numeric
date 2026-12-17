@@ -98,6 +98,11 @@ theorem shape_of_astype?_eq_ok {a b : AnyNDArray} {dt : DType} (h : a.astype? dt
   split at h <;> simp at h
   rw [← h]; rfl
 
+/-- `astype!` is the result of `astype?` when it succeeds. -/
+theorem astype!_eq {a b : AnyNDArray} {dt : DType} (h : a.astype? dt = .ok b) :
+    a.astype! dt = b := by
+  simp [astype!, h]
+
 end AnyNDArray
 
 end Numeric

@@ -379,6 +379,32 @@ theorem cumulativeProd?_isOk_iff (a : AnyNDArray) (axis : Option Int) (includeIn
         (NDArray.cumulativeAxis? (Nat.max a.arr.ndim 1) axis).isSome := by
   rw [cumulativeProd?_eq, cumulativeCast?_isOk_iff]
 
+/-! ### The panicking versions -/
+
+/-- `sum!` is the result of `sum?` when it succeeds. -/
+theorem sum!_eq {a r : AnyNDArray} {axis : Option (List Int)} {keepdims : Bool}
+    {dtype : Option DType} (h : a.sum? axis keepdims dtype = .ok r) :
+    a.sum! axis keepdims dtype = r := by
+  simp [sum!, h]
+
+/-- `prod!` is the result of `prod?` when it succeeds. -/
+theorem prod!_eq {a r : AnyNDArray} {axis : Option (List Int)} {keepdims : Bool}
+    {dtype : Option DType} (h : a.prod? axis keepdims dtype = .ok r) :
+    a.prod! axis keepdims dtype = r := by
+  simp [prod!, h]
+
+/-- `cumulativeSum!` is the result of `cumulativeSum?` when it succeeds. -/
+theorem cumulativeSum!_eq {a r : AnyNDArray} {axis : Option Int} {includeInitial : Bool}
+    {dtype : Option DType} (h : a.cumulativeSum? axis includeInitial dtype = .ok r) :
+    a.cumulativeSum! axis includeInitial dtype = r := by
+  simp [cumulativeSum!, h]
+
+/-- `cumulativeProd!` is the result of `cumulativeProd?` when it succeeds. -/
+theorem cumulativeProd!_eq {a r : AnyNDArray} {axis : Option Int} {includeInitial : Bool}
+    {dtype : Option DType} (h : a.cumulativeProd? axis includeInitial dtype = .ok r) :
+    a.cumulativeProd! axis includeInitial dtype = r := by
+  simp [cumulativeProd!, h]
+
 end AnyNDArray
 
 end Numeric

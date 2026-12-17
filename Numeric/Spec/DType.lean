@@ -60,6 +60,103 @@ theorem kind_partition (dt : DType) :
 
 end DType
 
+/-- The conversions of `HasDType α` are inverse to each other: `ofAny?` recovers exactly the arrays
+that `toAny` tags with the data type of `α`. -/
+class LawfulHasDType (α : Type) [Storage α] [HasDType α] : Prop where
+  /-- `toAny` tags an array with the data type of `α`. -/
+  dtype_toAny (a : NDArray α) : (HasDType.toAny a).dtype = HasDType.dtype α
+  /-- `ofAny?` succeeds exactly on the arrays made by `toAny`, and returns their array. -/
+  ofAny?_eq_some_iff (b : AnyNDArray) (a : NDArray α) :
+    HasDType.ofAny? b = some a ↔ b = HasDType.toAny a
+
+namespace LawfulHasDType
+
+variable {α : Type} [Storage α] [HasDType α] [LawfulHasDType α]
+
+/-- `ofAny?` inverts `toAny`. -/
+@[simp] theorem ofAny?_toAny (a : NDArray α) : HasDType.ofAny? (HasDType.toAny a) = some a :=
+  (ofAny?_eq_some_iff _ a).2 rfl
+
+end LawfulHasDType
+
+instance : LawfulHasDType Bool where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType Int8 where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType Int16 where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType Int32 where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType Int64 where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType UInt8 where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType UInt16 where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType UInt32 where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType UInt64 where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType Float32 where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType Float where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType Complex64 where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
+instance : LawfulHasDType Complex128 where
+  dtype_toAny _ := rfl
+  ofAny?_eq_some_iff b a := by
+    obtain ⟨dt, x⟩ := b
+    cases dt <;> simp [HasDType.ofAny?, HasDType.toAny, eq_comm]
+
 namespace AnyNDArray
 
 end AnyNDArray
