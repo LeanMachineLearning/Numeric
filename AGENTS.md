@@ -11,6 +11,39 @@ conventions that every change follows.
   [NumericTheory](https://github.com/LeanMachineLearning/NumericTheory).
 * The toolchain is `leanprover/lean4:v4.37.0`.
 
+## Hex's standards
+
+Numeric and NumericTheory follow the standards of [Hex](https://github.com/kim-em/hex-dev)
+(`SPEC/design-principles.md` and `PLAN/Conventions.md` there), as decided on 17 December 2026.
+Read them before a design change. The rules they add to the ones below:
+
+* **Specifications as definitions.** A public function may be a simple specification that the
+  kernel can evaluate, with its fast implementation in a `*Impl` twin registered by a proved
+  `@[csimp]` equality. Never `@[implemented_by]`, which is unverified. New code follows this
+  where the fast shape conflicts with a readable specification; existing code moves to it
+  progressively.
+* **Fallbacks need a reason.** A total form of a partial helper (a `getD` default, a `panic!` or
+  `default` branch) is admissible only with a theorem that the branch is unreachable on the inputs
+  the public API passes, or an audited value that is safer than failing, stated in its docstring.
+* **Core namespaces.** Results about Lean core's types live in `Numeric/ForLean/` under the core
+  namespace (`List.foo`, `Nat.foo`, `Array.foo`) with a name that describes the statement. A
+  lemma copied from Batteries or Mathlib keeps its upstream name and signature, and a comment
+  says it goes once it lands in core.
+* **Encapsulated representation.** Outside Numeric's own modules (NumericTheory, `scripts/`,
+  `NumericTests`, users), an `NDArray` is built and read through its API only: `shape`, `a[i]`,
+  `toArray`, `toList`, `ofFn`, `gather`, `NDArray.ext` and the operations. Never its fields `buf`
+  and `size_buf`, its constructor, or a destructuring `obtain ⟨s, b, h⟩ := a`. So the storage can
+  change (e.g. `ByteArray` for the narrow types) without touching them.
+* **Benchmarks state their complexity.** Each benchmark declares the expected scaling of the
+  operation; a measured scaling that does not fit is a bug to investigate.
+* **A headline theorem per area.** Each area has one theorem stating what its public functions
+  compute end to end; intermediate lemmas compose into it.
+* **No coined words.** Names use standard mathematical or programming terms, or describe what
+  the declaration says; no vocabulary from issues or from the history of a change.
+
+Two of Numeric's own rules are stricter than Hex's and stay: no `@[extern]` (Hex admits audited
+ones with a written contract) and no `sorry` on `main` (Hex admits it in proof skeletons).
+
 ## Lean conventions
 
 * Every file starts with the copyright header, `module`, `public import`s, a module docstring, then
