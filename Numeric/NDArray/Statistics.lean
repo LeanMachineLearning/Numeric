@@ -408,22 +408,26 @@ end ArgMaxMin
 
 section Mean
 
-variable [FloatOps α] [Add α] [Div α] [Zero α]
+variable [FloatOps α] [Add α] [Div α] [Zero α] [PairwiseSumOps α]
 
-/-- The mean of the entries of `a`: their sum, from `0` in row-major order, divided by their
+/-- The mean of the entries of `a`, a fiber of a reduction whose runs have `L` entries
+(`runLength`), as NumPy computes it: their sum in NumPy's order (`sumRuns L L`), divided by their
 number. NaN if there are none (`0 / 0`). -/
-@[expose] def meanAll (a : NDArray α) : α := a.foldl (· + ·) 0 / FloatOps.ofNat a.size
+@[expose] def meanAll (L : Nat) (a : NDArray α) : α :=
+  sumRuns L L a.toList / FloatOps.ofNat a.size
 
-/-- The mean of the entries along the axes of the mask `m`: the sums of the fibers
-(`reduceFold`), each divided by the number of entries of a fiber. -/
+/-- The mean of the entries along the axes of the mask `m`: the sums of the fibers in NumPy's order
+(`reduceRuns`), each divided by the number of entries of a fiber. -/
 @[specialize] def meanMask (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
     (keepdims : Bool) : NDArray α :=
-  (a.reduceFold (· + ·) 0 m hm keepdims).mapInPlace
+  (a.reduceRuns id none m hm keepdims).mapInPlace
     (· / FloatOps.ofNat (reducedShape m a.shape).size)
 
-/-- The mean of the entries along the axes `axis` (all of them if `none`): `meanAll` of each fiber.
-Panics if an axis is out of range or repeated. NumPy's `mean` of an integer array converts it to
-`float64` first. -/
+/-- The mean of the entries along the axes `axis` (all of them if `none`), as NumPy computes it:
+`meanAll (runLength m a.shape)` of each fiber, the sum of the fiber as by `sum`, divided by its
+number of entries. Panics if an axis is out of range or repeated. NumPy's `mean` of an integer array
+sums it in `float64`, with a cast: converted to `float64` first, it is summed as by `sum` instead,
+which differs only for runs of more than `bufferSize` entries whose sum is rounded. -/
 @[specialize] def mean (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : NDArray α :=
   match h : axisMask a.ndim axis with
@@ -434,25 +438,29 @@ end Mean
 
 section Var
 
-variable [FloatOps α] [Add α] [Sub α] [Mul α] [Div α] [Zero α] [LT α] [DecidableLT α]
-  [BEq α]
+variable [FloatOps α] [Add α] [Sub α] [Mul α] [Div α] [Zero α] [PairwiseSumOps α] [LT α]
+  [DecidableLT α] [BEq α]
 
-/-- The variance of the entries of `a` with the correction `c`: the sum of the squares of the
-deviations from `meanAll a`, from `0` in row-major order, divided by `max (n - c) 0`, where `n` is
-the number of entries, as NumPy computes it. -/
-@[expose] def varAll (a : NDArray α) (c : α) : α :=
-  let μ := a.meanAll
-  a.foldl (fun s x => s + (x - μ) * (x - μ)) 0 / Scalar.maximum (FloatOps.ofNat a.size - c) 0
+/-- The variance of the entries of `a`, a fiber of a reduction whose runs have `L` entries
+(`runLength`), with the correction `c`, as NumPy computes it: the squares `(x - μ) * (x - μ)` of the
+deviations from the mean `μ = meanAll L a`, summed in NumPy's order (`sumRuns L L`), divided by
+`max (n - c) 0`, where `n` is the number of entries. -/
+@[expose] def varAll (L : Nat) (a : NDArray α) (c : α) : α :=
+  let μ := a.meanAll L
+  sumRuns L L (a.toList.map fun x => (x - μ) * (x - μ)) /
+    Scalar.maximum (FloatOps.ofNat a.size - c) 0
 
-/-- The means of the fibers along the block of axes `p ≤ k < p + c` (`hb`): their sums
-(`reduceBlockWith`), each divided by the number of entries of a fiber. -/
+omit [PairwiseSumOps α] in
+/-- The means of the fibers along the block of axes `p ≤ k < p + c` (`hb`), added one by one: their
+sums (`reduceBlockWith`), each divided by the number of entries of a fiber. This is NumPy's order
+when the block is followed by an axis of length other than `1`. -/
 @[specialize] def meanBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
     (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c)) : NDArray α :=
   (a.reduceBlockWith m hm keepdims p c hb 0 (blockMid a.shape p c) (by lia)
     (Storage.ofFn _ fun _ => 0) (Storage.size_ofFn _ _) fun _ _ acc x => acc + x).mapInPlace
       (· / FloatOps.ofNat (blockMid a.shape p c))
 
-omit [Sub α] [Mul α] [LT α] [DecidableLT α] [BEq α] in
+omit [Sub α] [Mul α] [PairwiseSumOps α] [LT α] [DecidableLT α] [BEq α] in
 theorem size_buf_meanBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
     (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c)) :
     Storage.size (a.meanBlock m hm keepdims p c hb).buf =
@@ -460,26 +468,66 @@ theorem size_buf_meanBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.n
   rw [(a.meanBlock m hm keepdims p c hb).size_buf]
   exact size_reduceShape_block hm hb keepdims
 
-/-- The variance of the entries along the axes of the mask `m`, with the correction `c`: `varAll`
-of each fiber. When the reduced axes are consecutive, the fibers are not built: the means are
-computed by `meanBlock`, then the sums of the squared deviations (`reduceBlockWith`). -/
+/-- The means of the fibers along the block of axes `p ≤ k < p + c` followed by axes of length `1`
+only, in NumPy's order: their sums (`reduceRunsBlock`), each divided by the number of entries of a
+fiber. -/
+@[specialize] def meanRunsBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
+    (h1 : blockInner a.shape p c = 1) : NDArray α :=
+  (a.reduceRunsBlock id none m hm keepdims p c hb h1).mapInPlace
+    (· / FloatOps.ofNat (blockMid a.shape p c))
+
+omit [Sub α] [Mul α] [LT α] [DecidableLT α] [BEq α] in
+theorem size_buf_meanRunsBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
+    (h1 : blockInner a.shape p c = 1) :
+    Storage.size (a.meanRunsBlock m hm keepdims p c hb h1).buf = blockOuter a.shape p := by
+  rw [(a.meanRunsBlock m hm keepdims p c hb h1).size_buf]
+  show Shape.size (reduceShape m a.shape keepdims) = _
+  rw [size_reduceShape_block hm hb keepdims, h1, Nat.mul_one]
+
+/-- The variances along the block of axes `p ≤ k < p + c` followed by axes of length `1` only, with
+the correction `corr`: each fiber is a contiguous range of the buffer of `a`; the means are
+computed by `meanRunsBlock`, then the sums of the squared deviations by `Storage.sumRunsRange`. -/
+@[specialize] def varRunsBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
+    (h1 : blockInner a.shape p c = 1) (corr : α) : NDArray α where
+  shape := reduceShape m a.shape keepdims
+  buf := Storage.ofFn (blockOuter a.shape p) fun o =>
+    let y := Storage.get (a.meanRunsBlock m hm keepdims p c hb h1).buf o (by
+      rw [size_buf_meanRunsBlock]; exact o.2)
+    Storage.sumRunsRange (blockMid a.shape p c) (blockMid a.shape p c) (fun x => (x - y) * (x - y))
+        a.buf (o * blockMid a.shape p c) (blockMid a.shape p c) (by
+          have := Nat.mul_add_le_mul_of_lt (n := blockMid a.shape p c) o.2
+          rw [a.size_buf, size_eq_block a.shape p c, h1, Nat.mul_one]
+          exact this) /
+      Scalar.maximum (FloatOps.ofNat (blockMid a.shape p c) - corr) 0
+  size_buf := by
+    rw [Storage.size_ofFn, size_reduceShape_block hm hb keepdims, h1, Nat.mul_one]
+
+/-- The variance of the entries along the axes of the mask `m`, with the correction `c`:
+`varAll (runLength m a.shape)` of each fiber. When the reduced axes are consecutive, the fibers are
+not built: followed by axes of length `1` only, the fibers are contiguous (`varRunsBlock`);
+otherwise the means are computed by `meanBlock`, then the sums of the squared deviations
+(`reduceBlockWith`), adding the entries one by one as NumPy does then. -/
 @[specialize] def varMask (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (c : α)
     (keepdims : Bool) : NDArray α :=
-  if m.all id && !keepdims then scalar (varAll a c)
-  else
-    let pc := maskBlock m
-    if hb : m = blockMask pc.1 pc.2 (m.length - pc.1 - pc.2) then
+  let pc := maskBlock m
+  if hb : m = blockMask pc.1 pc.2 (m.length - pc.1 - pc.2) then
+    if h1 : blockInner a.shape pc.1 pc.2 = 1 then
+      a.varRunsBlock m hm keepdims pc.1 pc.2 hb h1 c
+    else
       let μ := a.meanBlock m hm keepdims pc.1 pc.2 hb
       (a.reduceBlockWith m hm keepdims pc.1 pc.2 hb 0 (blockMid a.shape pc.1 pc.2) (by lia)
         (Storage.ofFn _ fun _ => 0) (Storage.size_ofFn _ _) fun q hq acc x =>
           let y := Storage.get μ.buf q (by rw [size_buf_meanBlock]; exact hq)
           acc + (x - y) * (x - y)).mapInPlace
         (· / Scalar.maximum (FloatOps.ofNat (blockMid a.shape pc.1 pc.2) - c) 0)
-    else a.reduce (varAll · c) m hm keepdims
+  else a.reduce (varAll (runLength m a.shape) · c) m hm keepdims
 
 /-- The variance of the entries along the axes `axis` (all of them if `none`), with the correction
-`correction` (NumPy's `ddof`): `varAll` of each fiber. Panics if an axis is out of range or
-repeated. -/
+`correction` (NumPy's `ddof`), as NumPy computes it: `varAll (runLength m a.shape)` of each fiber.
+Panics if an axis is out of range or repeated. -/
 @[specialize] def var (a : NDArray α) (axis : Option (List Int) := none) (correction : α := 0)
     (keepdims : Bool := false) : NDArray α :=
   match h : axisMask a.ndim axis with

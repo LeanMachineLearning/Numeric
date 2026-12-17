@@ -1005,6 +1005,56 @@ theorem toList_map_eq_rangeList (f : α → β) (x : NDArray α) :
   List.ext_getElem (by simp [toList, toArray, Storage.size_eq]) fun i h₁ h₂ => by
     simp [toList, toArray]
 
+/-- Along a block of axes followed by axes of length `1` only, the fiber of an output entry is the
+contiguous range of the entries of `a` from its position times the length of the block. -/
+theorem rangeList_eq_toList_fiber_block {γ : Type w} (g : α → γ) (a : NDArray α) (m : List Bool)
+    (hm : m.length = a.ndim) (keepdims : Bool) {p c : Nat} (hb : m = blockMask p c (m.length - p - c))
+    (h1 : blockInner a.shape p c = 1) (j : List Nat) (hj : InBounds j (reduceShape m a.shape keepdims))
+    (h : flatIndex (reduceShape m a.shape keepdims) j * blockMid a.shape p c +
+      blockMid a.shape p c ≤ Storage.size a.buf) :
+    Storage.rangeList g a.buf (flatIndex (reduceShape m a.shape keepdims) j * blockMid a.shape p c)
+        (blockMid a.shape p c) h =
+      (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj)).toList.map g := by
+  obtain ⟨hdiv, hmod⟩ := flatIndex_divmod_block hm hb hj
+  rw [h1, Nat.div_one] at hdiv
+  rw [h1, Nat.mod_one] at hmod
+  apply List.ext_getElem (by simp [toList, size_toArray_fiber_block hm hb])
+  intro r hr₁ hr₂
+  simp only [Storage.getElem_rangeList, List.getElem_map, toList, Array.getElem_toList]
+  rw [getElem_toArray_fiber_block a m hm hb]
+  simp only [toArray, h1, Nat.mul_one, ← hdiv, ← hmod, Nat.add_zero]
+
+@[simp] theorem shape_reduceRunsBlock (f : α → β)
+    (B : Option Nat) (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (keepdims : Bool)
+    {p c : Nat} (hb : m = blockMask p c (m.length - p - c)) (h1 : blockInner a.shape p c = 1) :
+    (a.reduceRunsBlock f B m hm keepdims p c hb h1).shape = reduceShape m a.shape keepdims := by
+  rfl
+
+theorem getElem_reduceRunsBlock (f : α → β) {B : Option Nat}
+    (hB : B ≠ some 0) (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (keepdims : Bool)
+    {p c : Nat} (hb : m = blockMask p c (m.length - p - c)) (h1 : blockInner a.shape p c = 1)
+    (j : List Nat) (hj : InBounds j (a.reduceRunsBlock f B m hm keepdims p c hb h1).shape) :
+    (a.reduceRunsBlock f B m hm keepdims p c hb h1)[j] =
+      sumRuns (runLength m a.shape) (B.getD (runLength m a.shape))
+        ((a.fiber m hm (reduceKept m keepdims j)
+          (inBounds_reduceKept (by simpa using hj))).toList.map f) := by
+  have hl := le_length_of_eq_blockMask hb
+  have hm' : m.length = a.shape.length := hm
+  have hrun := runLength_blockMask (s := a.shape) (show p + c + (m.length - p - c) =
+    a.shape.length by lia)
+  rw [← hb, h1] at hrun
+  simp only [↓reduceIte] at hrun
+  rw [getElem_eq_toArray]
+  simp only [reduceRunsBlock, toArray, Storage.toArray_ofFn, Array.getElem_ofFn]
+  rw [Storage.sumRunsRange_eq _ _ (fun hL => by
+    cases B with
+    | none => simp; lia
+    | some b => cases b with
+      | zero => exact absurd rfl hB
+      | succ b => simp)]
+  simp only [hrun]
+  rw [rangeList_eq_toList_fiber_block f a m hm keepdims hb h1 j (by simpa using hj)]
+
 /-- `reduceRuns` sums each fiber in NumPy's order. -/
 theorem reduceRuns_eq (f : α → β) {B : Option Nat} (hB : B ≠ some 0) (a : NDArray α)
     (m : List Bool) (hm : m.length = a.ndim) (keepdims : Bool) :
@@ -1029,25 +1079,9 @@ theorem reduceRuns_eq (f : α → β) {B : Option Nat} (hB : B ≠ some 0) (a : 
     rw [← hb] at hrun
     split
     · rename_i h1
-      rw [h1] at hrun
-      simp only [↓reduceIte] at hrun
       apply NDArray.ext (by simp [reduceRunsBlock])
       intro j hj₁ hj₂
-      have hj' : InBounds j (reduceShape m a.shape keepdims) := by simpa using hj₂
-      obtain ⟨hdiv, hmod⟩ := flatIndex_divmod_block hm hb hj'
-      rw [h1, Nat.div_one] at hdiv
-      rw [h1, Nat.mod_one] at hmod
-      rw [getElem_reduce, getElem_eq_toArray]
-      simp only [reduceRunsBlock, toArray, Storage.toArray_ofFn, Array.getElem_ofFn]
-      rw [Storage.sumRunsRange_eq _ _ (hpos _)]
-      simp only [hrun]
-      congr 1
-      apply List.ext_getElem (by
-        simp [toList, size_toArray_fiber_block hm hb])
-      intro r hr₁ hr₂
-      simp only [Storage.getElem_rangeList, List.getElem_map, toList, Array.getElem_toList]
-      rw [getElem_toArray_fiber_block a m hm hb]
-      simp only [toArray, h1, Nat.mul_one, ← hdiv, ← hmod, Nat.add_zero]
+      rw [getElem_reduce, getElem_reduceRunsBlock f hB]
     · rename_i h1
       simp only [h1, ↓reduceIte] at hrun
       apply NDArray.ext (by simp)

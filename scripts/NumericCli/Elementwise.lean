@@ -29,7 +29,7 @@ class CliReal (α : Type) extends CliAny α, NumOps α, Add α, Sub α, Mul α, 
     Conjugate α
 
 /-- The element types of `numeric-cli`'s functions on floating-point numbers. -/
-class CliFloat (α : Type) extends CliReal α, FloatOps α, Div α, OfScientific α
+class CliFloat (α : Type) extends CliReal α, FloatOps α, Div α, OfScientific α, PairwiseSumOps α
 
 /-- The element types of `numeric-cli`'s bitwise functions: integers and booleans. -/
 class CliBits (α : Type) extends Storage α, HasDType α, BitOps α
