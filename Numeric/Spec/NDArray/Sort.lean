@@ -1207,6 +1207,16 @@ theorem argsort?_eq {a : NDArray α} {ax : Int} {k : Nat} (hnd : a.ndim ≠ 0)
   · rename_i h; rw [hk] at h; cases h
   · rename_i k' h; rw [hk] at h; cases h; rfl
 
+/-- `sort!` is the result of `sort?` when it succeeds. -/
+theorem sort!_eq {a b : NDArray α} {axis : Option Int} {descending : Bool}
+    (h : a.sort? axis descending = some b) : a.sort! axis descending = b := by
+  simp [sort!, h, getOrPanic]
+
+/-- `argsort!` is the result of `argsort?` when it succeeds. -/
+theorem argsort!_eq {a : NDArray α} {b : NDArray Nat} {axis : Option Int} {descending : Bool}
+    (h : a.argsort? axis descending = some b) : a.argsort! axis descending = b := by
+  simp [argsort!, h, getOrPanic]
+
 end NDArray
 
 end Numeric

@@ -304,9 +304,10 @@ def matrixTranspose (a : NDArray α) (h : 2 ≤ a.ndim) : NDArray α :=
 @[expose] def moveaxisPerm (n src dst : Nat) : List Nat :=
   ((List.range n).erase src).insertIdx dst src
 
-/-- Moves axis `src` of `a` to position `dst`, keeping the other axes in order. -/
+/-- Moves axis `src` of `a` to position `dst`, keeping the other axes in order. Fails unless both
+are axes of `a`, as NumPy's `moveaxis`. -/
 def moveaxis? (a : NDArray α) (src dst : Nat) : Option (NDArray α) :=
-  a.permuteDims? (moveaxisPerm a.ndim src dst)
+  if src < a.ndim ∧ dst < a.ndim then a.permuteDims? (moveaxisPerm a.ndim src dst) else none
 
 /-! ### Adding and removing axes of length one -/
 

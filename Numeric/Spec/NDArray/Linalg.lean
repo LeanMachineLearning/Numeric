@@ -1533,27 +1533,17 @@ theorem moveaxisLast?_eq (a : NDArray α) {k : Nat} (hk : k < a.ndim) :
       rw [show k = a.ndim - 1 by lia]; exact erase_range_append_last (by lia)
     rw [permuteDims_congr a e, permuteDims_range]
   · simp only [moveaxis?, permuteDims?, moveaxisPerm_last hk, isPermutation_erase_range_append hk,
-      ↓reduceDIte]
+      hk, show a.ndim - 1 < a.ndim by lia, and_self, ↓reduceIte, ↓reduceDIte]
 
 /-- `moveaxisLast?` succeeds exactly when the axis is in range. -/
 theorem isSome_moveaxisLast?_iff (a : NDArray α) (k : Nat) :
     (a.moveaxisLast? k).isSome ↔ k < a.ndim := by
   constructor
   · intro h
-    refine Classical.byContradiction fun hk => ?_
     unfold moveaxisLast? at h
     split at h
     · lia
-    · simp only [moveaxis?, permuteDims?] at h
-      split at h
-      · rename_i hp
-        have hmem : k ∈ moveaxisPerm a.ndim k (a.ndim - 1) := by
-          unfold moveaxisPerm
-          rw [List.mem_insertIdx (by
-            rw [List.erase_of_not_mem (by simp; lia)]; simp)]
-          exact Or.inl rfl
-        exact hk (hp.lt_of_mem hmem)
-      · simp at h
+    · exact ((isSome_moveaxis? a k (a.ndim - 1)).1 h).1
   · intro hk
     simp [moveaxisLast?_eq a hk]
 

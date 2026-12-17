@@ -685,4 +685,31 @@ theorem getElem_argwhere [Truthy α] (a : NDArray α) (r d : Nat)
 
 end NDArray
 
+namespace AnyNDArray
+
+/-- `AnyNDArray.diagonal?` is `NDArray.diagonal?` on the array of its data type, and fails exactly
+when that fails. -/
+theorem diagonal?_eq (a : AnyNDArray) (offset axis1 axis2 : Int) :
+    a.diagonal? offset axis1 axis2 = match a.arr.diagonal? offset axis1 axis2 with
+      | some d => .ok ⟨a.dtype, d⟩
+      | none => .error s!"diagonal: invalid axes {axis1} and {axis2} for an array with \
+          {a.arr.ndim} axes" := by
+  rfl
+
+/-- When `NDArray.diagonal?` succeeds, `AnyNDArray.diagonal?` returns its result, of the same data
+type. -/
+theorem diagonal?_eq_ok {a : AnyNDArray} {offset axis1 axis2 : Int} {d : NDArray a.dtype.type}
+    (h : a.arr.diagonal? offset axis1 axis2 = some d) :
+    a.diagonal? offset axis1 axis2 = .ok ⟨a.dtype, d⟩ := by
+  simp [diagonal?_eq, h]
+
+/-- `AnyNDArray.trace?` sums the diagonals along their last axis, as `sum?` with its data type
+`dtype`. -/
+theorem trace?_eq (a : AnyNDArray) (offset axis1 axis2 : Int) (dtype : Option DType) :
+    a.trace? offset axis1 axis2 dtype =
+      (a.diagonal? offset axis1 axis2).bind fun d => d.sum? (some [-1]) false dtype := by
+  rfl
+
+end AnyNDArray
+
 end Numeric

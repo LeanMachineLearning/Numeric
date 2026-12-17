@@ -6,3 +6,4 @@ Authors: Remy Degenne
 import NumericTests.Format
 import NumericTests.Basic
 import NumericTests.Axioms
+import NumericTests.SpecCoverage

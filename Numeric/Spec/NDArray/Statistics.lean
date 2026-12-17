@@ -2242,6 +2242,17 @@ theorem getElem_cumulativeProdMap [Mul β] [One β] (f : α → β) (a : NDArray
   congr 2
   exact line_map f a k hk _ _
 
+/-- `cumulativeSum?` is `cumulative?` with `+` from `0`. -/
+theorem cumulativeSum?_eq [Add α] [Zero α] (a : NDArray α) (axis : Option Int) (includeInitial : Bool) :
+    a.cumulativeSum? axis includeInitial = a.cumulative? (· + ·) 0 axis includeInitial := by
+  rfl
+
+/-- `cumulativeProd?` is `cumulative?` with `*` from `1`. -/
+theorem cumulativeProd?_eq [Mul α] [One α] (a : NDArray α) (axis : Option Int)
+    (includeInitial : Bool) :
+    a.cumulativeProd? axis includeInitial = a.cumulative? (· * ·) 1 axis includeInitial := by
+  rfl
+
 /-- `cumulativeSumMap?` is the cumulative sum of `a.map f`. -/
 theorem cumulativeSumMap?_eq_cumulativeSum? [Add β] [Zero β] (f : α → β) (a : NDArray α)
     (axis : Option Int) (includeInitial : Bool) :

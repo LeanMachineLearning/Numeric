@@ -930,7 +930,8 @@ theorem moveaxis?_zero_eq (v : NDArray α) {k : Nat} (hk : k < v.ndim) :
     v.moveaxis? 0 k =
       some (v.permuteDims (moveaxisPerm v.ndim 0 k) (isPermutation_moveaxisPerm_zero hk)) := by
   unfold moveaxis? permuteDims?
-  simp only [isPermutation_moveaxisPerm_zero hk, ↓reduceDIte]
+  simp only [isPermutation_moveaxisPerm_zero hk, show 0 < v.ndim by lia, hk, and_self, ↓reduceIte,
+    ↓reduceDIte]
 
 theorem padLeft_eq (s : Shape) (n : Nat) : padLeft s n = List.replicate (n - s.length) 1 ++ s := rfl
 

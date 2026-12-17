@@ -698,21 +698,21 @@ theorem permuteSource_moveaxisPerm {n src dst : Nat} (hs : src < n) (hd : dst < 
 /-- `moveaxis?` on two axes is `permuteDims` with `moveaxisPerm`. -/
 theorem moveaxis?_eq {a : NDArray α} {src dst : Nat} (hs : src < a.ndim) (hd : dst < a.ndim) :
     a.moveaxis? src dst =
-      some (a.permuteDims (moveaxisPerm a.ndim src dst) (isPermutation_moveaxisPerm hs hd)) :=
-  permuteDims?_eq _
+      some (a.permuteDims (moveaxisPerm a.ndim src dst) (isPermutation_moveaxisPerm hs hd)) := by
+  simp only [moveaxis?, hs, hd, and_self, ↓reduceIte]
+  exact permuteDims?_eq _
 
-/-- `moveaxis?` succeeds when `src` and `dst` are axes of `a`. It also succeeds when neither is
-(`a.ndim ≤ src` and `a.ndim < dst`), as `permuteDims` with the identity permutation
-(`isPermutation_moveaxisPerm_iff`), and fails otherwise. -/
+/-- `moveaxis?` succeeds exactly when `src` and `dst` are axes of `a`, as NumPy's `moveaxis`. -/
 theorem isSome_moveaxis? (a : NDArray α) (src dst : Nat) :
-    (a.moveaxis? src dst).isSome ↔ (src < a.ndim ∧ dst < a.ndim) ∨ (a.ndim ≤ src ∧ a.ndim < dst) := by
-  rw [moveaxis?, isSome_permuteDims?, isPermutation_moveaxisPerm_iff]
+    (a.moveaxis? src dst).isSome ↔ src < a.ndim ∧ dst < a.ndim := by
+  by_cases h : src < a.ndim ∧ dst < a.ndim
+  · simp [moveaxis?_eq h.1 h.2, h]
+  · simp [moveaxis?, h]
 
-/-- When `moveaxis? src dst` succeeds on an axis `src`, `dst` is an axis. -/
+/-- When `moveaxis? src dst` succeeds, `dst` is an axis. -/
 theorem lt_of_moveaxis?_eq_some {a b : NDArray α} {src dst : Nat} (h : a.moveaxis? src dst = some b)
-    (hs : src < a.ndim) : dst < a.ndim := by
-  have := (isSome_moveaxis? a src dst).1 (by rw [h]; rfl)
-  lia
+    (_hs : src < a.ndim) : dst < a.ndim :=
+  ((isSome_moveaxis? a src dst).1 (by rw [h]; rfl)).2
 
 /-- The shape of `moveaxis? src dst`: axis `src` of `a` moved to position `dst`, the other axes in
 order. -/
