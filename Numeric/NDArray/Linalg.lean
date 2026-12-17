@@ -46,6 +46,9 @@ All products (`matmul`, `tensordot`, `vecdot`) run through `matmulCore`.
 
 `conjugate` is the specification `a.mapSame Conjugate.conj`; its code `conjugateImpl` returns `a`
 itself on a real type (`conjugate_eq_conjugateImpl`).
+
+The wrappers `matmul?`, `matmulND?`, `tensordot?`, … are compositions of these specifications. They
+are exposed, so that the kernel evaluates them (`NumericTests/DecideLinalg.lean`).
 -/
 
 public section
@@ -314,7 +317,7 @@ theorem eq_of_splitLast2? : {s A : Shape} → {p n : Nat} → splitLast2? s = so
   | [_], _, _, _, h => by simp [splitLast2?] at h
 
 /-- `matmul` of two arrays with at least two axes each, or `none` if the shapes do not fit. -/
-def matmulND? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
+@[expose] def matmulND? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
   match ha : splitLast2? a.shape, hb : splitLast2? b.shape with
   | some (A, p, n), some (B, n', q) =>
     if hn : n' = n then
@@ -328,7 +331,7 @@ def matmulND? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray �
 /-- The array API's `matmul`, or `none` if the shapes do not fit. A 1-dimensional first argument is
 a row vector and a 1-dimensional second argument is a column vector; the corresponding axis is then
 removed from the result. -/
-def matmul? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
+@[expose] def matmul? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
   match a.shape, b.shape with
   | [n], [n'] => do
     let c ← matmulND? (← a.reshape? [1, (n : Int)]) (← b.reshape? [(n' : Int), 1])
@@ -342,7 +345,7 @@ def matmul? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α)
   | _, _ => matmulND? a b
 
 /-- The array API's `matmul`. Panics if the shapes do not fit. -/
-def matmul [Add α] [Mul α] [Zero α] (a b : NDArray α) : NDArray α :=
+@[expose] def matmul [Add α] [Mul α] [Zero α] (a b : NDArray α) : NDArray α :=
   match a.matmul? b with
   | some c => c
   | none => panic! s!"matmul: shapes {a.shape} and {b.shape} do not fit"
@@ -364,13 +367,13 @@ theorem tdShape_right (b : NDArray α) (n : Nat) : b.shape = tdContracted b n ++
   (List.take_append_drop n b.shape).symm
 
 /-- The first factor of `tensordot`, as a matrix: free coordinates by contracted coordinates. -/
-def tdLeft (a b : NDArray α) (n : Nat) (h : a.shape.drop (a.ndim - n) = b.shape.take n) :
+@[expose] def tdLeft (a b : NDArray α) (n : Nat) (h : a.shape.drop (a.ndim - n) = b.shape.take n) :
     NDArray α :=
   a.reshape [Shape.size (tdFree1 a n), Shape.size (tdContracted b n)]
     (by rw [tdShape_left a b n h, size_append]; simp)
 
 /-- The second factor of `tensordot`, as a matrix: contracted coordinates by free coordinates. -/
-def tdRight (b : NDArray α) (n : Nat) : NDArray α :=
+@[expose] def tdRight (b : NDArray α) (n : Nat) : NDArray α :=
   b.reshape [Shape.size (tdContracted b n), Shape.size (tdFree2 b n)]
     (by rw [tdShape_right b n, size_append]; simp)
 
@@ -381,7 +384,7 @@ theorem shape_tdRight (b : NDArray α) (n : Nat) :
     (tdRight b n).shape = [] ++ [Shape.size (tdContracted b n), Shape.size (tdFree2 b n)] := by rfl
 
 /-- `tensordot` when the contracted axes fit: a matrix product of the reshaped factors. -/
-def tensordotCore [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat)
+@[expose] def tensordotCore [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat)
     (h : a.shape.drop (a.ndim - n) = b.shape.take n) : NDArray α :=
   (matmulCore (tdLeft a b n h) (tdRight b n) [] [] [] _ _ _ (shape_tdLeft a b n h)
     (shape_tdRight b n) (broadcastShapes_self [])).reshape (tdFree1 a n ++ tdFree2 b n)
@@ -391,13 +394,14 @@ def tensordotCore [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat)
 have the same lengths. The entry at `i ++ j` (free coordinates of `a`, then of `b`) is the sum of
 `a[i ++ k] * b[k ++ j]` over the contracted multi-indices `k`, in row-major order, accumulated from
 `0` (`getElem_tensordot`). It runs as a matrix product. Returns `none` if the axes do not fit. -/
-def tensordot? [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat) : Option (NDArray α) :=
+@[expose] def tensordot? [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat) :
+    Option (NDArray α) :=
   if h : a.shape.drop (a.ndim - n) = b.shape.take n then
     some (tensordotCore a b n h)
   else none
 
 /-- The array API's `tensordot` with an integer `axes`. Panics if the axes do not fit. -/
-def tensordot [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat := 2) : NDArray α :=
+@[expose] def tensordot [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat := 2) : NDArray α :=
   match a.tensordot? b n with
   | some c => c
   | none => panic! s!"tensordot: shapes {a.shape} and {b.shape} do not fit for {n} axes"

@@ -12,7 +12,12 @@ import Numeric
 
 The products and the creation functions whose code is a `*Impl` twin are specifications that the
 kernel evaluates (`AGENTS.md`, "Specifications with a `@[csimp]` twin"). These checks evaluate them
-by `decide +kernel` on small integer arrays, as `NumericTests/Decide.lean` does.
+by `decide +kernel` on small integer arrays, as `NumericTests/Decide.lean` does, then the exposed
+compositions of them: `matmul?`, `tensordot?`, `dot?`, `inner?`, `vecdot?`, `meshgrid`, `tril?`, ….
+
+Some compositions evaluate only in part: the vector cases of `matmul?` go through `reshape?`, `vdot?`
+through `ravel`, the 0-dimensional cases of `dot?` and `inner?` through `zipWith?`, none of which is
+exposed; the length of `arange?` is computed with `Float.ceil`, which the kernel does not evaluate.
 -/
 
 open Numeric
@@ -130,5 +135,101 @@ example : a33.triu 1 (by decide) = NDArray.ofArray [3, 3] #[0, 2, 3, 0, 0, 6, 0,
 -- Every matrix of a stack.
 example : c212.tril (-1) (by decide) = NDArray.ofArray [2, 1, 2] #[0, 0, 0, 0] rfl := by
   decide +kernel
+
+/-! ### Products and contractions -/
+
+/-- `[1, 0, -1]`. -/
+def v3 : NDArray Int := NDArray.ofArray [3] #[1, 0, -1] rfl
+
+example : a23.matmul? b32 = some (NDArray.ofArray [2, 2] #[8, 7, 17, 16] rfl) := by decide +kernel
+
+example : a23.matmul b32 = NDArray.ofArray [2, 2] #[8, 7, 17, 16] rfl := by decide +kernel
+
+-- A stack of two `1 × 2` matrices by a `2 × 3` matrix, broadcast along the batch axis.
+example : c212.matmul? (NDArray.ofArray [2, 3] #[1, 0, 2, 0, 1, 1] rfl) =
+    some (NDArray.ofArray [2, 1, 3] #[1, 2, 4, 3, 4, 10] rfl) := by decide +kernel
+
+-- The inner lengths `3` and `2` differ.
+example : a23.matmul? a23 = none := by decide +kernel
+
+example : a23.matmulND? b32 = some (NDArray.ofArray [2, 2] #[8, 7, 17, 16] rfl) := by
+  decide +kernel
+
+-- One axis: the matrix product.
+example : a23.tensordot? b32 1 = some (NDArray.ofArray [2, 2] #[8, 7, 17, 16] rfl) := by
+  decide +kernel
+
+-- Two axes, the default: the sum of the products of the entries.
+example : a23.tensordot a23 = NDArray.ofArray [] #[91] rfl := by decide +kernel
+
+example : a23.tensordot? b32 2 = none := by decide +kernel
+
+-- The axes `0, 1` of `a23` with the axes `1, 0` of `b32`: the trace of their matrix product.
+example : a23.tensordotAxes! b32 [0, 1] [1, 0] = NDArray.ofArray [] #[24] rfl := by decide +kernel
+
+example : a23.dot? b32 = some (NDArray.ofArray [2, 2] #[8, 7, 17, 16] rfl) := by decide +kernel
+
+-- A matrix and a vector: the sum over the last axis of `a23` and the only axis of `v3`.
+example : a23.dot? v3 = some (NDArray.ofArray [2] #[-2, -2] rfl) := by decide +kernel
+
+-- The sums over the last axes: the products of the rows.
+example : a23.inner? a23 = some (NDArray.ofArray [2, 2] #[14, 32, 32, 77] rfl) := by
+  decide +kernel
+
+example : a23.inner? b32 = none := by decide +kernel
+
+example : a23.vecdot? a23 = some (NDArray.ofArray [2] #[14, 77] rfl) := by decide +kernel
+
+example : a23.vecdot? v3 = some (NDArray.ofArray [2] #[-2, -2] rfl) := by decide +kernel
+
+/-! ### Creation functions -/
+
+example : (NDArray.identity 3 : NDArray Int) =
+    NDArray.ofArray [3, 3] #[1, 0, 0, 0, 1, 0, 0, 0, 1] rfl := by decide +kernel
+
+example : (NDArray.empty [2] : NDArray Int) = NDArray.ofArray [2] #[0, 0] rfl := by decide +kernel
+
+example : a23.emptyLike = NDArray.ofArray [2, 3] #[0, 0, 0, 0, 0, 0] rfl := by decide +kernel
+
+example : a23.zerosLike = NDArray.ofArray [2, 3] #[0, 0, 0, 0, 0, 0] rfl := by decide +kernel
+
+example : a23.onesLike = NDArray.ofArray [2, 3] #[1, 1, 1, 1, 1, 1] rfl := by decide +kernel
+
+-- The type of the entries is that of the value.
+example : a23.fullLike (7 : Nat) = NDArray.ofArray [2, 3] #[7, 7, 7, 7, 7, 7] rfl := by
+  decide +kernel
+
+/-- `[1, 2]`. -/
+def x2 : NDArray Int := NDArray.ofArray [2] #[1, 2] rfl
+
+/-- `[3, 4, 5]`. -/
+def y3 : NDArray Int := NDArray.ofArray [3] #[3, 4, 5] rfl
+
+-- The indexing `xy` swaps the first two axes.
+example : NDArray.meshgrid [x2, y3] = [NDArray.ofArray [3, 2] #[1, 2, 1, 2, 1, 2] rfl,
+    NDArray.ofArray [3, 2] #[3, 3, 4, 4, 5, 5] rfl] := by decide +kernel
+
+example : NDArray.meshgrid [x2, y3] .ij = [NDArray.ofArray [2, 3] #[1, 1, 1, 2, 2, 2] rfl,
+    NDArray.ofArray [2, 3] #[3, 4, 5, 3, 4, 5] rfl] := by decide +kernel
+
+example : a23.tril? = some (NDArray.ofArray [2, 3] #[1, 0, 0, 4, 5, 0] rfl) := by decide +kernel
+
+example : a23.triu! 1 = NDArray.ofArray [2, 3] #[0, 2, 3, 0, 0, 6] rfl := by decide +kernel
+
+-- A vector is broadcast to a square matrix.
+example : y3.triu? = some (NDArray.ofArray [3, 3] #[3, 4, 5, 0, 4, 5, 0, 0, 5] rfl) := by
+  decide +kernel
+
+-- A 0-dimensional array has no matrix: NumPy raises.
+example : (NDArray.scalar 1 : NDArray Int).tril? = none := by decide +kernel
+
+-- `arange?` computes its length with floats (`arangeLengthInt?`), except for an empty range or a
+-- zero step.
+example : (NDArray.arange? 3 3 : Option (NDArray Int64)) = some (NDArray.ofArray [0] #[] rfl) := by
+  decide +kernel
+
+example : (NDArray.arange? 3 7 0 : Option (NDArray Int64)) = none := by decide +kernel
+
+example : (NDArray.arangeFloat? 3 7 0 : Option (NDArray Float)) = none := by decide +kernel
 
 end NumericTests.DecideLinalg

@@ -26,7 +26,8 @@ The array API's creation functions that are not in `Numeric.NDArray.Basic`:
 `arangeFill`, `linspace`, `geomspace?`, `spreadAlong` (the arrays of `meshgrid`), `tril` and
 `triu` are specifications: `ofFn` with each entry the floating-point expression that the code
 computes. Their code is a `*Impl` twin (buffer loops, with the quantities shared by all entries
-computed once), which a `@[csimp]` theorem substitutes in compiled code.
+computed once), which a `@[csimp]` theorem substitutes in compiled code. The other functions are
+compositions of specifications, exposed so that the kernel evaluates them.
 
 The properties are in `Numeric.Spec.NDArray.Creation`.
 -/
@@ -216,22 +217,22 @@ variable {α : Type u} {β : Type v} [Storage α] [Storage β]
 
 /-- The array of shape `s` all of whose entries are `0`. NumPy's `empty` leaves the entries
 unspecified, as uninitialized memory; Lean has none, and this function fills them with zeros. -/
-def empty [Zero α] (s : Shape) : NDArray α := full s 0
+@[expose] def empty [Zero α] (s : Shape) : NDArray α := full s 0
 
 /-- The array of the shape of `a` all of whose entries are `0`. NumPy's `empty_like` leaves the
 entries unspecified, as uninitialized memory; Lean has none, and this function fills them with
 zeros. -/
-def emptyLike [Zero α] (a : NDArray α) : NDArray α := full a.shape 0
+@[expose] def emptyLike [Zero α] (a : NDArray α) : NDArray α := full a.shape 0
 
 /-- The array of the shape of `a` all of whose entries are `x`, as NumPy's `full_like`. Its type of
 entries is that of `x`, which plays the role of NumPy's `dtype` argument. -/
-def fullLike (a : NDArray α) (x : β) : NDArray β := full a.shape x
+@[expose] def fullLike (a : NDArray α) (x : β) : NDArray β := full a.shape x
 
 /-- The array of the shape of `a` all of whose entries are `0`, as NumPy's `zeros_like`. -/
-def zerosLike [Zero α] (a : NDArray α) : NDArray α := full a.shape 0
+@[expose] def zerosLike [Zero α] (a : NDArray α) : NDArray α := full a.shape 0
 
 /-- The array of the shape of `a` all of whose entries are `1`, as NumPy's `ones_like`. -/
-def onesLike [One α] (a : NDArray α) : NDArray α := full a.shape 1
+@[expose] def onesLike [One α] (a : NDArray α) : NDArray α := full a.shape 1
 
 /-! ### `arange` -/
 
@@ -281,7 +282,7 @@ NumPy converts `start` and `start + step` to `float32` through `float64`, which 
 function rounds once (`Int64.toFloat32`). The results differ only for some integers beyond `2 ^ 53`.
 NumPy also rejects a `start` or `start + step` out of the range of a smaller integer type, where this
 function wraps around. -/
-@[specialize] def arange? {α : Type} [Storage α] [CastTarget α] [Add α] [Sub α] [Mul α]
+@[expose, specialize] def arange? {α : Type} [Storage α] [CastTarget α] [Add α] [Sub α] [Mul α]
     (start stop : Int) (step : Int := 1) : Option (NDArray α) :=
   (arangeLengthInt? start stop step).map fun n =>
     arangeFill castIdx n (CastTarget.ofInt64 (Int64.ofInt start))
@@ -289,7 +290,7 @@ function wraps around. -/
 
 /-- NumPy's `arange(start, stop, step)` for integer arguments (`arange?`). Panics where NumPy
 raises. -/
-@[specialize] def arange! {α : Type} [Storage α] [CastTarget α] [Add α] [Sub α] [Mul α]
+@[expose, specialize] def arange! {α : Type} [Storage α] [CastTarget α] [Add α] [Sub α] [Mul α]
     (start stop : Int) (step : Int := 1) : NDArray α :=
   getOrPanic (arange? start stop step) "arange: zero step, or arguments out of range"
 
@@ -302,14 +303,14 @@ NumPy raises: for `step = 0`, for a NaN or an infinite length.
 Integer arguments mixed with floating-point ones are converted to floats first, as Python does in
 `stop - start`. NumPy computes `start + step` exactly when both are integers: the results differ
 only for integers beyond `2 ^ 53`. -/
-@[specialize] def arangeFloat? {α : Type} [Storage α] [CastTarget α] [Add α] [Sub α] [Mul α]
+@[expose, specialize] def arangeFloat? {α : Type} [Storage α] [CastTarget α] [Add α] [Sub α] [Mul α]
     (start stop : Float) (step : Float := 1) : Option (NDArray α) :=
   (arangeLengthFloat? start stop step).map fun n =>
     arangeFill castIdx n (CastTarget.ofFloat start) (CastTarget.ofFloat (start + step))
 
 /-- NumPy's `arange(start, stop, step)` for floating-point arguments (`arangeFloat?`). Panics where
 NumPy raises. -/
-@[specialize] def arangeFloat! {α : Type} [Storage α] [CastTarget α] [Add α] [Sub α] [Mul α]
+@[expose, specialize] def arangeFloat! {α : Type} [Storage α] [CastTarget α] [Add α] [Sub α] [Mul α]
     (start stop : Float) (step : Float := 1) : NDArray α :=
   getOrPanic (arangeFloat? start stop step) "arange: zero step, or invalid length"
 
@@ -432,8 +433,8 @@ theorem getElem_linspaceImpl {γ : Type} [Storage γ] [CastTarget γ] [Add γ] [
 
 /-- NumPy's `logspace(start, stop, num, endpoint, base)`: `base` to the powers `linspace start stop`,
 with C's `pow` (as NumPy's `power` on `float64`). -/
-def logspace (start stop : Float) (num : Nat) (endpoint : Bool := true) (base : Float := 10) :
-    NDArray Float :=
+@[expose] def logspace (start stop : Float) (num : Nat) (endpoint : Bool := true)
+    (base : Float := 10) : NDArray Float :=
   (linspace start stop num endpoint).map (Float.pow base)
 
 @[simp] theorem shape_logspace (start stop : Float) (num : Nat) (endpoint : Bool) (base : Float) :
@@ -555,7 +556,7 @@ theorem ofArray_geomspace (L : Array Float) {n : Nat} (hn : L.size = n) (endpoin
     rfl
 
 /-- NumPy's `identity(n)`: the `n × n` identity matrix. -/
-def identity [Zero α] [One α] (n : Nat) : NDArray α := eye n n 0
+@[expose] def identity [Zero α] [One α] (n : Nat) : NDArray α := eye n n 0
 
 /-! ### `meshgrid` -/
 
@@ -659,7 +660,7 @@ theorem getElem_spreadAlongImpl (x : NDArray α) (t : Shape) (ax : Nat) (hax : a
 `meshShape ix (xs.map (·.shape.size))`, in which the input `k` is spread along the axis
 `meshAxis ix xs.length k`. As in NumPy, an input with several axes is read as its flattened entries;
 the array API asks for 1-dimensional inputs. -/
-def meshgrid (xs : List (NDArray α)) (ix : MeshIndexing := .xy) : List (NDArray α) :=
+@[expose] def meshgrid (xs : List (NDArray α)) (ix : MeshIndexing := .xy) : List (NDArray α) :=
   List.ofFn fun k : Fin xs.length =>
     spreadAlong xs[k] (meshShape ix (xs.map (·.shape.size))) (meshAxis ix xs.length k)
       (by simpa using meshAxis_lt (ix := ix) (ns := xs.map (·.shape.size)) (by simp))
@@ -805,7 +806,7 @@ theorem broadcastsTo_square {s : Shape} (h : s.length = 1) :
 /-- NumPy's `tril(a, k)`. For a 1-dimensional array of length `n`, NumPy applies the mask to `a`
 broadcast to the shape `[n, n]`, as this function does; the array API asks for at least two axes.
 Returns `none` for a 0-dimensional array, which NumPy rejects. -/
-def tril? [Zero α] (a : NDArray α) (k : Int := 0) : Option (NDArray α) :=
+@[expose] def tril? [Zero α] (a : NDArray α) (k : Int := 0) : Option (NDArray α) :=
   if h : 2 ≤ a.ndim then some (a.tril k h)
   else if h1 : a.ndim = 1 then
     some ((a.broadcastTo [a.shape.getD 0 0, a.shape.getD 0 0] (broadcastsTo_square h1)).tril k
@@ -813,13 +814,13 @@ def tril? [Zero α] (a : NDArray α) (k : Int := 0) : Option (NDArray α) :=
   else none
 
 /-- NumPy's `tril(a, k)` (`tril?`). Panics for a 0-dimensional array, which NumPy rejects. -/
-def tril! [Zero α] (a : NDArray α) (k : Int := 0) : NDArray α :=
+@[expose] def tril! [Zero α] (a : NDArray α) (k : Int := 0) : NDArray α :=
   getOrPanic (a.tril? k) "tril: the array has no axis"
 
 /-- NumPy's `triu(a, k)`. For a 1-dimensional array of length `n`, NumPy applies the mask to `a`
 broadcast to the shape `[n, n]`, as this function does; the array API asks for at least two axes.
 Returns `none` for a 0-dimensional array, which NumPy rejects. -/
-def triu? [Zero α] (a : NDArray α) (k : Int := 0) : Option (NDArray α) :=
+@[expose] def triu? [Zero α] (a : NDArray α) (k : Int := 0) : Option (NDArray α) :=
   if h : 2 ≤ a.ndim then some (a.triu k h)
   else if h1 : a.ndim = 1 then
     some ((a.broadcastTo [a.shape.getD 0 0, a.shape.getD 0 0] (broadcastsTo_square h1)).triu k
@@ -827,7 +828,7 @@ def triu? [Zero α] (a : NDArray α) (k : Int := 0) : Option (NDArray α) :=
   else none
 
 /-- NumPy's `triu(a, k)` (`triu?`). Panics for a 0-dimensional array, which NumPy rejects. -/
-def triu! [Zero α] (a : NDArray α) (k : Int := 0) : NDArray α :=
+@[expose] def triu! [Zero α] (a : NDArray α) (k : Int := 0) : NDArray α :=
   getOrPanic (a.triu? k) "triu: the array has no axis"
 
 end NDArray

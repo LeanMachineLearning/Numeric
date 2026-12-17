@@ -238,25 +238,25 @@ namespace NDArray
 variable {α : Type u} [Storage α]
 
 /-- NumPy's `dot(a, b)`. `none` where NumPy raises: the summed axes have different lengths. -/
-def dot? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
+@[expose] def dot? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
   if a.ndim = 0 ∨ b.ndim = 0 then zipWith? (· * ·) a b
   else if b.ndim = 1 then tensordotAxes? a b [-1] [0]
   else tensordotAxes? a b [-1] [-2]
 
 /-- NumPy's `inner(a, b)`. `none` where NumPy raises: the last axes have different lengths. -/
-def inner? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
+@[expose] def inner? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
   if a.ndim = 0 ∨ b.ndim = 0 then zipWith? (· * ·) a b
   else tensordotAxes? a b [-1] [-1]
 
 /-- `vdot` without the conjugation: the sum of the products of the entries of `a` and `b` in
 row-major order. `none` if the arrays have different sizes. -/
-def vdotCore? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
+@[expose] def vdotCore? [Add α] [Mul α] [Zero α] (a b : NDArray α) : Option (NDArray α) :=
   if a.shape.size = b.shape.size then tensordotAxes? a.ravel b.ravel [0] [0] else none
 
 /-- NumPy's `vdot(a, b)`: the sum of the products of the conjugates of the entries of `a` with the
 entries of `b`, in row-major order. `none` if the arrays have different sizes. On real entries the
 conjugation does nothing. -/
-def vdot? [Add α] [Mul α] [Zero α] [Conjugate α] (a b : NDArray α) : Option (NDArray α) :=
+@[expose] def vdot? [Add α] [Mul α] [Zero α] [Conjugate α] (a b : NDArray α) : Option (NDArray α) :=
   vdotCore? a.conjugate b
 
 /-- The multi-index of `a` read by `kron` at `j`: the quotients of `j` by the padded shape of `b`,

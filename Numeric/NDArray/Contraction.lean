@@ -97,7 +97,7 @@ of `b` to the front, as NumPy does, and multiplies the matrices of the reshaped 
     · rfl
 
 /-- NumPy's `tensordot` with lists of axes, as `tensordotAxes?`. Panics if the axes do not fit. -/
-def tensordotAxes! [Add α] [Mul α] [Zero α] (a b : NDArray α) (axesA axesB : List Int) :
+@[expose] def tensordotAxes! [Add α] [Mul α] [Zero α] (a b : NDArray α) (axesA axesB : List Int) :
     NDArray α :=
   match a.tensordotAxes? b axesA axesB with
   | some c => c
@@ -155,7 +155,7 @@ runs as a batched matrix product of rows by columns. -/
 /-- The array API's `vecdot`, as NumPy's: the sum of the products of the conjugates of the entries
 of `a` with the entries of `b` along `axis` (the last one by default), whose lengths must agree, the
 other axes broadcasting together. On real entries the conjugation does nothing. -/
-def vecdot? [Add α] [Mul α] [Zero α] [Conjugate α] (a b : NDArray α) (axis : Int := -1) :
+@[expose] def vecdot? [Add α] [Mul α] [Zero α] [Conjugate α] (a b : NDArray α) (axis : Int := -1) :
     Option (NDArray α) :=
   vecdotCore? a.conjugate b axis
 
