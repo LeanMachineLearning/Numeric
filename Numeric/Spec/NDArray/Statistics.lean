@@ -60,7 +60,9 @@ them.
 These are specified as folds in a fixed order, which matters for floating-point numbers:
 `getElem_mean` (`meanAll` of the fiber), `getElem_var` (`varAll`), `getElem_std`,
 `getElem_cumulative` (the fold of the prefix of the line through `j`), `getElem_cumulativeSum`,
-`getElem_cumulativeProd`, and `cumulative?_eq`, `isSome_cumulative?` for the `?` versions.
+`getElem_cumulativeProd`, and `cumulative?_eq`, `isSome_cumulative?` for the `?` versions;
+`cumulative?_eq_atLeast1d` with `getElem_atLeast1d_of_ndim_eq_zero` cover 0-dimensional arrays,
+which NumPy's accumulations treat as 1-dimensional.
 -/
 
 public section
@@ -2014,6 +2016,38 @@ theorem cumulative?_eq (f : α → α → α) (init : α) (a : NDArray α) {axis
     have hk' : k < a.atLeast1d.ndim := by rw [e]; exact hk
     simp only [hk', ↓reduceDIte, Option.some.injEq]
     congr 1 <;> simp [e]
+
+/-- The entry of `atLeast1d` of a 0-dimensional array is its only entry. -/
+theorem getElem_atLeast1d_of_ndim_eq_zero (a : NDArray α) (h : a.ndim = 0) (j : List Nat)
+    (hj : InBounds j a.atLeast1d.shape) :
+    a.atLeast1d[j] = a[([] : List Nat)]'(show InBounds [] a.shape by
+      rw [List.eq_nil_of_length_eq_zero h]; trivial) := by
+  have e : a.atLeast1d = a.reshape [1] (by simp [List.eq_nil_of_length_eq_zero h]) := by
+    simp [atLeast1d, h]
+  rw [getElem_of_eq e, getElem_reshape]
+  apply getElem_congr
+  have hs : a.shape = [] := List.eq_nil_of_length_eq_zero h
+  generalize a.shape = s at hs ⊢
+  subst hs
+  rfl
+
+/-- `cumulative?` along a valid axis of `a.atLeast1d` (the array, made 1-dimensional if it is
+0-dimensional) is `cumulative` of `a.atLeast1d`. With `getElem_cumulative` and
+`getElem_atLeast1d_of_ndim_eq_zero`, this also describes the 0-dimensional case. -/
+theorem cumulative?_eq_atLeast1d (f : α → α → α) (init : α) (a : NDArray α) {axis : Option Int}
+    {k : Nat} (h : cumulativeAxis? a.atLeast1d.ndim axis = some k) (hk : k < a.atLeast1d.ndim)
+    (includeInitial : Bool) :
+    a.cumulative? f init axis includeInitial =
+      some (a.atLeast1d.cumulative f init k hk includeInitial) := by
+  unfold cumulative?
+  split
+  · rename_i h'
+    rw [h] at h'
+    cases h'
+  · rename_i k' h'
+    rw [h] at h'
+    cases h'
+    simp only [hk, ↓reduceDIte]
 
 theorem ndim_atLeast1d (a : NDArray α) : a.atLeast1d.ndim = Nat.max a.ndim 1 := by
   unfold atLeast1d

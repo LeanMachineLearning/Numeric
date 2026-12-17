@@ -28,9 +28,12 @@ order), which hold for the integer types, `Bool`, `Float` and `Float32`.
   `isFirstNanMax_getElem_nanargmax?`: in a fiber with a number above `-∞`, the entry is the first
   position of a maximum of the numbers of the fiber (`IsFirstNanMax`); the same for `nanargmin?`.
 * `ptp?`: `isSome_ptp?`, `shape_ptp?`, `getElem_ptp?` (the maximum minus the minimum of the fiber).
-* `nanmean?_eq`, `nansum?_eq`, `nanprod?_eq`, `nancumsum?_none`, `nancumsum?_some`: the other
-  functions as reductions of the array with its NaNs replaced, described by the theorems of
-  `Numeric.Spec.NDArray.Statistics` and `Numeric.Spec.AnyReduce`.
+* `getElem_nanmean?`: the entry of `nanmean?` is `NanMeanOps.meanOf` of the fiber (the mean of its
+  entries that are not NaN, in order).
+* `nansum?_eq`, `nanprod?_eq`, `nancumsum?_none`, `nancumsum?_some`, `nancumprod?_none`,
+  `nancumprod?_some`: these functions are the reductions and accumulations of the array with its NaNs
+  replaced, described by the theorems of `Numeric.Spec.AnyReduce` and
+  `Numeric.Spec.NDArray.Statistics`.
 -/
 
 public section
@@ -736,6 +739,27 @@ theorem nanmean?_eq {β : Type} [Storage β] [NanMeanOps α β] (a : NDArray α)
     subst this
     rfl
 
+/-- The shape of the result of `nanmean?`: the shape of `a` without the reduced axes, or with axes of
+length `1` in their place with `keepdims`. -/
+theorem shape_nanmean? {β : Type} [Storage β] [NanMeanOps α β] (a : NDArray α)
+    {axis : Option (List Int)} {keepdims : Bool} {m : List Bool} (h : axisMask a.ndim axis = some m)
+    {r : NDArray β} (hr : a.nanmean? axis keepdims = some r) :
+    r.shape = reduceShape m a.shape keepdims := by
+  rw [nanmean?_eq a h] at hr
+  rw [← Option.some.inj hr, shape_reduce]
+
+/-- The entry of `nanmean?` at `j` is NumPy's `nanmean` of the entries of the fiber of `j`, in
+row-major order (`NanMeanOps.meanOf`: for floats, the sum of the entries that are not NaN, from `0`
+in order, divided by their number). -/
+theorem getElem_nanmean? {β : Type} [Storage β] [NanMeanOps α β] (a : NDArray α)
+    {axis : Option (List Int)} {keepdims : Bool} {m : List Bool} (h : axisMask a.ndim axis = some m)
+    {r : NDArray β} (hr : a.nanmean? axis keepdims = some r) (j : List Nat)
+    (hj : InBounds j r.shape) :
+    r[j] = NanMeanOps.meanOf (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
+      (inBounds_reduceKept (shape_nanmean? a h hr ▸ hj))).toList := by
+  rw [nanmean?_eq a h] at hr
+  rw [getElem_of_eq (Option.some.inj hr).symm, getElem_reduce]
+
 /-- `ptp` is the maximum minus the minimum. -/
 theorem ptp?_eq [LT α] [DecidableLT α] [BEq α] [Inhabited α] [Sub α] (a : NDArray α)
     (axis : Option (List Int)) (keepdims : Bool) :
@@ -828,6 +852,18 @@ theorem nancumsum?_none (a : AnyNDArray) (dtype : Option DType) :
 
 theorem nancumsum?_some (a : AnyNDArray) (k : Int) (dtype : Option DType) :
     a.nancumsum? (some k) dtype = (a.replaceNaN 0).cumulativeSum? (some k) false dtype := by
+  rfl
+
+/-- Without an axis, `nancumprod?` is the cumulative product of the flattened array with its NaNs
+replaced by `1`. -/
+theorem nancumprod?_none (a : AnyNDArray) (dtype : Option DType) :
+    a.nancumprod? none dtype = (a.replaceNaN 1).flatten.cumulativeProd? (some 0) false dtype := by
+  rfl
+
+/-- Along an axis, `nancumprod?` is the cumulative product of the array with its NaNs replaced by
+`1`. -/
+theorem nancumprod?_some (a : AnyNDArray) (k : Int) (dtype : Option DType) :
+    a.nancumprod? (some k) dtype = (a.replaceNaN 1).cumulativeProd? (some k) false dtype := by
   rfl
 
 /-- Arrays of integers and booleans have no NaN to replace. -/
