@@ -278,6 +278,34 @@ theorem AxisSel.dot_source : {ops : List AxisSel} → {s : Shape} → {j : List 
   | .range _ _ _ :: _, _ :: _, [], _ :: _, _, hj, _ => by simp [outShape] at hj
   | .newaxis :: _, _, [], _, _, hj, _ => by simp [outShape] at hj
 
+/-- Whether a resolved index selects every entry in place: full slices only. -/
+@[expose] def AxisSel.isIdentity : List AxisSel → Shape → Bool
+  | [], [] => true
+  | .range start step len :: ops, n :: s =>
+    start == 0 && step == 1 && len == n && AxisSel.isIdentity ops s
+  | _, _ => false
+
+theorem AxisSel.outShape_of_isIdentity : {ops : List AxisSel} → {s : Shape} → isIdentity ops s = true →
+    outShape ops = s
+  | [], [], _ => rfl
+  | .range start step len :: ops, n :: s, h => by
+    simp only [isIdentity, Bool.and_eq_true, beq_iff_eq] at h
+    rw [outShape, h.1.2, outShape_of_isIdentity h.2]
+  | [], _ :: _, h | .index _ :: _, _, h | .newaxis :: _, _, h | .range _ _ _ :: _, [], h => by
+    simp [isIdentity] at h
+
+theorem AxisSel.source_of_isIdentity : {ops : List AxisSel} → {s : Shape} → isIdentity ops s = true →
+    {j : List Nat} → j.length = s.length → source ops j = j
+  | [], [], _, [], _ => rfl
+  | .range start step len :: ops, n :: s, h, x :: js, hj => by
+    simp only [isIdentity, Bool.and_eq_true, beq_iff_eq] at h
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hj
+    rw [source, h.1.1.1, h.1.1.2, source_of_isIdentity h.2 hj]
+    simp
+  | [], _ :: _, h, _, _ | .index _ :: _, _, h, _, _ | .newaxis :: _, _, h, _, _
+  | .range _ _ _ :: _, [], h, _, _ => by simp [isIdentity] at h
+  | [], [], _, _ :: _, hj | .range _ _ _ :: _, _ :: _, _, [], hj => by simp at hj
+
 /-- The number of input axes that a resolved index consumes. -/
 @[expose] def AxisSel.consumed : AxisSel → Nat
   | .index _ => 1
@@ -500,21 +528,38 @@ variable {α : Type u} [Storage α]
     NDArray α :=
   a.gather (AxisSel.outShape ops) (AxisSel.source ops) fun _ hj => AxisSel.inBounds_source h hj
 
-/-- `index` as an affine gather (a strided view, in NumPy's terms), computed row by row. -/
+/-- `index` as an affine gather (a strided view, in NumPy's terms), computed row by row, or `a`
+itself, without a copy, when `ops` selects every entry in place. -/
 @[specialize] def indexImpl (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) :
     NDArray α :=
-  a.gatherCert (AxisSel.outShape ops) (AxisSel.source ops) (fun _ hj => AxisSel.inBounds_source h hj)
-    (AxisSel.affine ops (cstrides a.shape)).1 (AxisSel.affine ops (cstrides a.shape)).2
-    (AxisSel.length_affine h (length_cstrides _)) fun _ hj => by
-      rw [flatIndex_eq_dot]
-      exact AxisSel.dot_source h hj (length_cstrides _)
+  if AxisSel.isIdentity ops a.shape then a
+  else
+    a.gatherCert (AxisSel.outShape ops) (AxisSel.source ops) (fun _ hj => AxisSel.inBounds_source h hj)
+      (AxisSel.affine ops (cstrides a.shape)).1 (AxisSel.affine ops (cstrides a.shape)).2
+      (AxisSel.length_affine h (length_cstrides _)) fun _ hj => by
+        rw [flatIndex_eq_dot]
+        exact AxisSel.dot_source h hj (length_cstrides _)
+
+/-- A resolved index that selects every entry in place selects `a`. -/
+theorem index_of_isIdentity (a : NDArray α) {ops : List AxisSel} (h : AxisSel.Valid ops a.shape)
+    (hi : AxisSel.isIdentity ops a.shape = true) : a.index ops h = a := by
+  apply NDArray.ext (by simp only [index, gather, shape_ofFn]; exact AxisSel.outShape_of_isIdentity hi)
+  intro j hj _
+  simp only [index, gather, getElem_ofFn]
+  refine getElem_congr (AxisSel.source_of_isIdentity hi ?_) _
+  rw [hj.length_eq]
+  simp only [index, gather, shape_ofFn, AxisSel.outShape_of_isIdentity hi]
 
 /-- The code of `index` computes `index`. -/
 @[csimp] theorem index_eq_indexImpl : @index = @indexImpl := by
   funext α _ a ops h
-  apply NDArray.ext (by simp only [index, indexImpl, gather, shape_ofFn]; exact (shape_gatherCert ..).symm)
+  unfold indexImpl
+  split
+  · rename_i hi
+    exact index_of_isIdentity a h hi
+  apply NDArray.ext (by simp only [index, gather, shape_ofFn]; exact (shape_gatherCert ..).symm)
   intro j _ _
-  simp only [index, indexImpl, gather, getElem_ofFn]
+  simp only [index, gather, getElem_ofFn]
   exact (getElem_gatherCert ..).symm
 
 /-- Basic indexing, as in the array API: the entries of `a` selected by `items`, or an error

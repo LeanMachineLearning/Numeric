@@ -49,6 +49,10 @@ example : a23.index [.index 1, .range 0 2 2] valid_index_one_step_two =
 example : a23.fillIndex [.index 1, .range 0 2 2] valid_index_one_step_two 0 =
     NDArray.ofArray [2, 3] #[1, 2, 3, 0, 5, 0] rfl := by decide +kernel
 
+-- `a23[:, :]` selects every entry in place.
+example : a23.index [.range 0 1 2, .range 0 1 3] ⟨fun _ _ => ⟨by lia, by lia⟩,
+    fun _ _ => ⟨by lia, by lia⟩, trivial⟩ = a23 := by decide +kernel
+
 /-! ### Advanced indexing: `takeAlongAxis` and boolean masks -/
 
 /-- `[[0, 2, 1], [-1, 0, 0]]`: indices along the last axis of `a23`, negative ones counting from the
@@ -101,5 +105,16 @@ example : a23.fillIndexArray (NDArray.ofArray [1] #[1] rfl) 0 (by decide) (by de
     NDArray.ofArray [2, 3] #[1, 2, 3, 0, 0, 0] rfl := by decide +kernel
 example : a23.fillIndexArray j3 1 (by decide) (by decide +kernel) 0 =
     NDArray.ofArray [2, 3] #[0, 2, 0, 0, 5, 0] rfl := by decide +kernel
+
+/-! ### Indexing with several arrays: `takeAxes` -/
+
+-- `a23[:, [2, -3]]`: one index array along axis `1`.
+example : a23.takeAxes 1 [NDArray.ofArray [2] #[2, -3] rfl] [2] (by decide) (by decide)
+    (by decide +kernel) = NDArray.ofArray [2, 2] #[3, 1, 6, 4] rfl := by decide +kernel
+
+-- `a23[[1, 0], [[0], [2]]]`: two index arrays, broadcast together to the shape `[2, 2]`.
+example : a23.takeAxes 0 [NDArray.ofArray [2] #[1, 0] rfl, NDArray.ofArray [2, 1] #[0, 2] rfl]
+    [2, 2] (by decide) (by decide) (by decide +kernel) =
+    NDArray.ofArray [2, 2] #[4, 1, 6, 3] rfl := by decide +kernel
 
 end NumericTests.DecideIndexing
