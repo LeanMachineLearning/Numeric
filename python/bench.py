@@ -94,6 +94,14 @@ def main():
         "concat along axis 0": lambda: np.concat([m, m], axis=0).sum(),
         "take 1000 rows": lambda: np.take(m, idx, axis=0).sum(),
         "sort along axis 1": lambda: np.sort(m, axis=1).sum(),
+        "arange (float)": lambda: np.arange(0.0, r * r, 1.0).sum(),
+        "linspace": lambda: np.linspace(0.0, 1.0, r * r).sum(),
+        "meshgrid (two vectors)": lambda: sum(g.sum() for g in np.meshgrid(v, v)),
+        "tril": lambda: np.tril(m).sum(),
+        "diff along axis 0": lambda: np.diff(m, axis=0).sum(),
+        "diff along axis 1": lambda: np.diff(m, axis=1).sum(),
+        "broadcast_arrays (column, row)": lambda: sum(
+            g.sum() for g in np.broadcast_arrays(v.reshape(r, 1), v.reshape(1, r))),
     }
     out = subprocess.run([BENCH, str(args.n)], capture_output=True, text=True, check=True).stdout
     rows = []

@@ -61,3 +61,14 @@ def main (args : List String) : IO Unit := do
   time "concat along axis 0" reps fun _ => (NDArray.concat! [m, m] (some 0)).foldl (· + ·) 0
   time "take 1000 rows" reps fun _ => (m.take! idx (some 0)).foldl (· + ·) 0
   time "sort along axis 1" reps fun _ => (m.sort! (some 1)).foldl (· + ·) 0
+  time "arange (float)" reps fun _ =>
+    (NDArray.arangeFloat! 0 (r * r).toFloat 1 : NDArray Float).foldl (· + ·) 0
+  time "linspace" reps fun _ => (NDArray.linspace (0 : Float) 1 (r * r)).foldl (· + ·) 0
+  time "meshgrid (two vectors)" reps fun _ =>
+    (NDArray.meshgrid [v, v]).foldl (fun acc g => g.foldl (· + ·) acc) 0
+  time "tril" reps fun _ => (m.tril! 0).foldl (· + ·) 0
+  time "diff along axis 0" reps fun _ => (m.diff! 1 0).foldl (· + ·) 0
+  time "diff along axis 1" reps fun _ => (m.diff! 1 1).foldl (· + ·) 0
+  time "broadcast_arrays (column, row)" reps fun _ =>
+    (NDArray.broadcastArrays! [(v.reshape? [r, 1]).get!, (v.reshape? [1, r]).get!]).foldl
+      (fun acc g => g.foldl (· + ·) acc) 0

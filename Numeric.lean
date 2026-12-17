@@ -23,6 +23,8 @@ public import Numeric.NDArray.Sort
 public import Numeric.NDArray.Search
 public import Numeric.NDArray.Set
 public import Numeric.NDArray.AdvancedIndex
+public import Numeric.NDArray.Creation
+public import Numeric.NDArray.Utility
 public import Numeric.DType
 public import Numeric.Promotion
 public import Numeric.Cast
@@ -38,6 +40,7 @@ public import Numeric.Spec.NDArray.AdvancedIndex
 public import Numeric.Spec.NDArray.Affine
 public import Numeric.Spec.NDArray.Basic
 public import Numeric.Spec.NDArray.Broadcast
+public import Numeric.Spec.NDArray.Creation
 public import Numeric.Spec.NDArray.Elementwise
 public import Numeric.Spec.NDArray.Index
 public import Numeric.Spec.NDArray.Join
@@ -48,6 +51,7 @@ public import Numeric.Spec.NDArray.Search
 public import Numeric.Spec.NDArray.Set
 public import Numeric.Spec.NDArray.Sort
 public import Numeric.Spec.NDArray.Statistics
+public import Numeric.Spec.NDArray.Utility
 public import Numeric.Spec.Promotion
 public import Numeric.Spec.Shape
 public import Numeric.Spec.Storage
