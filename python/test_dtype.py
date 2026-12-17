@@ -149,3 +149,20 @@ def test_iinfo(name):
         ii = np.iinfo(name)
         return np.array([ii.bits, ii.min, ii.max], dtype=ii.dtype)
     check("iinfo", [], [name], expected)
+
+
+KINDS = ["bool", "signed integer", "unsigned integer", "integral", "real floating",
+         "complex floating", "numeric"]
+
+
+@given(st.sampled_from(DTYPES), st.lists(st.one_of(st.sampled_from(KINDS), st.sampled_from(DTYPES)),
+                                         min_size=1, max_size=3))
+def test_isdtype(dt, kinds):
+    names = [k if isinstance(k, str) else np.dtype(k).name for k in kinds]
+    np_kinds = tuple(k if isinstance(k, str) else np.dtype(k) for k in kinds)
+    check("isdtype", [], [np.dtype(dt).name, ";".join(names)],
+          lambda: np.array(np.isdtype(np.dtype(dt), np_kinds)))
+
+
+def test_constants():
+    check("constants", [], [], lambda: np.array([np.e, np.inf, np.nan, np.pi]))

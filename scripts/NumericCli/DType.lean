@@ -12,6 +12,9 @@ numbers.
   file is the answer; for `can_cast`, a boolean.
 * `add_promote`, `sub_promote`, `mul_promote` and `div_promote` combine two arrays of any data types,
   as `np.add`, `np.subtract`, `np.multiply` and `np.divide`.
+* `isdtype OUT DTYPE KINDS` writes NumPy's `isdtype(DTYPE, KINDS)` as a 0-dimensional boolean
+  array, with the kinds separated by `;` (`numeric`, `real floating;int8`, …).
+* `constants OUT` writes `[e, inf, nan, pi]` as a float64 array.
 * `finfo OUT DTYPE` writes `[bits, eps, max, min, smallest_normal]` and `iinfo OUT DTYPE` writes
   `[bits, min, max]`, as 1-dimensional arrays of the data type of the `finfo` or `iinfo` object.
 * `real`, `imag`, `conj` and `complex_abs` act on complex arrays.
@@ -81,6 +84,16 @@ def ops : List Op := [
   promoting "sub_promote" AnyNDArray.sub?,
   promoting "mul_promote" AnyNDArray.mul?,
   promoting "div_promote" AnyNDArray.div?,
+  ⟨"isdtype", 0, fun out ins args => match ins, args with
+    | [], [dt, kinds] => do
+      let some dt := parseDType dt | reject s!"unknown data type {dt}"
+      let parsed := (kinds.splitOn ";").map DType.KindArg.ofName?
+      if parsed.any (·.isNone) then reject s!"unknown kind in {kinds}" else
+      write out (NDArray.scalar (dt.isdtype (parsed.filterMap id)))
+    | _, _ => reject "expected a data type and kinds separated by ';'"⟩,
+  ⟨"constants", 0, fun out ins args => match ins, args with
+    | [], [] => write out (NDArray.ofList1 [Constants.e, Constants.inf, Constants.nan, Constants.pi])
+    | _, _ => reject "expected no argument"⟩,
   ⟨"finfo", 0, fun out ins args => match ins, args with
     | [], [dt] => do
       let some dt := parseDType dt | reject s!"unknown data type {dt}"

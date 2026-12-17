@@ -303,4 +303,26 @@ def remainder (a b : _root_.Float32) : _root_.Float32 := (divmod a b).2
 
 end Float32
 
+/-! ### Constants -/
+
+/-! The constants of the array API standard, as NumPy defines them: `Constants.pi` is `np.pi`,
+`Constants.e` is `np.e`. They live in a namespace of their own so that `open Numeric` does not bind
+`e`. -/
+
+namespace Constants
+
+/-- `np.pi`: the float64 nearest to π. -/
+def pi : _root_.Float := 3.141592653589793
+
+/-- `np.e`: the float64 nearest to e. -/
+def e : _root_.Float := 2.718281828459045
+
+/-- `np.inf`: positive infinity. -/
+def inf : _root_.Float := _root_.Float.inf
+
+/-- `np.nan`: NaN. -/
+def nan : _root_.Float := _root_.Float.nan
+
+end Constants
+
 end Numeric

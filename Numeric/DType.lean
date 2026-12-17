@@ -164,6 +164,41 @@ def ofBits : (dt : DType) → (Nat → UInt64) → dt.type
   | .complex64, w => ⟨Float32.ofBits (w 0).toUInt32, Float32.ofBits (w 1).toUInt32⟩
   | .complex128, w => ⟨Float.ofBits (w 0), Float.ofBits (w 1)⟩
 
+/-- A kind of data types, as the array API's `isdtype` takes them: a named kind (`'bool'`,
+`'signed integer'`, `'unsigned integer'`, `'integral'`, `'real floating'`, `'complex floating'`,
+`'numeric'`) or a data type. -/
+inductive KindArg where
+  | bool | signedInteger | unsignedInteger | integral | realFloating | complexFloating | numeric
+  | dtype (dt : DType)
+deriving Repr, DecidableEq, Inhabited
+
+/-- Whether the data type `dt` is of the kind `k`. -/
+def KindArg.contains : KindArg → DType → Bool
+  | .bool, dt => dt == .bool
+  | .signedInteger, dt => [DType.int8, .int16, .int32, .int64].contains dt
+  | .unsignedInteger, dt => [DType.uint8, .uint16, .uint32, .uint64].contains dt
+  | .integral, dt =>
+    [DType.int8, .int16, .int32, .int64, .uint8, .uint16, .uint32, .uint64].contains dt
+  | .realFloating, dt => dt == .float32 || dt == .float64
+  | .complexFloating, dt => dt == .complex64 || dt == .complex128
+  | .numeric, dt => dt != .bool
+  | .dtype d, dt => dt == d
+
+/-- The array API's `isdtype(dtype, kind)`: whether `dt` is of one of the kinds `kinds` (a single
+kind is the list of one kind). -/
+def isdtype (dt : DType) (kinds : List KindArg) : Bool := kinds.any (·.contains dt)
+
+/-- The array API's name of a kind, as `isdtype` takes it. -/
+def KindArg.ofName? : String → Option KindArg
+  | "bool" => some .bool
+  | "signed integer" => some .signedInteger
+  | "unsigned integer" => some .unsignedInteger
+  | "integral" => some .integral
+  | "real floating" => some .realFloating
+  | "complex floating" => some .complexFloating
+  | "numeric" => some .numeric
+  | s => (DType.ofName? s).map .dtype
+
 end DType
 
 /-- An array whose data type is known only when the program runs. -/
