@@ -192,7 +192,7 @@ namespace NDArray
 variable {α : Type} [Storage α]
 
 /-- The array with the entries of `a` cast to `β`, as NumPy's `a.astype(β)`. -/
-def astype (β : Type) [Storage β] [AsType α β] (a : NDArray α) : NDArray β :=
+@[expose] def astype (β : Type) [Storage β] [AsType α β] (a : NDArray α) : NDArray β :=
   a.map AsType.cast
 
 end NDArray

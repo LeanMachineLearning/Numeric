@@ -27,6 +27,8 @@ count as axes of length `1`.
 `ofFn` from `broadcastIndex`. Their code is in `*Impl` twins, substituted by `@[csimp]` theorems:
 an affine gather for `broadcastTo`, and for the zips the kernels `zipWithRows`, `zipWithIntoLeft`
 and `zipWithIntoRight`, which read the broadcast arguments row by row without materializing them.
+The `?` and `!` versions and the arithmetic operators are compositions of these specifications,
+exposed so that the kernel evaluates them.
 -/
 
 public section
@@ -470,7 +472,7 @@ it already has the shape `r`. -/
   getElem_ofFn ..
 
 /-- Broadcasts `a` to the shape `r`, if its shape allows it. -/
-def broadcastTo? (a : NDArray α) (r : Shape) : Option (NDArray α) :=
+@[expose] def broadcastTo? (a : NDArray α) (r : Shape) : Option (NDArray α) :=
   if h : BroadcastsTo a.shape r then some (a.broadcastTo r h) else none
 
 /-- The positions of the first entries of a row of `zipWithRows` in the buffers of its arguments,
@@ -749,14 +751,14 @@ theorem getElem_zipWithImpl (f : α → β → γ) (a : NDArray α) (b : NDArray
 
 /-- Combines `a` and `b` entry by entry, after broadcasting them to their common shape, or returns
 `none` if their shapes do not broadcast together. -/
-@[specialize] def zipWith? (f : α → β → γ) (a : NDArray α) (b : NDArray β) : Option (NDArray γ) :=
+@[expose, specialize] def zipWith? (f : α → β → γ) (a : NDArray α) (b : NDArray β) : Option (NDArray γ) :=
   match h : broadcastShapes a.shape b.shape with
   | some r => some (zipWith f a b r h)
   | none => none
 
 /-- Combines `a` and `b` entry by entry, after broadcasting them to their common shape. Panics if
 their shapes do not broadcast together. -/
-@[specialize] def zipWith! (f : α → β → γ) (a : NDArray α) (b : NDArray β) : NDArray γ :=
+@[expose, specialize] def zipWith! (f : α → β → γ) (a : NDArray α) (b : NDArray β) : NDArray γ :=
   match h : broadcastShapes a.shape b.shape with
   | some r => zipWith f a b r h
   | none => panic! s!"shapes {a.shape} and {b.shape} do not broadcast together"
@@ -818,14 +820,14 @@ the result, when that buffer is not shared. -/
 
 /-- `zipWith?` for functions whose result has the type of their arguments (`zipWithSame?_eq`), in
 place when it can. -/
-@[specialize] def zipWithSame? (f : α → α → α) (a b : NDArray α) : Option (NDArray α) :=
+@[expose, specialize] def zipWithSame? (f : α → α → α) (a b : NDArray α) : Option (NDArray α) :=
   match h : broadcastShapes a.shape b.shape with
   | some r => some (zipWithSame f a b r h)
   | none => none
 
 /-- `zipWith!` for functions whose result has the type of their arguments (`zipWithSame!_eq`), in
 place when it can. -/
-@[specialize] def zipWithSame! (f : α → α → α) (a b : NDArray α) : NDArray α :=
+@[expose, specialize] def zipWithSame! (f : α → α → α) (a b : NDArray α) : NDArray α :=
   match h : broadcastShapes a.shape b.shape with
   | some r => zipWithSame f a b r h
   | none => panic! s!"shapes {a.shape} and {b.shape} do not broadcast together"

@@ -30,6 +30,9 @@ arrays of complex numbers.
   `zipWith3` is a specification, an `ofFn` over `broadcastIndex`; its code is `zipWith3Impl`
   (`zipWith3_eq_zipWith3Impl`), row by row with `zipWith3Rows`.
 
+The functions of this file are compositions of the specifications `map`, `mapSame`, `zipWith`,
+`zipWithSame` and `zipWith3`, exposed so that the kernel evaluates them.
+
 The scalar functions come from the classes of `Numeric.Scalar.Ops`: `NumOps` (integers and floats),
 `FloatOps` (floats), `BitOps` (integers and booleans) and `ShiftOps` (integers), and from the
 functions `Scalar.maximum`, `Scalar.minimum`, `Scalar.sign` and `Scalar.clip`, which only compare.
@@ -218,7 +221,7 @@ the entry at `j` is `f` of the entries of `a`, `b` and `c` at their broadcast in
 
 /-- Combines `a`, `b` and `c` entry by entry, after broadcasting them to their common shape, or
 returns `none` if their shapes do not broadcast together. -/
-@[specialize] def zipWith3? (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ) :
+@[expose, specialize] def zipWith3? (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ) :
     Option (NDArray δ) :=
   match h : broadcastShapes3 a.shape b.shape c.shape with
   | some r => some (zipWith3 f a b c r h)
@@ -226,7 +229,7 @@ returns `none` if their shapes do not broadcast together. -/
 
 /-- Combines `a`, `b` and `c` entry by entry, after broadcasting them to their common shape. Panics
 if their shapes do not broadcast together. -/
-@[specialize] def zipWith3! (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ) :
+@[expose, specialize] def zipWith3! (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ) :
     NDArray δ :=
   match h : broadcastShapes3 a.shape b.shape c.shape with
   | some r => zipWith3 f a b c r h
@@ -235,7 +238,7 @@ if their shapes do not broadcast together. -/
 /-! ### Identity -/
 
 /-- The array API's `positive`: the array itself. -/
-def positive (a : NDArray α) : NDArray α := a
+@[expose] def positive (a : NDArray α) : NDArray α := a
 
 /-! ### Unary functions -/
 
@@ -245,29 +248,29 @@ variable [NumOps α]
 
 /-- The absolute value of each entry. On signed integers, the absolute value of the smallest
 integer is itself, as in NumPy. -/
-@[inline] def abs (a : NDArray α) : NDArray α := a.mapSame NumOps.abs
+@[expose, inline] def abs (a : NDArray α) : NDArray α := a.mapSame NumOps.abs
 
 /-- The floor of each entry: the largest integer `≤ x`. The identity on integer arrays. -/
-@[inline] def floor (a : NDArray α) : NDArray α := a.mapSame NumOps.floor
+@[expose, inline] def floor (a : NDArray α) : NDArray α := a.mapSame NumOps.floor
 
 /-- The ceiling of each entry: the smallest integer `≥ x`. The identity on integer arrays. -/
-@[inline] def ceil (a : NDArray α) : NDArray α := a.mapSame NumOps.ceil
+@[expose, inline] def ceil (a : NDArray α) : NDArray α := a.mapSame NumOps.ceil
 
 /-- Each entry rounded towards zero. The identity on integer arrays. -/
-@[inline] def trunc (a : NDArray α) : NDArray α := a.mapSame NumOps.trunc
+@[expose, inline] def trunc (a : NDArray α) : NDArray α := a.mapSame NumOps.trunc
 
 /-- Each entry rounded to the nearest integer, half to even, as NumPy's `round` with
 `decimals = 0`. The identity on integer arrays. -/
-@[inline] def round (a : NDArray α) : NDArray α := a.mapSame NumOps.round
+@[expose, inline] def round (a : NDArray α) : NDArray α := a.mapSame NumOps.round
 
 /-- Whether each entry is NaN. -/
-@[inline] def isnan (a : NDArray α) : NDArray Bool := a.map NumOps.isnan
+@[expose, inline] def isnan (a : NDArray α) : NDArray Bool := a.map NumOps.isnan
 
 /-- Whether each entry is infinite. -/
-@[inline] def isinf (a : NDArray α) : NDArray Bool := a.map NumOps.isinf
+@[expose, inline] def isinf (a : NDArray α) : NDArray Bool := a.map NumOps.isinf
 
 /-- Whether each entry is finite: neither infinite nor NaN. -/
-@[inline] def isfinite (a : NDArray α) : NDArray Bool := a.map NumOps.isfinite
+@[expose, inline] def isfinite (a : NDArray α) : NDArray Bool := a.map NumOps.isfinite
 
 end
 
@@ -276,7 +279,7 @@ section
 variable [Mul α]
 
 /-- The square of each entry: `x * x`. -/
-@[inline] def square (a : NDArray α) : NDArray α := a.mapSame (fun x => x * x)
+@[expose, inline] def square (a : NDArray α) : NDArray α := a.mapSame (fun x => x * x)
 
 end
 
@@ -286,7 +289,7 @@ variable [One α] [Div α]
 
 /-- The reciprocal of each entry: `1 / x`. Meant for floating-point arrays: on integers, NumPy's
 `reciprocal` is integer division with its own value at `0`. -/
-@[inline] def reciprocal (a : NDArray α) : NDArray α := a.mapSame (fun x => 1 / x)
+@[expose, inline] def reciprocal (a : NDArray α) : NDArray α := a.mapSame (fun x => 1 / x)
 
 end
 
@@ -295,7 +298,7 @@ section
 variable [LT α] [DecidableLT α] [BEq α] [OfNat α 0] [OfNat α 1] [Neg α]
 
 /-- The sign of each entry: `1`, `-1`, `0` (for both zeros) or NaN (`Scalar.sign`). -/
-@[inline] def sign (a : NDArray α) : NDArray α := a.mapSame Scalar.sign
+@[expose, inline] def sign (a : NDArray α) : NDArray α := a.mapSame Scalar.sign
 
 end
 
@@ -305,64 +308,64 @@ variable [FloatOps α]
 
 /-- Whether the sign bit of each entry is set (true for `-0.0`). Lean has a single NaN, whose sign
 bit is clear; NumPy also has NaNs with the sign bit set. -/
-@[inline] def signbit (a : NDArray α) : NDArray Bool := a.map FloatOps.signbit
+@[expose, inline] def signbit (a : NDArray α) : NDArray Bool := a.map FloatOps.signbit
 
 /-- The square root of each entry. -/
-@[inline] def sqrt (a : NDArray α) : NDArray α := a.mapSame FloatOps.sqrt
+@[expose, inline] def sqrt (a : NDArray α) : NDArray α := a.mapSame FloatOps.sqrt
 
 /-- The exponential of each entry. -/
-@[inline] def exp (a : NDArray α) : NDArray α := a.mapSame FloatOps.exp
+@[expose, inline] def exp (a : NDArray α) : NDArray α := a.mapSame FloatOps.exp
 
 /-- `exp x - 1` for each entry `x`, accurate near `0`. -/
-@[inline] def expm1 (a : NDArray α) : NDArray α := a.mapSame FloatOps.expm1
+@[expose, inline] def expm1 (a : NDArray α) : NDArray α := a.mapSame FloatOps.expm1
 
 /-- The natural logarithm of each entry. -/
-@[inline] def log (a : NDArray α) : NDArray α := a.mapSame FloatOps.log
+@[expose, inline] def log (a : NDArray α) : NDArray α := a.mapSame FloatOps.log
 
 /-- `log (1 + x)` for each entry `x`, accurate near `0`. -/
-@[inline] def log1p (a : NDArray α) : NDArray α := a.mapSame FloatOps.log1p
+@[expose, inline] def log1p (a : NDArray α) : NDArray α := a.mapSame FloatOps.log1p
 
 /-- The base-2 logarithm of each entry. -/
-@[inline] def log2 (a : NDArray α) : NDArray α := a.mapSame FloatOps.log2
+@[expose, inline] def log2 (a : NDArray α) : NDArray α := a.mapSame FloatOps.log2
 
 /-- The base-10 logarithm of each entry. -/
-@[inline] def log10 (a : NDArray α) : NDArray α := a.mapSame FloatOps.log10
+@[expose, inline] def log10 (a : NDArray α) : NDArray α := a.mapSame FloatOps.log10
 
 /-- The sine of each entry. -/
-@[inline] def sin (a : NDArray α) : NDArray α := a.mapSame FloatOps.sin
+@[expose, inline] def sin (a : NDArray α) : NDArray α := a.mapSame FloatOps.sin
 
 /-- The cosine of each entry. -/
-@[inline] def cos (a : NDArray α) : NDArray α := a.mapSame FloatOps.cos
+@[expose, inline] def cos (a : NDArray α) : NDArray α := a.mapSame FloatOps.cos
 
 /-- The tangent of each entry. -/
-@[inline] def tan (a : NDArray α) : NDArray α := a.mapSame FloatOps.tan
+@[expose, inline] def tan (a : NDArray α) : NDArray α := a.mapSame FloatOps.tan
 
 /-- The inverse sine of each entry (NumPy's `arcsin`). -/
-@[inline] def asin (a : NDArray α) : NDArray α := a.mapSame FloatOps.asin
+@[expose, inline] def asin (a : NDArray α) : NDArray α := a.mapSame FloatOps.asin
 
 /-- The inverse cosine of each entry (NumPy's `arccos`). -/
-@[inline] def acos (a : NDArray α) : NDArray α := a.mapSame FloatOps.acos
+@[expose, inline] def acos (a : NDArray α) : NDArray α := a.mapSame FloatOps.acos
 
 /-- The inverse tangent of each entry (NumPy's `arctan`). -/
-@[inline] def atan (a : NDArray α) : NDArray α := a.mapSame FloatOps.atan
+@[expose, inline] def atan (a : NDArray α) : NDArray α := a.mapSame FloatOps.atan
 
 /-- The hyperbolic sine of each entry. -/
-@[inline] def sinh (a : NDArray α) : NDArray α := a.mapSame FloatOps.sinh
+@[expose, inline] def sinh (a : NDArray α) : NDArray α := a.mapSame FloatOps.sinh
 
 /-- The hyperbolic cosine of each entry. -/
-@[inline] def cosh (a : NDArray α) : NDArray α := a.mapSame FloatOps.cosh
+@[expose, inline] def cosh (a : NDArray α) : NDArray α := a.mapSame FloatOps.cosh
 
 /-- The hyperbolic tangent of each entry. -/
-@[inline] def tanh (a : NDArray α) : NDArray α := a.mapSame FloatOps.tanh
+@[expose, inline] def tanh (a : NDArray α) : NDArray α := a.mapSame FloatOps.tanh
 
 /-- The inverse hyperbolic sine of each entry (NumPy's `arcsinh`). -/
-@[inline] def asinh (a : NDArray α) : NDArray α := a.mapSame FloatOps.asinh
+@[expose, inline] def asinh (a : NDArray α) : NDArray α := a.mapSame FloatOps.asinh
 
 /-- The inverse hyperbolic cosine of each entry (NumPy's `arccosh`). -/
-@[inline] def acosh (a : NDArray α) : NDArray α := a.mapSame FloatOps.acosh
+@[expose, inline] def acosh (a : NDArray α) : NDArray α := a.mapSame FloatOps.acosh
 
 /-- The inverse hyperbolic tangent of each entry (NumPy's `arctanh`). -/
-@[inline] def atanh (a : NDArray α) : NDArray α := a.mapSame FloatOps.atanh
+@[expose, inline] def atanh (a : NDArray α) : NDArray α := a.mapSame FloatOps.atanh
 
 end
 
@@ -371,7 +374,7 @@ section
 variable [BitOps α]
 
 /-- The bitwise not of each entry (NumPy's `invert`); the logical not on boolean arrays. -/
-@[inline] def bitwiseInvert (a : NDArray α) : NDArray α := a.mapSame BitOps.bitwiseInvert
+@[expose, inline] def bitwiseInvert (a : NDArray α) : NDArray α := a.mapSame BitOps.bitwiseInvert
 
 end
 
@@ -383,7 +386,7 @@ variable [Div α]
 
 /-- Entrywise division, with broadcasting: `a / b`. NumPy's `divide` converts integer arrays to
 `float64` first; on integer types, `/` here is Lean's division. -/
-@[inline] def divide (a b : NDArray α) : NDArray α := zipWithSame! (fun x y => x / y) a b
+@[expose, inline] def divide (a b : NDArray α) : NDArray α := zipWithSame! (fun x y => x / y) a b
 
 end
 
@@ -393,15 +396,15 @@ variable [NumOps α]
 
 /-- Python's `//` entrywise, with broadcasting: the floor of the quotient. On integers, `0` when
 the divisor is `0`, as in NumPy. -/
-@[inline] def floorDivide (a b : NDArray α) : NDArray α := zipWithSame! NumOps.floorDivide a b
+@[expose, inline] def floorDivide (a b : NDArray α) : NDArray α := zipWithSame! NumOps.floorDivide a b
 
 /-- Python's `%` entrywise, with broadcasting: the remainder has the sign of the divisor. On
 integers, `0` when the divisor is `0`, as in NumPy. -/
-@[inline] def remainder (a b : NDArray α) : NDArray α := zipWithSame! NumOps.remainder a b
+@[expose, inline] def remainder (a b : NDArray α) : NDArray α := zipWithSame! NumOps.remainder a b
 
 /-- Entrywise power, with broadcasting (NumPy's `power`). On integers the power wraps around;
 NumPy rejects negative integer exponents. -/
-@[inline] def pow (a b : NDArray α) : NDArray α := zipWithSame! NumOps.pow a b
+@[expose, inline] def pow (a b : NDArray α) : NDArray α := zipWithSame! NumOps.pow a b
 
 end
 
@@ -410,10 +413,10 @@ section
 variable [LT α] [DecidableLT α] [BEq α]
 
 /-- The entrywise maximum, with broadcasting. NaNs propagate (`Scalar.maximum`). -/
-@[inline] def maximum (a b : NDArray α) : NDArray α := zipWithSame! Scalar.maximum a b
+@[expose, inline] def maximum (a b : NDArray α) : NDArray α := zipWithSame! Scalar.maximum a b
 
 /-- The entrywise minimum, with broadcasting. NaNs propagate (`Scalar.minimum`). -/
-@[inline] def minimum (a b : NDArray α) : NDArray α := zipWithSame! Scalar.minimum a b
+@[expose, inline] def minimum (a b : NDArray α) : NDArray α := zipWithSame! Scalar.minimum a b
 
 end
 
@@ -422,21 +425,21 @@ section
 variable [FloatOps α]
 
 /-- `atan2 y x` entrywise, with broadcasting (NumPy's `arctan2`). -/
-@[inline] def atan2 (a b : NDArray α) : NDArray α := zipWithSame! FloatOps.atan2 a b
+@[expose, inline] def atan2 (a b : NDArray α) : NDArray α := zipWithSame! FloatOps.atan2 a b
 
 /-- `sqrt (x ^ 2 + y ^ 2)` entrywise, with broadcasting. -/
-@[inline] def hypot (a b : NDArray α) : NDArray α := zipWithSame! FloatOps.hypot a b
+@[expose, inline] def hypot (a b : NDArray α) : NDArray α := zipWithSame! FloatOps.hypot a b
 
 /-- The entries of `a` with the signs of the entries of `b`, with broadcasting. Lean has a single
 NaN, whose sign bit is clear; NumPy also has NaNs with the sign bit set. -/
-@[inline] def copysign (a b : NDArray α) : NDArray α := zipWithSame! FloatOps.copysign a b
+@[expose, inline] def copysign (a b : NDArray α) : NDArray α := zipWithSame! FloatOps.copysign a b
 
 /-- The floating-point number next to each entry of `a` towards the entry of `b`, with
 broadcasting. -/
-@[inline] def nextafter (a b : NDArray α) : NDArray α := zipWithSame! FloatOps.nextafter a b
+@[expose, inline] def nextafter (a b : NDArray α) : NDArray α := zipWithSame! FloatOps.nextafter a b
 
 /-- `log (exp x + exp y)` entrywise, with broadcasting. -/
-@[inline] def logaddexp (a b : NDArray α) : NDArray α := zipWithSame! FloatOps.logaddexp a b
+@[expose, inline] def logaddexp (a b : NDArray α) : NDArray α := zipWithSame! FloatOps.logaddexp a b
 
 end
 
@@ -445,10 +448,10 @@ section
 variable [BEq α]
 
 /-- Entrywise `==`, with broadcasting. On floats, NaN is not equal to itself and `-0.0 == 0.0`. -/
-@[inline] def equal (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => x == y) a b
+@[expose, inline] def equal (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => x == y) a b
 
 /-- Entrywise `!=`, with broadcasting. -/
-@[inline] def notEqual (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => x != y) a b
+@[expose, inline] def notEqual (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => x != y) a b
 
 end
 
@@ -457,10 +460,10 @@ section
 variable [LT α] [DecidableLT α]
 
 /-- Entrywise `<`, with broadcasting. -/
-@[inline] def less (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x < y)) a b
+@[expose, inline] def less (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x < y)) a b
 
 /-- Entrywise `>`, with broadcasting. -/
-@[inline] def greater (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x > y)) a b
+@[expose, inline] def greater (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x > y)) a b
 
 end
 
@@ -469,10 +472,10 @@ section
 variable [LE α] [DecidableLE α]
 
 /-- Entrywise `≤`, with broadcasting. -/
-@[inline] def lessEqual (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x ≤ y)) a b
+@[expose, inline] def lessEqual (a b : NDArray α) : NDArray Bool := zipWith! (fun x y => decide (x ≤ y)) a b
 
 /-- Entrywise `≥`, with broadcasting. -/
-@[inline] def greaterEqual (a b : NDArray α) : NDArray Bool :=
+@[expose, inline] def greaterEqual (a b : NDArray α) : NDArray Bool :=
   zipWith! (fun x y => decide (x ≥ y)) a b
 
 end
@@ -482,14 +485,14 @@ section
 variable [BitOps α]
 
 /-- Entrywise bitwise and, with broadcasting; the logical and on boolean arrays. -/
-@[inline] def bitwiseAnd (a b : NDArray α) : NDArray α := zipWithSame! BitOps.bitwiseAnd a b
+@[expose, inline] def bitwiseAnd (a b : NDArray α) : NDArray α := zipWithSame! BitOps.bitwiseAnd a b
 
 /-- Entrywise bitwise or, with broadcasting; the logical or on boolean arrays. -/
-@[inline] def bitwiseOr (a b : NDArray α) : NDArray α := zipWithSame! BitOps.bitwiseOr a b
+@[expose, inline] def bitwiseOr (a b : NDArray α) : NDArray α := zipWithSame! BitOps.bitwiseOr a b
 
 /-- Entrywise bitwise exclusive or, with broadcasting; the logical exclusive or on boolean
 arrays. -/
-@[inline] def bitwiseXor (a b : NDArray α) : NDArray α := zipWithSame! BitOps.bitwiseXor a b
+@[expose, inline] def bitwiseXor (a b : NDArray α) : NDArray α := zipWithSame! BitOps.bitwiseXor a b
 
 end
 
@@ -499,27 +502,27 @@ variable [ShiftOps α]
 
 /-- Entrywise left shift, with broadcasting (NumPy's `left_shift`): `0` when the shift is
 negative or at least the number of bits. -/
-@[inline] def bitwiseLeftShift (a b : NDArray α) : NDArray α := zipWithSame! ShiftOps.leftShift a b
+@[expose, inline] def bitwiseLeftShift (a b : NDArray α) : NDArray α := zipWithSame! ShiftOps.leftShift a b
 
 /-- Entrywise right shift, with broadcasting (NumPy's `right_shift`), arithmetic on signed
 types. -/
-@[inline] def bitwiseRightShift (a b : NDArray α) : NDArray α := zipWithSame! ShiftOps.rightShift a b
+@[expose, inline] def bitwiseRightShift (a b : NDArray α) : NDArray α := zipWithSame! ShiftOps.rightShift a b
 
 end
 
 /-! ### Logical functions -/
 
 /-- The logical not of each entry. -/
-@[inline] def logicalNot (a : NDArray Bool) : NDArray Bool := a.mapSame (fun x => !x)
+@[expose, inline] def logicalNot (a : NDArray Bool) : NDArray Bool := a.mapSame (fun x => !x)
 
 /-- Entrywise logical and, with broadcasting. -/
-@[inline] def logicalAnd (a b : NDArray Bool) : NDArray Bool := zipWithSame! (fun x y => x && y) a b
+@[expose, inline] def logicalAnd (a b : NDArray Bool) : NDArray Bool := zipWithSame! (fun x y => x && y) a b
 
 /-- Entrywise logical or, with broadcasting. -/
-@[inline] def logicalOr (a b : NDArray Bool) : NDArray Bool := zipWithSame! (fun x y => x || y) a b
+@[expose, inline] def logicalOr (a b : NDArray Bool) : NDArray Bool := zipWithSame! (fun x y => x || y) a b
 
 /-- Entrywise logical exclusive or, with broadcasting. -/
-@[inline] def logicalXor (a b : NDArray Bool) : NDArray Bool := zipWithSame! xor a b
+@[expose, inline] def logicalXor (a b : NDArray Bool) : NDArray Bool := zipWithSame! xor a b
 
 /-! ### Complex arrays -/
 
@@ -529,14 +532,14 @@ variable {α : Type u} [Storage α]
 
 /-- The real part of each entry: the array API's `real`, an array of the type of the parts
 (`float32` for `complex64`, `float64` for `complex128`). -/
-@[inline] def real (a : NDArray (Complex α)) : NDArray α := a.map (·.re)
+@[expose, inline] def real (a : NDArray (Complex α)) : NDArray α := a.map (·.re)
 
 /-- The imaginary part of each entry: the array API's `imag`. -/
-@[inline] def imag (a : NDArray (Complex α)) : NDArray α := a.map (·.im)
+@[expose, inline] def imag (a : NDArray (Complex α)) : NDArray α := a.map (·.im)
 
 /-- The complex conjugate of each entry: the array API's `conj`. The conjugate of `1 + 0i` is
 `1 - 0i`, as in NumPy. -/
-@[inline] def conj [Neg α] (a : NDArray (Complex α)) : NDArray (Complex α) :=
+@[expose, inline] def conj [Neg α] (a : NDArray (Complex α)) : NDArray (Complex α) :=
   a.mapSame Complex.conj
 
 end
@@ -546,111 +549,111 @@ section
 variable {α : Type} [ComplexFloat α]
 
 /-- Whether each entry has a NaN part: `isnan` on complex arrays (`Complex.isNaN`). -/
-@[inline] def cisnan (a : NDArray (Complex α)) : NDArray Bool := a.map Complex.isNaN
+@[expose, inline] def cisnan (a : NDArray (Complex α)) : NDArray Bool := a.map Complex.isNaN
 
 /-- Whether each entry has an infinite part: `isinf` on complex arrays (`Complex.isInf`). -/
-@[inline] def cisinf (a : NDArray (Complex α)) : NDArray Bool := a.map Complex.isInf
+@[expose, inline] def cisinf (a : NDArray (Complex α)) : NDArray Bool := a.map Complex.isInf
 
 /-- Whether both parts of each entry are finite: `isfinite` on complex arrays
 (`Complex.isFinite`). -/
-@[inline] def cisfinite (a : NDArray (Complex α)) : NDArray Bool := a.map Complex.isFinite
+@[expose, inline] def cisfinite (a : NDArray (Complex α)) : NDArray Bool := a.map Complex.isFinite
 
 /-- Each part of each entry rounded to the nearest integer, half to even: `round` on complex arrays
 (`Complex.rint`). -/
-@[inline] def cround (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.rint
+@[expose, inline] def cround (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.rint
 
 /-- `z / |z|` for each entry `z`: `sign` on complex arrays, as NumPy (`Complex.sign`). -/
-@[inline] def csign (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sign
+@[expose, inline] def csign (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sign
 
 /-- `1 / z` for each entry `z`: `reciprocal` on complex arrays, as NumPy's loop
 (`Complex.reciprocal`). -/
-@[inline] def creciprocal (a : NDArray (Complex α)) : NDArray (Complex α) :=
+@[expose, inline] def creciprocal (a : NDArray (Complex α)) : NDArray (Complex α) :=
   a.mapSame Complex.reciprocal
 
 /-- The square root of each entry, principal branch: `sqrt` on complex arrays (`Complex.sqrt`, the C
 library's `csqrt`). -/
-@[inline] def csqrt (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sqrt
+@[expose, inline] def csqrt (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sqrt
 
 /-- The exponential of each entry: `exp` on complex arrays (`Complex.exp`, the C library's
 `cexp`). -/
-@[inline] def cexp (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.exp
+@[expose, inline] def cexp (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.exp
 
 /-- `exp z - 1` for each entry `z`: `expm1` on complex arrays (`Complex.expm1`, NumPy's
 formula). -/
-@[inline] def cexpm1 (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.expm1
+@[expose, inline] def cexpm1 (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.expm1
 
 /-- The principal logarithm of each entry: `log` on complex arrays (`Complex.log`, the C library's
 `clog`). -/
-@[inline] def clog (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log
+@[expose, inline] def clog (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log
 
 /-- `log (1 + z)` for each entry `z`: `log1p` on complex arrays (`Complex.log1p`, NumPy's
 formula). -/
-@[inline] def clog1p (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log1p
+@[expose, inline] def clog1p (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log1p
 
 /-- The base-2 logarithm of each entry: `log2` on complex arrays (`Complex.log2`). -/
-@[inline] def clog2 (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log2
+@[expose, inline] def clog2 (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log2
 
 /-- The base-10 logarithm of each entry: `log10` on complex arrays (`Complex.log10`). -/
-@[inline] def clog10 (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log10
+@[expose, inline] def clog10 (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log10
 
 /-- The sine of each entry: `sin` on complex arrays (`Complex.sin`, the C library's `csin`). -/
-@[inline] def csin (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sin
+@[expose, inline] def csin (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sin
 
 /-- The cosine of each entry: `cos` on complex arrays (`Complex.cos`, the C library's `ccos`). -/
-@[inline] def ccos (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.cos
+@[expose, inline] def ccos (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.cos
 
 /-- The tangent of each entry: `tan` on complex arrays (`Complex.tan`, the C library's `ctan`). -/
-@[inline] def ctan (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.tan
+@[expose, inline] def ctan (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.tan
 
 /-- The hyperbolic sine of each entry: `sinh` on complex arrays (`Complex.sinh`, the C library's
 `csinh`). -/
-@[inline] def csinh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sinh
+@[expose, inline] def csinh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sinh
 
 /-- The hyperbolic cosine of each entry: `cosh` on complex arrays (`Complex.cosh`, the C library's
 `ccosh`). -/
-@[inline] def ccosh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.cosh
+@[expose, inline] def ccosh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.cosh
 
 /-- The hyperbolic tangent of each entry: `tanh` on complex arrays (`Complex.tanh`, the C library's
 `ctanh`). -/
-@[inline] def ctanh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.tanh
+@[expose, inline] def ctanh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.tanh
 
 /-- The inverse sine of each entry: `asin` on complex arrays (`Complex.asin`, the C library's
 `casin`). -/
-@[inline] def casin (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.asin
+@[expose, inline] def casin (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.asin
 
 /-- The inverse cosine of each entry: `acos` on complex arrays (`Complex.acos`, the C library's
 `cacos`). -/
-@[inline] def cacos (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.acos
+@[expose, inline] def cacos (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.acos
 
 /-- The inverse tangent of each entry: `atan` on complex arrays (`Complex.atan`, the C library's
 `catan`). -/
-@[inline] def catan (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.atan
+@[expose, inline] def catan (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.atan
 
 /-- The inverse hyperbolic sine of each entry: `asinh` on complex arrays (`Complex.asinh`, the C
 library's `casinh`). -/
-@[inline] def casinh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.asinh
+@[expose, inline] def casinh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.asinh
 
 /-- The inverse hyperbolic cosine of each entry: `acosh` on complex arrays (`Complex.acosh`, the C
 library's `cacosh`). -/
-@[inline] def cacosh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.acosh
+@[expose, inline] def cacosh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.acosh
 
 /-- The inverse hyperbolic tangent of each entry: `atanh` on complex arrays (`Complex.atanh`, the C
 library's `catanh`). -/
-@[inline] def catanh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.atanh
+@[expose, inline] def catanh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.atanh
 
 /-- Entrywise power, with broadcasting: `pow` on complex arrays (`Complex.pow`, NumPy's
 `npy_cpow`). Panics if the shapes do not broadcast together. -/
-@[inline] def cpow (a b : NDArray (Complex α)) : NDArray (Complex α) := zipWithSame! Complex.pow a b
+@[expose, inline] def cpow (a b : NDArray (Complex α)) : NDArray (Complex α) := zipWithSame! Complex.pow a b
 
 /-- The entrywise maximum, with broadcasting, in NumPy's order on complex numbers
 (`Complex.maximum`): NaNs propagate, and on ties the entry of `a` wins. Panics if the shapes do not
 broadcast together. -/
-@[inline] def cmaximum (a b : NDArray (Complex α)) : NDArray (Complex α) :=
+@[expose, inline] def cmaximum (a b : NDArray (Complex α)) : NDArray (Complex α) :=
   zipWithSame! Complex.maximum a b
 
 /-- The entrywise minimum, with broadcasting, in NumPy's order on complex numbers
 (`Complex.minimum`). Panics if the shapes do not broadcast together. -/
-@[inline] def cminimum (a b : NDArray (Complex α)) : NDArray (Complex α) :=
+@[expose, inline] def cminimum (a b : NDArray (Complex α)) : NDArray (Complex α) :=
   zipWithSame! Complex.minimum a b
 
 end
@@ -659,7 +662,7 @@ end
 
 /-- NumPy's `where`: the entry of `x` where `c` is true and the entry of `y` elsewhere, after
 broadcasting the three arrays to their common shape. Panics if they do not broadcast together. -/
-@[inline] def «where» (c : NDArray Bool) (x y : NDArray α) : NDArray α :=
+@[expose, inline] def «where» (c : NDArray Bool) (x y : NDArray α) : NDArray α :=
   zipWith3! (fun c x y => if c then x else y) c x y
 
 section
@@ -673,7 +676,7 @@ they do not broadcast together.
 NaNs propagate. When `x` equals a bound, the result is `x`: `clip (-0.0) 0.0 1.0` is `-0.0`. This
 is what the array API specifies, and what NumPy computes when the bounds are scalars; when the
 bounds are arrays, NumPy's `clip` returns the bound instead, which differs on signed zeros. -/
-@[inline] def clip (x lo hi : NDArray α) : NDArray α := zipWith3! Scalar.clip x lo hi
+@[expose, inline] def clip (x lo hi : NDArray α) : NDArray α := zipWith3! Scalar.clip x lo hi
 
 end
 
