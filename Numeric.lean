@@ -38,6 +38,7 @@ public import Numeric.NDArray.NanStats
 public import Numeric.NDArray.Histogram
 public import Numeric.NDArray.Products
 public import Numeric.NDArray.Rearrange
+public import Numeric.NDArray.Assign
 public import Numeric.DType
 public import Numeric.Promotion
 public import Numeric.Cast
@@ -64,6 +65,7 @@ public import Numeric.Spec.NDArray.NanStats
 public import Numeric.Spec.NDArray.Histogram
 public import Numeric.Spec.NDArray.Products
 public import Numeric.Spec.NDArray.Rearrange
+public import Numeric.Spec.NDArray.Assign
 public import Numeric.Spec.NDArray.Affine
 public import Numeric.Spec.NDArray.Basic
 public import Numeric.Spec.NDArray.Broadcast
