@@ -787,12 +787,6 @@ theorem flatIndex_eraseIdx {s : Shape} {k : Nat} (hk : k ≤ s.length) {j : List
 /-- `flatten` has one axis, of length the number of entries of `a`. -/
 theorem shape_flatten (a : NDArray α) : a.flatten.shape = [a.shape.size] := by rfl
 
-/-- The coordinate of a valid multi-index of a 1-dimensional shape is below its length. -/
-theorem headD_lt_of_inBounds_singleton {j : List Nat} {n : Nat} (h : InBounds j [n]) :
-    j.headD 0 < n := by
-  match j, h with
-  | [i], h => exact h.1
-
 /-- The entry of `flatten` at position `i` is the entry of `a` at row-major position `i`. -/
 @[simp] theorem getElem_flatten (a : NDArray α) (j : List Nat) (hj : InBounds j a.flatten.shape) :
     a.flatten[j] = a[unflattenIndex a.shape (j.headD 0)]'(inBounds_unflattenIndex
