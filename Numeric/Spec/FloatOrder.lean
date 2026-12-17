@@ -19,13 +19,15 @@ computes the same results. From that model this file proves the order laws of IE
 * `Float.lt_iff_not_le`: on these, `x < y` is `¬ y ≤ x`;
 * `Float.not_le_of_isNaN_left`, `Float.not_le_of_isNaN_right`, `Float.not_lt_of_isNaN_left`,
   `Float.not_lt_of_isNaN_right`: a NaN is comparable with nothing;
-* `Float.beq_self`: `x == x` is false exactly for NaN.
+* `Float.beq_self`: `x == x` is false exactly for NaN;
+* `Float.beq_iff_le_and_le`: `x == y` exactly when `x ≤ y` and `y ≤ x`.
 
 The same theorems hold for `Float32` (`Float32.le_trans`, …).
 
 `LawfulNaNOrder α` collects these laws, a NaN being an element `x` with `(x == x) = false`. Its
 instances are `Float`, `Float32`, and the integer types and `Bool`, which have no NaN
-(`LawfulNaNOrder.ofLinearOrder`). It is the hypothesis of the theorems on the order of the results of
+(`LawfulNaNOrder.ofLinearOrder`); `Numeric.Spec.NDArray.Statistics` adds `Complex Float` and
+`Complex Float32` with NumPy's lexicographic order (`LawfulNaNOrder.complex`). It is the hypothesis of the theorems on the order of the results of
 `max`, `argmax` and their variants. Derived laws: `LawfulNaNOrder.le_refl`, `lt_irrefl`, `lt_asymm`,
 `le_of_lt`, `not_lt_iff_le`, `lt_of_lt_of_le`, `lt_of_le_of_lt`, `lt_trans`, `lt_or_lt`.
 
@@ -135,6 +137,14 @@ theorem beq_self (a : UnpackedFloat) : a.beq a = !a.isNaN := by
   · have : a.compare a = none := (compare_eq_none_iff a a).2 (.inl h)
     simp [UnpackedFloat.beq, this]
 
+/-- Two unpacked floats are `==` exactly when each is `≤` the other. -/
+theorem beq_iff_le_and_le (a b : UnpackedFloat) :
+    a.beq b = true ↔ a.le b = true ∧ b.le a = true := by
+  simp only [UnpackedFloat.beq, UnpackedFloat.le, compare_swap a b]
+  cases a.compare b with
+  | none => simp
+  | some o => cases o <;> simp
+
 end UnpackedFloat
 
 /-! ### `Float` -/
@@ -196,6 +206,11 @@ theorem not_lt_of_isNaN_right (x : _root_.Float) {y : _root_.Float} (hy : y.isNa
     ¬ x < y := by
   rw [lt_iff, UnpackedFloat.lt_of_isNaN_right _ hy]
   simp
+
+/-- Two floats are `==` exactly when each is `≤` the other. -/
+theorem beq_iff_le_and_le (x y : _root_.Float) : (x == y) = true ↔ x ≤ y ∧ y ≤ x := by
+  rw [le_iff, le_iff]
+  exact UnpackedFloat.beq_iff_le_and_le _ _
 
 /-- A float is `==` to itself exactly when it is not NaN. -/
 theorem beq_self (x : _root_.Float) : (x == x) = !x.isNaN := by
@@ -264,6 +279,11 @@ theorem not_lt_of_isNaN_right (x : _root_.Float32) {y : _root_.Float32} (hy : y.
     ¬ x < y := by
   rw [lt_iff, UnpackedFloat.lt_of_isNaN_right _ hy]
   simp
+
+/-- Two `Float32` are `==` exactly when each is `≤` the other. -/
+theorem beq_iff_le_and_le (x y : _root_.Float32) : (x == y) = true ↔ x ≤ y ∧ y ≤ x := by
+  rw [le_iff, le_iff]
+  exact UnpackedFloat.beq_iff_le_and_le _ _
 
 /-- A `Float32` is `==` to itself exactly when it is not NaN. -/
 theorem beq_self (x : _root_.Float32) : (x == x) = !x.isNaN := by

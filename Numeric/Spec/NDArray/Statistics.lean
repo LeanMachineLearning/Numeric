@@ -26,7 +26,8 @@ their code needs, are in `Numeric.NDArray.Statistics`.
 The theorems on the order of the results assume `LawfulNaNOrder α` (`Numeric.Spec.FloatOrder`): the
 order laws of IEEE 754, where a NaN is an element `x` with `(x == x) = false` (for floats, exactly
 the `x` with `x.isNaN`, by `Float.beq_self`). The integer types, `Bool`, `Float` and `Float32` satisfy
-them.
+them, and so do `Complex Float` and `Complex Float32` with NumPy's lexicographic order, a complex
+number being NaN when a part is (`LawfulNaNOrder.complex`).
 
 ## Maximum and minimum
 
@@ -622,6 +623,110 @@ theorem foldFirstList_minimum_le (init : α) {l : List α} (h : ∀ x ∈ l, (x 
   | cons x xs => exact foldl_minimum_le h
 
 end Lists
+
+/-! ### NumPy's order on complex numbers -/
+
+/-- NumPy's order on complex numbers (`Complex.lt`, `Complex.le`: lexicographic, a NaN part making the
+number NaN) satisfies the order laws when the order of the parts does, `ComplexPart.isNaN` detects
+their NaNs, and `==` on the parts holds exactly for elements `≤` each other. -/
+theorem LawfulNaNOrder.complex (α : Type) [ComplexFloat α] [LawfulNaNOrder α]
+    (isNaN_eq : ∀ x : α, ComplexPart.isNaN x = !(x == x))
+    (beq_iff : ∀ x y : α, (x == y) = true ↔ x ≤ y ∧ y ≤ x) : LawfulNaNOrder (Complex α) := by
+  have hle : ∀ z w : Complex α, z ≤ w ↔ (z.re < w.re ∧ (z.im == z.im) = true ∧
+      (w.im == w.im) = true) ∨ ((z.re == w.re) = true ∧ z.im ≤ w.im) := by
+    intro z w
+    show Complex.le z w = true ↔ _
+    simp [Complex.le, isNaN_eq, Bool.and_assoc]
+  have hlt : ∀ z w : Complex α, z < w ↔ (z.re < w.re ∧ (z.im == z.im) = true ∧
+      (w.im == w.im) = true) ∨ ((z.re == w.re) = true ∧ z.im < w.im) := by
+    intro z w
+    show Complex.lt z w = true ↔ _
+    simp [Complex.lt, isNaN_eq, Bool.and_assoc]
+  have hok : ∀ z : Complex α, (z == z) = true ↔ (z.re == z.re) = true ∧ (z.im == z.im) = true := by
+    intro z
+    show (z.re == z.re && z.im == z.im) = true ↔ _
+    simp
+  -- From `z ≤ w` or `z < w`, both are not NaN.
+  have ok_of_le : ∀ {z w : Complex α}, z ≤ w → (z == z) = true ∧ (w == w) = true := by
+    intro z w h
+    rw [hle] at h
+    rw [hok, hok]
+    rcases h with ⟨h1, h2, h3⟩ | ⟨h1, h2⟩
+    · exact ⟨⟨LawfulNaNOrder.beq_self_of_lt_left h1, h2⟩,
+        ⟨LawfulNaNOrder.beq_self_of_lt_right h1, h3⟩⟩
+    · have h1' := (beq_iff _ _).1 h1
+      exact ⟨⟨LawfulNaNOrder.beq_self_of_le_left h1'.1, LawfulNaNOrder.beq_self_of_le_left h2⟩,
+        ⟨LawfulNaNOrder.beq_self_of_le_right h1'.1, LawfulNaNOrder.beq_self_of_le_right h2⟩⟩
+  have ok_of_lt : ∀ {z w : Complex α}, z < w → (z == z) = true ∧ (w == w) = true := by
+    intro z w h
+    rw [hlt] at h
+    rw [hok, hok]
+    rcases h with ⟨h1, h2, h3⟩ | ⟨h1, h2⟩
+    · exact ⟨⟨LawfulNaNOrder.beq_self_of_lt_left h1, h2⟩,
+        ⟨LawfulNaNOrder.beq_self_of_lt_right h1, h3⟩⟩
+    · have h1' := (beq_iff _ _).1 h1
+      exact ⟨⟨LawfulNaNOrder.beq_self_of_le_left h1'.1, LawfulNaNOrder.beq_self_of_lt_left h2⟩,
+        ⟨LawfulNaNOrder.beq_self_of_le_right h1'.1, LawfulNaNOrder.beq_self_of_lt_right h2⟩⟩
+  refine ⟨fun {z w u} hzw hwu => ?_, fun {z w} hz hw => ?_, fun {z w} hz hw => ?_,
+    fun {z w} hz h => ?_, fun {z w} hw h => ?_, fun {z w} hz h => ?_, fun {z w} hw h => ?_⟩
+  · -- transitivity
+    rw [hle] at hzw hwu ⊢
+    rcases hzw with ⟨a1, a2, _⟩ | ⟨a1, a2⟩ <;> rcases hwu with ⟨b1, _, b3⟩ | ⟨b1, b2⟩
+    · exact .inl ⟨LawfulNaNOrder.lt_trans a1 b1, a2, b3⟩
+    · exact .inl ⟨LawfulNaNOrder.lt_of_lt_of_le a1 ((beq_iff _ _).1 b1).1, a2,
+        LawfulNaNOrder.beq_self_of_le_right b2⟩
+    · exact .inl ⟨LawfulNaNOrder.lt_of_le_of_lt ((beq_iff _ _).1 a1).1 b1,
+        LawfulNaNOrder.beq_self_of_le_left a2, b3⟩
+    · have a1' := (beq_iff _ _).1 a1
+      have b1' := (beq_iff _ _).1 b1
+      exact .inr ⟨(beq_iff _ _).2 ⟨LawfulNaNOrder.le_trans a1'.1 b1'.1,
+        LawfulNaNOrder.le_trans b1'.2 a1'.2⟩, LawfulNaNOrder.le_trans a2 b2⟩
+  · -- totality
+    rw [hok] at hz hw
+    rw [hle, hle]
+    rcases LawfulNaNOrder.le_total hz.1 hw.1 with h1 | h1
+    · by_cases h2 : w.re ≤ z.re
+      · rcases LawfulNaNOrder.le_total hz.2 hw.2 with h3 | h3
+        · exact .inl (.inr ⟨(beq_iff _ _).2 ⟨h1, h2⟩, h3⟩)
+        · exact .inr (.inr ⟨(beq_iff _ _).2 ⟨h2, h1⟩, h3⟩)
+      · exact .inl (.inl ⟨(LawfulNaNOrder.lt_iff_not_le hz.1 hw.1).2 h2, hz.2, hw.2⟩)
+    · by_cases h2 : z.re ≤ w.re
+      · rcases LawfulNaNOrder.le_total hz.2 hw.2 with h3 | h3
+        · exact .inl (.inr ⟨(beq_iff _ _).2 ⟨h2, h1⟩, h3⟩)
+        · exact .inr (.inr ⟨(beq_iff _ _).2 ⟨h1, h2⟩, h3⟩)
+      · exact .inr (.inl ⟨(LawfulNaNOrder.lt_iff_not_le hw.1 hz.1).2 h2, hw.2, hz.2⟩)
+  · -- `<` is the negation of the reverse `≤`
+    rw [hok] at hz hw
+    rw [hlt, hle]
+    constructor
+    · rintro (⟨h1, -, -⟩ | ⟨h1, h2⟩) (⟨h3, -, -⟩ | ⟨h3, h4⟩)
+      · exact LawfulNaNOrder.lt_asymm h1 h3
+      · exact LawfulNaNOrder.not_le_of_lt h1 ((beq_iff _ _).1 h3).1
+      · exact LawfulNaNOrder.not_le_of_lt h3 ((beq_iff _ _).1 h1).1
+      · exact LawfulNaNOrder.not_le_of_lt h2 h4
+    · intro h
+      have h1 : z.re ≤ w.re := (LawfulNaNOrder.not_lt_iff_le hw.1 hz.1).1 fun h' =>
+        h (.inl ⟨h', hw.2, hz.2⟩)
+      by_cases h2 : w.re ≤ z.re
+      · refine .inr ⟨(beq_iff _ _).2 ⟨h1, h2⟩, (LawfulNaNOrder.lt_iff_not_le hz.2 hw.2).2 fun h' =>
+          h (.inr ⟨(beq_iff _ _).2 ⟨h2, h1⟩, h'⟩)⟩
+      · exact .inl ⟨(LawfulNaNOrder.lt_iff_not_le hz.1 hw.1).2 h2, hz.2, hw.2⟩
+  · have := (ok_of_le h).1; rw [hz] at this; cases this
+  · have := (ok_of_le h).2; rw [hw] at this; cases this
+  · have := (ok_of_lt h).1; rw [hz] at this; cases this
+  · have := (ok_of_lt h).2; rw [hw] at this; cases this
+
+/-- NumPy's order on `Complex Float` satisfies the order laws, a NaN being a number with a NaN part.
+So the theorems on `max?`, `min?`, `argmax?` and `argmin?` apply to complex arrays. -/
+instance : LawfulNaNOrder (Complex Float) :=
+  LawfulNaNOrder.complex Float (fun x => by show x.isNaN = _; rw [Float.beq_self]; simp)
+    Float.beq_iff_le_and_le
+
+/-- NumPy's order on `Complex Float32` satisfies the order laws, a NaN being a number with a NaN
+part. -/
+instance : LawfulNaNOrder (Complex Float32) :=
+  LawfulNaNOrder.complex Float32 (fun x => by show x.isNaN = _; rw [Float32.beq_self]; simp)
+    Float32.beq_iff_le_and_le
 
 /-! ### Kernels of the cumulative folds -/
 
