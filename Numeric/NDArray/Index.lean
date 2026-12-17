@@ -567,7 +567,7 @@ theorem index_of_isIdentity (a : NDArray α) {ops : List AxisSel} (h : AxisSel.V
 
 /-- Basic indexing, as in the array API: the entries of `a` selected by `items`, or an error
 message. -/
-def index? (a : NDArray α) (items : List IndexItem) : Except String (NDArray α) :=
+@[expose] def index? (a : NDArray α) (items : List IndexItem) : Except String (NDArray α) :=
   match h : resolveIndex items a.shape with
   | .ok ops => .ok (a.index ops (resolveIndex_valid h))
   | .error e => .error e
@@ -861,7 +861,8 @@ Departure from NumPy: for a full integer index NumPy converts the value to a Pyt
 Python's `bool` accepts an array with a single entry of any shape, so a boolean array also accepts
 `a[0, 0] = [True]`. Numeric requires a 0-dimensional value for every element type, as NumPy does for
 the other data types. -/
-def setIndex? (a : NDArray α) (items : List IndexItem) (v : NDArray α) : Except String (NDArray α) :=
+@[expose] def setIndex? (a : NDArray α) (items : List IndexItem) (v : NDArray α) :
+    Except String (NDArray α) :=
   match h : resolveIndex items a.shape with
   | .error e => .error e
   | .ok ops =>
@@ -882,7 +883,8 @@ def setIndex! (a : NDArray α) (items : List IndexItem) (v : NDArray α) : NDArr
 
 /-- NumPy's `a[items] = x` for a basic index and a scalar `x`: the array `a` with the entries selected
 by `items` replaced by `x`. Returns an error for an invalid index. -/
-def fillIndex? (a : NDArray α) (items : List IndexItem) (x : α) : Except String (NDArray α) :=
+@[expose] def fillIndex? (a : NDArray α) (items : List IndexItem) (x : α) :
+    Except String (NDArray α) :=
   match h : resolveIndex items a.shape with
   | .error e => .error e
   | .ok ops => .ok (a.fillIndex ops (resolveIndex_valid h) x)

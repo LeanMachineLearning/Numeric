@@ -473,7 +473,7 @@ inductive PItem where
 /-- The prepared items of one item of an index with arrays, the ellipsis left as `sep`: integers
 and 0-dimensional integer arrays become `int` items, and a boolean array the arrays of the
 coordinates of its true entries. -/
-def AdvItem.prepare : AdvItem → Except String (List PItem)
+@[expose] def AdvItem.prepare : AdvItem → Except String (List PItem)
   | .basic (.int i) => .ok [.int i]
   | .basic (.slice s) => .ok [.slice s]
   | .basic .newaxis => .ok [.newaxis]
@@ -500,7 +500,7 @@ def AdvItem.prepare : AdvItem → Except String (List PItem)
 
 /-- The prepared items of an index with arrays, for an array with `ndim` axes: the ellipsis, or the
 end of the index when there is none, stands for the full slices of the axes that no item consumes. -/
-def prepareItems (items : List AdvItem) (ndim : Nat) : Except String (List PItem) := do
+@[expose] def prepareItems (items : List AdvItem) (ndim : Nat) : Except String (List PItem) := do
   let ps := (← items.mapM AdvItem.prepare).flatten
   let consumed := ps.countP (·.consumes)
   if consumed > ndim then .error "too many indices for array"
@@ -564,7 +564,8 @@ variable {α : Type u} [Storage α]
 `p, …` of `c`, after the checks that NumPy makes. When the arrays select nothing, NumPy does not
 check their indices: they are replaced by arrays of shape `B` without entries, which give the same
 (empty) result. -/
-def takeAxes? (c : NDArray α) (p : Nat) (xs0 : List (NDArray Int)) : Except String (NDArray α) :=
+@[expose] def takeAxes? (c : NDArray α) (p : Nat) (xs0 : List (NDArray Int)) :
+    Except String (NDArray α) :=
   match broadcastAll (xs0.map (·.shape)) with
   | none => .error s!"shape mismatch: indexing arrays could not be broadcast together with shapes {xs0.map (·.shape)}"
   | some B =>
@@ -584,7 +585,7 @@ items (`indexArrays?` below does basic indexing otherwise): see the module docst
 where NumPy raises: invalid basic items, indices out of range, boolean arrays that do not match their
 axes, arrays that do not broadcast together, and 0-dimensional boolean arrays, which NumPy accepts and
 Numeric does not support. -/
-def indexArraysCore? (a : NDArray α) (items : List AdvItem) : Except String (NDArray α) :=
+@[expose] def indexArraysCore? (a : NDArray α) (items : List AdvItem) : Except String (NDArray α) :=
   match prepareItems items a.ndim with
   | .error e => .error e
   | .ok ps =>
@@ -611,7 +612,7 @@ def indexArraysCore? (a : NDArray α) (items : List AdvItem) : Except String (ND
 
 /-- NumPy's `a[items]` with items that may include integer and boolean arrays: basic indexing
 (`index?`) when there is no array, and indexing with arrays (`indexArraysCore?`) otherwise. -/
-def indexArrays? (a : NDArray α) (items : List AdvItem) : Except String (NDArray α) :=
+@[expose] def indexArrays? (a : NDArray α) (items : List AdvItem) : Except String (NDArray α) :=
   if items.any (·.isArray) then a.indexArraysCore? items
   else a.index? (items.filterMap fun | .basic it => some it | _ => none)
 

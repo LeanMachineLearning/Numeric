@@ -72,7 +72,7 @@ variable {α : Type u} [Storage α]
 
 /-- NumPy's `put(a, ind, v, mode)`. `none` where NumPy raises: positions in an empty array, or a
 position out of range in the mode `raise` (not checked when there are no values, as in NumPy). -/
-def put? (a : NDArray α) (ind : List Int) (v : NDArray α) (mode : PutMode := .raise) :
+@[expose] def put? (a : NDArray α) (ind : List Int) (v : NDArray α) (mode : PutMode := .raise) :
     Option (NDArray α) :=
   if ind.isEmpty then some a
   else if a.toArray.size = 0 then none
@@ -85,7 +85,8 @@ def put? (a : NDArray α) (ind : List Int) (v : NDArray α) (mode : PutMode := .
 
 /-- NumPy's `place(arr, mask, vals)`. `none` where NumPy raises: a mask of another size, or no values
 for a nonempty selection. -/
-def place? (a : NDArray α) (mask : NDArray Bool) (vals : NDArray α) : Option (NDArray α) :=
+@[expose] def place? (a : NDArray α) (mask : NDArray Bool) (vals : NDArray α) :
+    Option (NDArray α) :=
   if mask.toArray.size ≠ a.toArray.size then none
   else
     let ps := (List.range mask.toArray.size).filter fun p => mask.toArray.getD p false
