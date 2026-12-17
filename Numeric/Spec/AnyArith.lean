@@ -100,6 +100,33 @@ theorem zipWithCast?_isOk_iff {dt : DType} {f : dt.type → dt.type → dt.type}
   | none => simp [zipWithCast?_eq_error_of_broadcastShapes h]
   | some r => simp [zipWithCast?_eq_ok hca hcb h, Except.isOk, Except.toBool]
 
+/-- `add?` adds in the promoted type of the two arrays, after casting both to it, with broadcasting. -/
+theorem add?_eq (a b : AnyNDArray) :
+    a.add? b = zipWithCast? _ (DType.resultType a.dtype b.dtype).add a b := by
+  rfl
+
+/-- `sub?` subtracts in the promoted type of the two arrays, after casting both to it, with
+broadcasting; it fails on booleans, which have no subtraction. -/
+theorem sub?_eq (a b : AnyNDArray) :
+    a.sub? b = match (DType.resultType a.dtype b.dtype).sub? with
+      | some f => zipWithCast? _ f a b
+      | none => .error "numpy boolean subtract, the `-` operator, is not supported" := by
+  rfl
+
+/-- `mul?` multiplies in the promoted type of the two arrays, after casting both to it, with
+broadcasting. -/
+theorem mul?_eq (a b : AnyNDArray) :
+    a.mul? b = zipWithCast? _ (DType.resultType a.dtype b.dtype).mul a b := by
+  rfl
+
+/-- `div?` divides in the type of true division of the two arrays (`float64` for booleans and
+integers), after casting both to it, with broadcasting. -/
+theorem div?_eq (a b : AnyNDArray) :
+    a.div? b = match (DType.divResultType a.dtype b.dtype).div? with
+      | some f => zipWithCast? _ f a b
+      | none => .error "unreachable: true division in an integer type" := by
+  rfl
+
 /-- `add?` succeeds exactly when the shapes broadcast together. -/
 theorem add?_isOk_iff (a b : AnyNDArray) :
     (a.add? b).isOk ↔ (broadcastShapes a.shape b.shape).isSome :=

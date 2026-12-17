@@ -14,8 +14,10 @@ The array operations are the public definitions of the code modules (`Numeric.*`
 finds the theorems whose statement mentions it, and sorts it into one of three levels:
 
 * `entries`: a theorem gives entries of its result (its statement uses `getElem`);
-* `stated`: theorems mention it, but none gives entries (equations with other operations, success
-  conditions, shapes);
+* `reduced`: a theorem equates it (`op … = rhs`, or `↔`) with an expression of operations of these
+  two levels, possibly under hypotheses about them (`f! = r` when `f? = some r`), so that its
+  entries follow;
+* `stated`: theorems mention it, but none of the above (success conditions, shapes, …);
 * `none`: no theorem mentions it.
 
 `#spec_coverage` prints the operations of the two lower levels. The check below fails when an
@@ -33,6 +35,11 @@ def arrayTypes : List Name := [``Numeric.NDArray, ``Numeric.AnyNDArray]
 def conclusion : Expr → Expr
   | .forallE _ _ b _ => conclusion b
   | e => e
+
+/-- The constants of the binder types of a type: its hypotheses. -/
+def hypothesisConstants : Expr → Array Name
+  | .forallE _ t b _ => t.getUsedConstants ++ hypothesisConstants b
+  | _ => #[]
 
 /-- The module that declares a constant. -/
 def moduleOf (env : Environment) (n : Name) : Name :=
@@ -67,10 +74,21 @@ def operations (env : Environment) : Array Name := Id.run do
     if c.getUsedConstants.any (arrayTypes.contains ·) then ops := ops.push n
   return ops.qsort (·.toString < ·.toString)
 
-/-- For each constant, the library theorems whose statement mentions it, and whether one of them
-uses `getElem`. -/
-def theoremsMentioning (env : Environment) : Std.HashMap Name (Nat × Bool) := Id.run do
-  let mut m : Std.HashMap Name (Nat × Bool) := {}
+/-- What the library's theorems say about each constant: how many theorems mention it, whether one
+of them uses `getElem` (it gives entries), and the constants of the right-hand sides of the
+equations whose left-hand side applies it. -/
+structure Facts where
+  /-- The number of theorems whose statement mentions the constant. -/
+  count : Nat := 0
+  /-- Whether one of them uses `getElem`. -/
+  entries : Bool := false
+  /-- The constants of the right-hand sides and of the hypotheses of the equations `c … = rhs` (or
+  `↔`): `f! = r` under `f? = some r` reduces `f!` to `f?`. -/
+  reducesTo : Array Name := #[]
+
+/-- The facts of the library's theorems about each constant. -/
+def facts (env : Environment) : Std.HashMap Name Facts := Id.run do
+  let mut m : Std.HashMap Name Facts := {}
   for (n, ci) in env.constants.toList do
     unless ci matches .thmInfo _ do continue
     if isPrivateName n then continue
@@ -78,9 +96,54 @@ def theoremsMentioning (env : Environment) : Std.HashMap Name (Nat × Bool) := I
     let used := ci.type.getUsedConstants
     let entries := used.contains ``GetElem.getElem
     for c in used do
-      let (k, e) := m.getD c (0, false)
-      m := m.insert c (k + 1, e || entries)
+      let f := m.getD c {}
+      m := m.insert c { f with count := f.count + 1, entries := f.entries || entries }
+    let concl := conclusion ci.type
+    let sides? : Option (Expr × Expr) :=
+      if concl.isAppOfArity ``Eq 3 then some (concl.appFn!.appArg!, concl.appArg!)
+      else if concl.isAppOfArity ``Iff 2 then some (concl.appFn!.appArg!, concl.appArg!)
+      else none
+    if let some (lhs, rhs) := sides? then
+      if let .const c _ := lhs.getAppFn then
+        let f := m.getD c {}
+        m := m.insert c { f with
+          reducesTo := f.reducesTo ++ rhs.getUsedConstants ++ hypothesisConstants ci.type }
   return m
+
+/-- The level of an operation's specification. -/
+inductive Level where
+  /-- A theorem gives the entries of its result. -/
+  | entries
+  /-- A theorem equates it with an expression of operations specified by entries. -/
+  | reduced
+  /-- Theorems mention it, but none of the above. -/
+  | stated
+  /-- No theorem mentions it. -/
+  | none
+  deriving BEq, Repr
+
+/-- The level of every operation: `entries` and `reduced` are closed under reduction. -/
+def levels (env : Environment) : Array (Name × Level) := Id.run do
+  let ops := operations env
+  let fs := facts env
+  let mut covered : Std.HashSet Name := {}
+  for op in ops do
+    if (fs.getD op {}).entries then covered := covered.insert op
+  let mut changed := true
+  while changed do
+    changed := false
+    for op in ops do
+      if covered.contains op then continue
+      let f := fs.getD op {}
+      if f.reducesTo.any (fun c => c != op && covered.contains c) then
+        covered := covered.insert op
+        changed := true
+  return ops.map fun op =>
+    let f := fs.getD op {}
+    if f.entries then (op, .entries)
+    else if covered.contains op then (op, .reduced)
+    else if f.count > 0 then (op, .stated)
+    else (op, .none)
 
 /-- Operations with no theorem, accepted. Every entry says why. -/
 def noTheoremExceptions : List Name := [
@@ -88,32 +151,20 @@ def noTheoremExceptions : List Name := [
   -- write every array they compare.
   ``Numeric.Npy.decode, ``Numeric.AnyNDArray.load, ``Numeric.NDArray.load]
 
-/-- The operations without theorems giving entries, with their level. -/
-def report (env : Environment) : Array (Name × String) := Id.run do
-  let thms := theoremsMentioning env
-  let mut out := #[]
-  for op in operations env do
-    match thms.get? op with
-    | none => out := out.push (op, "none")
-    | some (_, false) => out := out.push (op, "stated")
-    | some (_, true) => pure ()
-  return out
-
-/-- Prints the operations whose specification does not give entries, and fails if one has no
-theorem and is not an accepted exception. -/
+/-- Prints the operations whose specification gives no entries, directly or by reduction, and fails
+if one has no theorem and is not an accepted exception. -/
 elab "#spec_coverage" : command => do
   let env ← getEnv
-  let ops := operations env
-  let r := report env
-  let none := r.filter (·.2 == "none")
-  let stated := r.filter (·.2 == "stated")
-  logInfo m!"{ops.size} operations; {ops.size - r.size} with entry theorems, {stated.size} stated \
-    otherwise, {none.size} without theorems.\n\nStated otherwise:\n{
-    "\n".intercalate (stated.toList.map (·.1.toString))}\n\nWithout theorems:\n{
-    "\n".intercalate (none.toList.map (·.1.toString))}"
-  let bad := none.filter (fun (n, _) => !noTheoremExceptions.contains n)
+  let ls := levels env
+  let names (l : Level) := (ls.filter (·.2 == l)).map (·.1)
+  let line (ns : Array Name) := "\n".intercalate (ns.toList.map toString)
+  logInfo m!"{ls.size} operations: {(names .entries).size} with entry theorems, \
+    {(names .reduced).size} equal to expressions of those, {(names .stated).size} stated \
+    otherwise, {(names .none).size} without theorems.\n\nStated otherwise:\n{line (names .stated)}\
+    \n\nWithout theorems:\n{line (names .none)}"
+  let bad := (names .none).filter (!noTheoremExceptions.contains ·)
   unless bad.isEmpty do
-    throwError m!"operations without any theorem: {bad.toList.map (·.1)}"
+    throwError m!"operations without any theorem: {bad.toList}"
 
 end NumericTests.SpecCoverage
 
