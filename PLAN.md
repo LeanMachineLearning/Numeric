@@ -46,7 +46,8 @@ library. Verification targets everything around the arithmetic first, which is w
 goes wrong: index computations, strides, broadcasting, slicing, axis handling and the order of
 evaluation. Facts about float comparisons are proved from core's model
 (`Numeric/Spec/FloatOrder.lean`); facts about rounding are left to a library of float theory
-(lean-hardware-float, under consideration).
+(lean-hardware-float, to be adopted: an experiment proved with it that sums of small integer floats
+are exact in any order).
 
 1. **Entrywise specification, in Numeric.** Every operation has a theorem that gives each
    entry of the result, stated with `NDArray.get` on multi-indices, for example
@@ -293,7 +294,7 @@ These are adapted from Hex.
 ## Later
 
 - Bounds on floating-point error for `sum`, `dot` and `matmul` (Higham's γₙ bounds), on an IEEE
-  model. FloatLib is a candidate if it builds on our toolchain.
+  model: lean-hardware-float's.
 - The `linalg` and `fft` extensions of the standard, correct over exact fields and tested for floats.
 - NumPy-specific functions beyond the standard (`einsum`, `pad`, `histogram`, …).
 - Random arrays (`numpy.random`) built on
@@ -306,9 +307,13 @@ These are adapted from Hex.
 - [TensorLib](https://github.com/leanprover/TensorLib): a verified tensor library in Lean from the
   Lean FRO. Its Python requirements (NumPy, `hypothesis`, `pytest`) point to tests against NumPy.
   It is being archived, and serves as reference only.
-- [SciLean](https://github.com/lecopivo/SciLean): scientific computing in Lean, with `DataArray`
-  and OpenBLAS bindings. It does not aim at NumPy semantics or at proofs of correctness.
+- [SciLean](https://github.com/scilean/SciLean) and [NumLean](https://github.com/scilean/NumLean):
+  scientific computing in Lean, public since 2026-12-17: typed tensors proved over ℝ and run on
+  floats with rounding-error bounds, fast kernels, numerical algorithms and derivatives. They do not
+  aim at NumPy semantics; a bridge in NumericTheory is planned.
 - [Hex](https://github.com/leanprover/hex): verified computational algebra, the model for the
   split between a Mathlib-free library and its theory companion.
-- [FloatLib](https://arxiv.org/abs/2609.19352): verified floating-point arithmetic in Lean, for
-  the later floating-point work.
+- [lean-hardware-float](https://github.com/kim-em/lean-hardware-float): bit-exact IEEE 754 as x86-64
+  and AArch64 compute it, specified over `Rat`, with a bridge to core's `Float`: the planned basis
+  of the floating-point specifications.
+- [FloatLib](https://arxiv.org/abs/2609.19352): verified floating-point arithmetic in Lean.
