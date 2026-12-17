@@ -38,6 +38,17 @@ example : NDArray.matmulCore a23 b32 [] [] [] 2 3 2 rfl rfl rfl =
 example : NDArray.matmulCore c212 (NDArray.ofArray [2, 3] #[1, 0, 2, 0, 1, 1] rfl) [2] [] [2] 1 2 3
     rfl rfl rfl = NDArray.ofArray [2, 1, 3] #[1, 2, 4, 3, 4, 10] rfl := by decide +kernel
 
+/-! ### `kron` -/
+
+-- A vector and a matrix: the shapes are padded to `[1, 2]` and `[2, 2]`.
+example : NDArray.kron (NDArray.ofArray [2] #[1, -1] rfl : NDArray Int)
+    (NDArray.ofArray [2, 2] #[1, 2, 3, 4] rfl) =
+    NDArray.ofArray [2, 4] #[1, 2, -1, -2, 3, 4, -3, -4] rfl := by decide +kernel
+
+example : NDArray.kron b32 c212 = NDArray.ofArray [2, 3, 4]
+    #[1, 2, 0, 0, -1, -2, 2, 4, 3, 6, 1, 2, 3, 4, 0, 0, -3, -4, 6, 8, 9, 12, 3, 4] rfl := by
+  decide +kernel
+
 /-! ### Creation
 
 `geomspace?` is a specification too, but on `Float`, whose arithmetic the kernel does not evaluate.
