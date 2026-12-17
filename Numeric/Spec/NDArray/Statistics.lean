@@ -1131,6 +1131,20 @@ theorem reducedShape_replicate_ndim (a : NDArray α) :
     reducedShape (List.replicate a.ndim true) a.shape = a.shape :=
   reducedShape_all_true (by simp [ndim]) (by simp [List.all_replicate])
 
+/-- When `reduceFoldFirstNonempty?` succeeds, the fibers are not empty and its result is the
+reduction with the fold of `f` from the first entry. -/
+theorem eq_reduce_of_reduceFoldFirstNonempty? {f : α → α → α} {init : α} {a : NDArray α}
+    {axis : Option (List Int)} {keepdims : Bool} {r : NDArray α}
+    (hr : a.reduceFoldFirstNonempty? f init axis keepdims = some r) {m : List Bool}
+    (h : axisMask a.ndim axis = some m) :
+    (reducedShape m a.shape).size ≠ 0 ∧
+      r = a.reduce (·.foldFirst f init) m (length_axisMask h) keepdims := by
+  obtain ⟨m', h', hm'⟩ := (isSome_reduceFoldFirstNonempty? f init a axis keepdims).1 (by simp [hr])
+  rw [h] at h'
+  cases h'
+  rw [reduceFoldFirstNonempty?_eq f init a h hm'] at hr
+  exact ⟨hm', (Option.some.inj hr).symm⟩
+
 /-! ### Maximum and minimum -/
 
 section MaxMin
