@@ -1735,10 +1735,22 @@ def roll! (a : NDArray α) (shift : List Int) (axis : Option (List Int) := none)
 
 /-- The permutation of `n` axes that moves the axes `src` to the positions `dst`, keeping the other
 axes in order, computed as NumPy does: the other axes in order, then each axis of `src` inserted at
-its destination, by increasing destination. -/
-@[expose] def moveaxesPerm (n : Nat) (src dst : List Nat) : List Nat :=
+its destination, by increasing destination. This is the specification, which sorts with
+`List.mergeSortFuel`, which the kernel evaluates; the code is `moveaxesPermImpl`
+(`moveaxesPerm_eq_moveaxesPermImpl`). -/
+@[expose] noncomputable def moveaxesPerm (n : Nat) (src dst : List Nat) : List Nat :=
+  ((dst.zip src).mergeSortFuel (fun p q => p.1 ≤ q.1) (dst.zip src).length).foldl
+    (fun order p => order.insertIdx p.1 p.2) ((List.range n).filter (· ∉ src))
+
+/-- The code of `moveaxesPerm`: the same, sorted with `List.mergeSort`. -/
+def moveaxesPermImpl (n : Nat) (src dst : List Nat) : List Nat :=
   ((dst.zip src).mergeSort fun p q => p.1 ≤ q.1).foldl (fun order p => order.insertIdx p.1 p.2)
     ((List.range n).filter (· ∉ src))
+
+/-- The code of `moveaxesPerm` computes `moveaxesPerm`. -/
+@[csimp] theorem moveaxesPerm_eq_moveaxesPermImpl : @moveaxesPerm = @moveaxesPermImpl := by
+  funext n src dst
+  rw [moveaxesPerm, moveaxesPermImpl, List.mergeSortFuel_eq_mergeSort _ _ _ (Nat.le_refl _)]
 
 /-- `moveaxis` as in the array API: moves the axes `source` to the positions `destination`, both
 possibly negative. Returns `none` where NumPy raises: an axis out of range or repeated, or lists of

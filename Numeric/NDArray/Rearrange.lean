@@ -34,10 +34,23 @@ namespace NDArray
 
 variable {α : Type u} [Storage α]
 
-/-- The positions `0, …, n - 1` sorted stably by each key in turn, from the first to the last. -/
-@[expose] def lexsortOrder [SortOrder α] (n : Nat) (keys : List (Array α)) : List Nat :=
+/-- The positions `0, …, n - 1` sorted stably by each key in turn, from the first to the last. This
+is the specification, which sorts with `argsortListFuel`, which the kernel evaluates; the code is
+`lexsortOrderImpl` (`lexsortOrder_eq_lexsortOrderImpl`). -/
+@[expose] noncomputable def lexsortOrder [SortOrder α] (n : Nat) (keys : List (Array α)) :
+    List Nat :=
+  keys.foldl (fun order k => (argsortListFuel SortOrder.le (order.filterMap fun p => k[p]?)).map
+    fun r => order.getD r 0) (List.range n)
+
+/-- The code of `lexsortOrder`: the same, sorted with `argsortList`. -/
+def lexsortOrderImpl [SortOrder α] (n : Nat) (keys : List (Array α)) : List Nat :=
   keys.foldl (fun order k => (argsortList SortOrder.le (order.filterMap fun p => k[p]?)).map
     fun r => order.getD r 0) (List.range n)
+
+/-- The code of `lexsortOrder` computes `lexsortOrder`. -/
+@[csimp] theorem lexsortOrder_eq_lexsortOrderImpl : @lexsortOrder = @lexsortOrderImpl := by
+  funext
+  simp only [lexsortOrder, lexsortOrderImpl, argsortListFuel_eq]
 
 /-- NumPy's `lexsort(keys)` for 1-dimensional keys of the same length. `none` where NumPy raises:
 no keys, or keys of different shapes. -/
