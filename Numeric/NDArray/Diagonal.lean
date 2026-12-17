@@ -21,15 +21,18 @@ import all Numeric.NDArray.Search
 
 * `diagonal?` is NumPy's `diagonal(a, offset, axis1, axis2)`: the entries `[…, y + r0, …, y + c0, …]`
   of `a` along the axes `axis1` and `axis2`, where `(r0, c0) = diagStart offset`, as the last axis of
-  the result, the other axes keeping their order. When the two axes are the last two (as for a
-  matrix), the diagonal is read from `a` directly (`diagLast`); otherwise the two axes are first
-  moved to the end (`diagPerm`).
+  the result, the other axes keeping their order.
 * `trace` sums the diagonal; `AnyNDArray.trace?` accumulates it in NumPy's data type, as `sum`.
 * `diag?` is NumPy's `diag`: the matrix with a given diagonal, or the diagonal of a matrix.
 * `outerWith f a b` is the matrix of `f x y` for the entries `x` of `a` and `y` of `b`, in row-major
   order; NumPy's `outer` is `outerWith (· * ·)`.
 * `argwhereBy p a` lists the multi-indices of the entries for which `p` holds, as the rows of a
   matrix with `a.ndim` columns (NumPy's `argwhere`).
+
+`diagLast`, `diagonal?`, `diagMatrixAux`, `outerWith` and `argwhereBy` are specifications (`gather`
+or `ofFn`); their code, in `*Impl` twins substituted by `@[csimp]` theorems, reads the buffers
+directly. `diagonalImpl?` reads a diagonal of the last two axes from `a` directly (`diagLast`), and
+moves the two axes to the end otherwise (`diagPerm`).
 -/
 
 public section

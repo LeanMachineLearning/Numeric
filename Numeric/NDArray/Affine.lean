@@ -17,12 +17,15 @@ multi-index `j` is the entry of the input at the row-major position `o + dot j s
 and one stride per axis of the result. Transposes, broadcasts, slices and the fibers of reductions are
 of this kind, as NumPy's strided views.
 
-`gatherAffine` builds such a result row by row, with no multi-index computation: the start of each
-row comes from an odometer over the outer axes (`Storage.affineOdo`), rows of stride `1` are copied as
-contiguous blocks, and the other rows use one multiplication and one addition per entry.
-`getElem_gatherAffine` gives its entries. An operation uses it by proving an affine certificate: the
-row-major position of its source entry, `flatIndex a.shape (g j)`, is `o + dot j st`
-(`flatIndex_eq_dot` computes row-major positions as such a dot product).
+`gatherAffine` is the specification of such a result: an `ofFn` whose entry at `j` is the entry of
+the input at `o + dot j st` (`getElem_gatherAffine`). Its code, `gatherAffineImpl` (substituted by
+the `@[csimp]` theorem `gatherAffine_eq_gatherAffineImpl`), builds it row by row (`gatherAffineRows`,
+itself a specification with the twin `gatherAffineRowsImpl`), with no multi-index computation: the
+start of each row comes from an odometer over the outer axes (`Storage.affineOdo`), rows of stride
+`1` are copied as contiguous blocks, and the other rows use one multiplication and one addition per
+entry. An operation uses it by proving an affine certificate: the row-major position of its source
+entry, `flatIndex a.shape (g j)`, is `o + dot j st` (`flatIndex_eq_dot` computes row-major positions
+as such a dot product).
 
 The file also holds the buffer kernels of the other operations that copy entries around, each
 specified against `Storage.toArray`: `Storage.appendSlice` (a contiguous block), `Storage.gather3`

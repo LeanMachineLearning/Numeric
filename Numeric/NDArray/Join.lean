@@ -30,6 +30,14 @@ panic where NumPy raises.
 
 Positions along a concatenated axis are found with `locate`: position `i` of the concatenation of
 pieces of lengths `ns` is position `(locate ns i).2` of piece `(locate ns i).1` (`locate_spec`).
+
+## Computation
+
+`concat`, `stack`, `select`, `tile`, `repeat`, `repeatBy`, `flip`, `roll`, `rollFlat`, `rollAxisBy`
+and `rollSlabs` are specifications, `ofFn` or `gather` of an explicit index map. Their code, in the
+`*Impl` twins that `@[csimp]` theorems substitute in compiled code, copies rows as contiguous blocks
+(`Storage.concatRows`, `gatherAxis`, `Storage.rollRows`) or runs an affine gather (`gatherAffine`).
+The other functions of this file, and the modules that import it, call the specifications.
 -/
 
 public section

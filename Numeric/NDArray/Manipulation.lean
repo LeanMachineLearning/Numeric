@@ -19,9 +19,11 @@ Operations that move entries around without computing with them: `reshape`, `per
 
 Each is specified as a gather: the entry of the result at `j` is the entry of the input at `g j`, for
 an index map `g` (the corresponding `getElem_*` theorems). `gather` builds such an array entry by
-entry; the operations use faster kernels: `reshape` and `expandDims` copy nothing, `permuteDims` is
-an affine gather (`gatherAffine`), and `gatherAxis` replaces an axis by a gather along it, copying
-contiguous blocks (`Storage.gather3`).
+entry; the operations use faster kernels: `reshape` and `expandDims` copy nothing, and `permuteDims`
+and `transpose` are specifications whose code, substituted by `@[csimp]` theorems, is an affine
+gather (`gatherAffine`). `gatherAxis` replaces an axis by a gather along it; it is a specification
+too, whose code reads the axes before and after it as two merged axes and copies contiguous blocks
+(`gatherMid`, with the code `Storage.gather3`).
 
 Axis arguments are natural numbers here. The array API also accepts negative axes, counted from the
 end: `normalizeAxis` converts them.

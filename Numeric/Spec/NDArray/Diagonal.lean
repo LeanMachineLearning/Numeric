@@ -19,8 +19,9 @@ import Numeric.Spec.NDArray.Linalg
 /-!
 # Properties of `Numeric.NDArray.Diagonal`
 
-* `getElem_diagLast`: the diagonal of the last two axes at `jp ++ [y]` is the entry at
-  `jp ++ [y + r0, y + c0]`.
+* `getElem_diagLast` (in `Numeric.NDArray.Diagonal`, which needs it for the `@[csimp]` theorem of
+  `diagonal?`): the diagonal of the last two axes at `jp ++ [y]` is the entry at
+  `jp ++ [y + r0, y + c0]`; so is `diagonal?_spec`.
 * `isSome_diagonal?_iff`, `shape_diagonal?`, `getElem_diagonal?`: NumPy's `diagonal` succeeds when
   both axes are in range and different; its entry at `jo ++ [y]` is the entry of `a` at
   `diagSource`, which puts `jo` on the other axes, in order, and `y + r0`, `y + c0` on the two axes.
