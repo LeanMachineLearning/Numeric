@@ -35,6 +35,11 @@ Indices are natural numbers. NumPy returns them as `int64` arrays.
 
 Which entries are nonzero is given by the class `Truthy`: NumPy's truth value of numbers, for which
 NaN is nonzero and `-0.0` is zero.
+
+`searchsortedBy`, `searchsortedSorterBy?` and `nonzeroBy` are specifications, which the kernel
+evaluates: the bisection and NumPy's search are written with fuel (`bisectFuel`,
+`searchLoopFuel?`), and `nonzeroBy` reads the coordinates of `nonzeroIndicesBy`. Their code is in
+`*Impl` twins, which read the buffers in place.
 -/
 
 public section
