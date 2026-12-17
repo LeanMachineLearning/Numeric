@@ -37,6 +37,14 @@ variable {α : Type u} (le : α → α → Bool) (l : List α)
 @[simp] theorem length_argsortList : (argsortList le l).length = l.length := by
   simp [argsortList]
 
+/-- `argsortList le l`, written with `List.mergeSortFuel`, which the kernel evaluates
+(`argsortListFuel_eq`): the form of `argsortList` in specifications. -/
+@[expose] def argsortListFuel : List Nat :=
+  (l.zipIdx.mergeSortFuel (fun p q => le p.1 q.1) l.length).map (·.2)
+
+theorem argsortListFuel_eq : argsortListFuel le l = argsortList le l := by
+  rw [argsortListFuel, argsortList, List.mergeSortFuel_eq_mergeSort _ _ _ (by simp)]
+
 end Lists
 
 /-! ### Sorting buffers

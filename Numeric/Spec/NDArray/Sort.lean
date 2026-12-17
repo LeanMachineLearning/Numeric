@@ -139,9 +139,7 @@ theorem getElem_mapLanes (f : List α → List β) (hf : ∀ l, (f l).length = l
     (a.mapLanes f hf axis hax)[j] =
       (f (a.lane axis (j.eraseIdx axis)))[j.getD axis 0]'(by
         rw [hf]; exact getD_lt_length_lane a hax hj) := by
-  have hj' : InBounds j a.shape := hj
-  simp only [mapLanes, getElem_ofFn, Array.getElem_ofFn, List.getElem_toArray,
-    unflattenIndex_flatIndex (hj'.eraseIdx axis)]
+  simp only [mapLanes, getElem_ofFn]
 
 /-- The lanes of `mapLanes f` are the images by `f` of the lanes of `a`. -/
 theorem lane_mapLanes (f : List α → List β) (hf : ∀ l, (f l).length = l.length) (a : NDArray α)
@@ -173,9 +171,8 @@ theorem lane_sortBy (hi : InBounds i (a.shape.eraseIdx axis)) :
 /-- Every lane of `argsortBy` is `argsortList` of the lane. -/
 theorem lane_argsortBy (hi : InBounds i (a.shape.eraseIdx axis)) :
     (a.argsortBy le axis hax).lane axis i = argsortList le (a.lane axis i) := by
-  have hb := inBounds_take_drop_eraseIdx hax hi
-  rw [lane_eq_laneA (a.argsortBy le axis hax) hax hi, lane_eq_laneA a hax hi]
-  exact Storage.laneA_argsortLanes le _ _ _ a.buf _ (flatIndex_lt hb.1) (flatIndex_lt hb.2)
+  rw [argsortBy_eq_argsortByImpl]
+  exact lane_argsortByImpl le a axis hax hi
 
 theorem getElem_sortBy (j : List Nat) (hj : InBounds j (a.sortBy le axis hax).shape) :
     (a.sortBy le axis hax)[j] =
@@ -188,12 +185,8 @@ theorem getElem_argsortBy (j : List Nat) (hj : InBounds j (a.argsortBy le axis h
     (a.argsortBy le axis hax)[j] =
       (argsortList le (a.lane axis (j.eraseIdx axis)))[j.getD axis 0]'(by
         rw [length_argsortList]; exact getD_lt_length_lane a hax hj) := by
-  have hj' : InBounds j a.shape := hj
-  rw [getElem_congr (eraseIdx_insertIdx_getD hax hj').symm,
-    ← getElem_lane (a.argsortBy le axis hax) axis (hj'.eraseIdx axis)]
-  · simp only [lane_argsortBy le a axis hax (hj'.eraseIdx axis)]
-  · rw [length_lane (a.argsortBy le axis hax) axis (hj'.eraseIdx axis)]
-    exact getD_lt_of_inBounds hax hj'
+  simp only [argsortBy, getElem_ofFn]
+  exact _root_.getElem_congr_coll (argsortListFuel_eq le _)
 
 /-- Every lane of the sorted array is a permutation of the lane of `a`. -/
 theorem lane_sortBy_perm (hi : InBounds i (a.shape.eraseIdx axis)) :

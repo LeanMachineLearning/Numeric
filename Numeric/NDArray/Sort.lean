@@ -275,10 +275,19 @@ theorem lane_eq_laneA (a : NDArray α) {axis : Nat} (hax : axis < a.ndim) {i : L
   rw [getElem?_pos a _ hin, getElem_eq_toArray, ← flatIndex_insertIdx hax hi k,
     Array.getElem?_eq_getElem]
 
-/-- Applies `f`, which must preserve lengths, to every lane of `a` along `axis` (`lane_mapLanes`).
-Each lane is computed once. -/
-def mapLanes (f : List α → List β) (hf : ∀ l, (f l).length = l.length) (a : NDArray α) (axis : Nat)
-    (hax : axis < a.ndim) : NDArray β :=
+/-- Applies `f`, which must preserve lengths, to every lane of `a` along `axis` (`lane_mapLanes`):
+the entry at `j` is the entry at position `j[axis]` of `f` of the lane through `j`. This is the
+specification; the code is `mapLanesImpl`, which computes each lane once
+(`mapLanes_eq_mapLanesImpl`). -/
+@[expose] noncomputable def mapLanes (f : List α → List β) (hf : ∀ l, (f l).length = l.length)
+    (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) : NDArray β :=
+  ofFn a.shape fun j hj =>
+    (f (a.lane axis (j.eraseIdx axis)))[j.getD axis 0]'(by
+      rw [hf]; exact getD_lt_length_lane a hax hj)
+
+/-- `mapLanes`, computing each lane once: `f` of every lane is stored in an array of lanes. -/
+def mapLanesImpl (f : List α → List β) (hf : ∀ l, (f l).length = l.length) (a : NDArray α)
+    (axis : Nat) (hax : axis < a.ndim) : NDArray β :=
   let outer : Shape := a.shape.eraseIdx axis
   let lanes : Array (Array β) := Array.ofFn fun p : Fin outer.size =>
     (f (a.lane axis (unflattenIndex outer p))).toArray
@@ -289,6 +298,15 @@ def mapLanes (f : List α → List β) (hf : ∀ l, (f l).length = l.length) (a 
       simp only [lanes, Array.getElem_ofFn, List.size_toArray, hf, outer,
         unflattenIndex_flatIndex (hj.eraseIdx axis)]
       exact getD_lt_length_lane a hax hj)
+
+/-- The code of `mapLanes` computes `mapLanes`. -/
+@[csimp] theorem mapLanes_eq_mapLanesImpl : @mapLanes = @mapLanesImpl := by
+  funext α β _ _ f hf a axis hax
+  apply NDArray.ext (by simp only [mapLanes, mapLanesImpl, shape_ofFn])
+  intro j hj _
+  have hj' : InBounds j a.shape := hj
+  simp only [mapLanes, mapLanesImpl, getElem_ofFn, Array.getElem_ofFn, List.getElem_toArray,
+    unflattenIndex_flatIndex (hj'.eraseIdx axis)]
 
 /-! ### Sorting arrays -/
 
@@ -336,17 +354,46 @@ theorem lane_sortByImpl (le : α → α → Bool) (a : NDArray α) (axis : Nat) 
     exact getD_lt_of_inBounds hax hj'
 
 /-- The positions of the entries of every lane of `a` along `axis`, in the order in which a stable
-sort by `le` puts them (`argsortList`, run on buffers by `Storage.argsortLanes`). -/
+sort by `le` puts them: the entry at `j` is the entry at position `j[axis]` of `argsortList le` of the
+lane through `j` (written `argsortListFuel`, which the kernel evaluates: `argsortListFuel_eq`). This
+is the specification; the code is `argsortByImpl` (`argsortBy_eq_argsortByImpl`). -/
+@[expose] noncomputable def argsortBy (le : α → α → Bool) (a : NDArray α) (axis : Nat)
+    (hax : axis < a.ndim) : NDArray Nat :=
+  ofFn a.shape fun j hj =>
+    (argsortListFuel le (a.lane axis (j.eraseIdx axis)))[j.getD axis 0]'(by
+      rw [argsortListFuel_eq, length_argsortList]
+      exact getD_lt_length_lane a hax hj)
+
+/-- `argsortBy` on buffers: `Storage.argsortLanes` sorts the positions of every lane with the merge
+sort of `List.mergeSort`. -/
 @[specialize]
-def argsortBy (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) : NDArray Nat :=
+def argsortByImpl (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) :
+    NDArray Nat :=
   have h := size_eq_lanes (s := a.shape) hax
   ⟨a.shape, Storage.argsortLanes le (Shape.size (a.shape.take axis)) (a.shape.getD axis 0)
       (Shape.size (a.shape.drop (axis + 1))) a.buf (by rw [a.size_buf, h]),
     by rw [Storage.size_argsortLanes, a.size_buf]⟩
 
-variable (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
+/-- Every lane of `argsortByImpl` is `argsortList` of the lane. -/
+theorem lane_argsortByImpl (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
+    {i : List Nat} (hi : InBounds i (a.shape.eraseIdx axis)) :
+    (a.argsortByImpl le axis hax).lane axis i = argsortList le (a.lane axis i) := by
+  have hb := inBounds_take_drop_eraseIdx hax hi
+  rw [lane_eq_laneA (a.argsortByImpl le axis hax) hax hi, lane_eq_laneA a hax hi]
+  exact Storage.laneA_argsortLanes le _ _ _ a.buf _ (flatIndex_lt hb.1) (flatIndex_lt hb.2)
 
-variable {i : List Nat}
+/-- The code of `argsortBy` computes `argsortBy`. -/
+@[csimp] theorem argsortBy_eq_argsortByImpl : @argsortBy = @argsortByImpl := by
+  funext α _ le a axis hax
+  apply NDArray.ext (by rw [argsortBy, argsortByImpl, shape_ofFn])
+  intro j hj _
+  have hj' : InBounds j a.shape := hj
+  simp only [argsortBy, getElem_ofFn]
+  rw [getElem_congr (eraseIdx_insertIdx_getD hax hj').symm,
+    ← getElem_lane (a.argsortByImpl le axis hax) axis (hj'.eraseIdx axis)]
+  · simp only [lane_argsortByImpl le a axis hax (hj'.eraseIdx axis), argsortListFuel_eq]
+  · rw [length_lane (a.argsortByImpl le axis hax) axis (hj'.eraseIdx axis)]
+    exact getD_lt_of_inBounds hax hj'
 
 end NDArray
 
