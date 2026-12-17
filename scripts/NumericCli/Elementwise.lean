@@ -37,6 +37,8 @@ class CliBits (α : Type) extends Storage α, HasDType α, BitOps α
 class CliShift (α : Type) extends Storage α, HasDType α, ShiftOps α
 
 instance : CliAny Bool := { decLt := inferInstance, decLe := inferInstance }
+instance : CliAny Complex64 := { decLt := inferInstance, decLe := inferInstance }
+instance : CliAny Complex128 := { decLt := inferInstance, decLe := inferInstance }
 
 instance : CliReal Int8 := { decLt := inferInstance, decLe := inferInstance }
 instance : CliReal Int16 := { decLt := inferInstance, decLe := inferInstance }
@@ -105,7 +107,8 @@ def withAny (a : AnyNDArray) (k : {α : Type} → [CliAny α] → NDArray α →
   | .uint64 => cast UInt64 a >>= k
   | .float32 => cast Float32 a >>= k
   | .float64 => cast Float a >>= k
-  | .complex64 | .complex128 => unsupported a
+  | .complex64 => cast Complex64 a >>= k
+  | .complex128 => cast Complex128 a >>= k
 
 /-- Runs `k` on an integer or floating-point input. -/
 def withReal (a : AnyNDArray) (k : {α : Type} → [CliReal α] → NDArray α → Result) : Result :=
@@ -155,6 +158,31 @@ def withShift (a : AnyNDArray) (k : {α : Type} → [CliShift α] → NDArray α
   | .uint32 => cast UInt32 a >>= k
   | .uint64 => cast UInt64 a >>= k
   | _ => unsupported a
+
+/-- Runs `k` on a complex input. -/
+def withComplex (a : AnyNDArray)
+    (k : {α : Type} → [ComplexFloat α] → [ComplexPart α] → [Storage α] → [HasDType α] →
+      [HasDType (Complex α)] → NDArray (Complex α) → Result) : Result :=
+  match a.dtype with
+  | .complex64 => cast Complex64 a >>= k
+  | .complex128 => cast Complex128 a >>= k
+  | _ => unsupported a
+
+/-- Runs `kf` on a floating-point input and `kc` on a complex input. -/
+def withInexact (a : AnyNDArray) (kf : {α : Type} → [CliFloat α] → NDArray α → Result)
+    (kc : {α : Type} → [ComplexFloat α] → [ComplexPart α] → [Storage α] → [HasDType α] →
+      [HasDType (Complex α)] → NDArray (Complex α) → Result) : Result :=
+  match a.dtype with
+  | .complex64 | .complex128 => withComplex a kc
+  | _ => withFloat a kf
+
+/-- Runs `kr` on an integer or floating-point input and `kc` on a complex input. -/
+def withNumeric (a : AnyNDArray) (kr : {α : Type} → [CliReal α] → NDArray α → Result)
+    (kc : {α : Type} → [ComplexFloat α] → [ComplexPart α] → [Storage α] → [HasDType α] →
+      [HasDType (Complex α)] → NDArray (Complex α) → Result) : Result :=
+  match a.dtype with
+  | .complex64 | .complex128 => withComplex a kc
+  | _ => withReal a kr
 
 /-- Whether the data type is an integer type. -/
 def isIntegerType : DType → Bool
@@ -222,52 +250,54 @@ def ops : List Op := [
   -- Unary functions on integers and floats.
   op1 "abs" (withReal · fun x => ok x.abs),
   op1 "positive" (withReal · fun x => ok x.positive),
-  op1 "square" (withReal · fun x => ok x.square),
-  op1 "sign" (withReal · fun x => ok x.sign),
+  op1 "square" (withNumeric · (fun x => ok x.square) fun x => ok x.square),
+  op1 "sign" (withNumeric · (fun x => ok x.sign) fun x => ok x.csign),
   op1 "floor" (withReal · fun x => ok x.floor),
   op1 "ceil" (withReal · fun x => ok x.ceil),
   op1 "trunc" (withReal · fun x => ok x.trunc),
-  op1 "round" (withReal · fun x => ok x.round),
-  op1 "isnan" (withReal · fun x => ok x.isnan),
-  op1 "isinf" (withReal · fun x => ok x.isinf),
-  op1 "isfinite" (withReal · fun x => ok x.isfinite),
+  op1 "round" (withNumeric · (fun x => ok x.round) fun x => ok x.cround),
+  op1 "isnan" (withNumeric · (fun x => ok x.isnan) fun x => ok x.cisnan),
+  op1 "isinf" (withNumeric · (fun x => ok x.isinf) fun x => ok x.cisinf),
+  op1 "isfinite" (withNumeric · (fun x => ok x.isfinite) fun x => ok x.cisfinite),
   -- Unary functions on floats.
-  op1 "reciprocal" (withFloat · fun x => ok x.reciprocal),
+  op1 "reciprocal" (withInexact · (fun x => ok x.reciprocal) fun x => ok x.creciprocal),
   op1 "signbit" (withFloat · fun x => ok x.signbit),
-  op1 "sqrt" (withFloat · fun x => ok x.sqrt),
-  op1 "exp" (withFloat · fun x => ok x.exp),
-  op1 "expm1" (withFloat · fun x => ok x.expm1),
-  op1 "log" (withFloat · fun x => ok x.log),
-  op1 "log1p" (withFloat · fun x => ok x.log1p),
-  op1 "log2" (withFloat · fun x => ok x.log2),
-  op1 "log10" (withFloat · fun x => ok x.log10),
-  op1 "sin" (withFloat · fun x => ok x.sin),
-  op1 "cos" (withFloat · fun x => ok x.cos),
-  op1 "tan" (withFloat · fun x => ok x.tan),
-  op1 "arcsin" (withFloat · fun x => ok x.asin),
-  op1 "arccos" (withFloat · fun x => ok x.acos),
-  op1 "arctan" (withFloat · fun x => ok x.atan),
-  op1 "sinh" (withFloat · fun x => ok x.sinh),
-  op1 "cosh" (withFloat · fun x => ok x.cosh),
-  op1 "tanh" (withFloat · fun x => ok x.tanh),
-  op1 "arcsinh" (withFloat · fun x => ok x.asinh),
-  op1 "arccosh" (withFloat · fun x => ok x.acosh),
-  op1 "arctanh" (withFloat · fun x => ok x.atanh),
+  op1 "sqrt" (withInexact · (fun x => ok x.sqrt) fun x => ok x.csqrt),
+  op1 "exp" (withInexact · (fun x => ok x.exp) fun x => ok x.cexp),
+  op1 "expm1" (withInexact · (fun x => ok x.expm1) fun x => ok x.cexpm1),
+  op1 "log" (withInexact · (fun x => ok x.log) fun x => ok x.clog),
+  op1 "log1p" (withInexact · (fun x => ok x.log1p) fun x => ok x.clog1p),
+  op1 "log2" (withInexact · (fun x => ok x.log2) fun x => ok x.clog2),
+  op1 "log10" (withInexact · (fun x => ok x.log10) fun x => ok x.clog10),
+  op1 "sin" (withInexact · (fun x => ok x.sin) fun x => ok x.csin),
+  op1 "cos" (withInexact · (fun x => ok x.cos) fun x => ok x.ccos),
+  op1 "tan" (withInexact · (fun x => ok x.tan) fun x => ok x.ctan),
+  op1 "arcsin" (withInexact · (fun x => ok x.asin) fun x => ok x.casin),
+  op1 "arccos" (withInexact · (fun x => ok x.acos) fun x => ok x.cacos),
+  op1 "arctan" (withInexact · (fun x => ok x.atan) fun x => ok x.catan),
+  op1 "sinh" (withInexact · (fun x => ok x.sinh) fun x => ok x.csinh),
+  op1 "cosh" (withInexact · (fun x => ok x.cosh) fun x => ok x.ccosh),
+  op1 "tanh" (withInexact · (fun x => ok x.tanh) fun x => ok x.ctanh),
+  op1 "arcsinh" (withInexact · (fun x => ok x.asinh) fun x => ok x.casinh),
+  op1 "arccosh" (withInexact · (fun x => ok x.acosh) fun x => ok x.cacosh),
+  op1 "arctanh" (withInexact · (fun x => ok x.atanh) fun x => ok x.catanh),
   -- Bitwise and logical not.
   op1 "invert" (withBits · fun x => ok x.bitwiseInvert),
   op1 "logical_not" fun a => do ok (← cast Bool a).logicalNot,
   -- Binary functions on integers and floats.
   real2 "floor_divide" NumOps.floorDivide,
   real2 "remainder" NumOps.remainder,
-  real2 "maximum" Scalar.maximum,
-  real2 "minimum" Scalar.minimum,
+  op2 "maximum" fun a b => withNumeric a (fun x => do zip Scalar.maximum x (← castLike x b))
+    fun x => do zip Complex.maximum x (← castLike x b),
+  op2 "minimum" fun a b => withNumeric a (fun x => do zip Scalar.minimum x (← castLike x b))
+    fun x => do zip Complex.minimum x (← castLike x b),
   -- NumPy rejects negative integer exponents, unless the result is empty.
-  op2 "power" fun a b => withReal a fun x => do
+  op2 "power" fun a b => withNumeric a (fun x => do
     let y ← castLike x b
     let r ← zip NumOps.pow x y
     if isIntegerType a.dtype && 0 < r.shape.size && y.toList.any (· < 0) then
       .error "integers to negative integer powers are not allowed"
-    else .ok r,
+    else .ok r) fun x => do zip Complex.pow x (← castLike x b),
   -- Binary functions on floats.
   float2 "divide" (· / ·),
   float2 "arctan2" FloatOps.atan2,

@@ -8,13 +8,15 @@ module
 public import Numeric.NDArray.Broadcast
 public import Numeric.Spec.NDArray.Broadcast
 public import Numeric.Scalar.Ops
+public import Numeric.Scalar.Complex
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 
 /-!
 # Elementwise functions
 
-The elementwise functions of the array API standard, on arrays of real numbers and booleans.
+The elementwise functions of the array API standard, on arrays of real numbers and booleans, and on
+arrays of complex numbers.
 
 * Unary functions apply a scalar function to every entry: they are `map`s, and their specification
   `getElem_f` says that the entry at `j` is the scalar function applied to the entry of the argument
@@ -29,6 +31,14 @@ The elementwise functions of the array API standard, on arrays of real numbers a
 The scalar functions come from the classes of `Numeric.Scalar.Ops`: `NumOps` (integers and floats),
 `FloatOps` (floats), `BitOps` (integers and booleans) and `ShiftOps` (integers), and from the
 functions `Scalar.maximum`, `Scalar.minimum`, `Scalar.sign` and `Scalar.clip`, which only compare.
+
+On arrays of complex numbers (`NDArray (Complex α)` with `Complex64` or `Complex128` entries), the
+functions are those of `Numeric.Scalar.Complex`, which follow NumPy's (and the C library's)
+computations: bit for bit for most functions, within a few units in the last place for the others,
+as that file details. They carry the C names of the complex functions: `cexp`, `clog`, `csqrt`,
+`csin`, …, `cpow`, and `cisnan`, `csign`, `creciprocal`, `cround`, `cmaximum`, …. `real`, `imag` and
+`conj` give the parts and the conjugate. `square`, `equal`, `notEqual`, `less`, … and the arithmetic
+operators apply to complex arrays as they are, through the instances on `Complex α`.
 
 Names follow the array API standard, in camel case: `floor_divide` is `floorDivide`, `bitwise_and`
 is `bitwiseAnd`, `isnan` stays `isnan`. Addition, subtraction, multiplication and negation are the
@@ -459,6 +469,140 @@ end
 
 /-- Entrywise logical exclusive or, with broadcasting. -/
 @[inline] def logicalXor (a b : NDArray Bool) : NDArray Bool := zipWithSame! xor a b
+
+/-! ### Complex arrays -/
+
+section
+
+variable {α : Type u} [Storage α]
+
+/-- The real part of each entry: the array API's `real`, an array of the type of the parts
+(`float32` for `complex64`, `float64` for `complex128`). -/
+@[inline] def real (a : NDArray (Complex α)) : NDArray α := a.map (·.re)
+
+/-- The imaginary part of each entry: the array API's `imag`. -/
+@[inline] def imag (a : NDArray (Complex α)) : NDArray α := a.map (·.im)
+
+/-- The complex conjugate of each entry: the array API's `conj`. The conjugate of `1 + 0i` is
+`1 - 0i`, as in NumPy. -/
+@[inline] def conj [Neg α] (a : NDArray (Complex α)) : NDArray (Complex α) :=
+  a.mapSame Complex.conj
+
+end
+
+section
+
+variable {α : Type} [ComplexFloat α]
+
+/-- Whether each entry has a NaN part: `isnan` on complex arrays (`Complex.isNaN`). -/
+@[inline] def cisnan (a : NDArray (Complex α)) : NDArray Bool := a.map Complex.isNaN
+
+/-- Whether each entry has an infinite part: `isinf` on complex arrays (`Complex.isInf`). -/
+@[inline] def cisinf (a : NDArray (Complex α)) : NDArray Bool := a.map Complex.isInf
+
+/-- Whether both parts of each entry are finite: `isfinite` on complex arrays
+(`Complex.isFinite`). -/
+@[inline] def cisfinite (a : NDArray (Complex α)) : NDArray Bool := a.map Complex.isFinite
+
+/-- Each part of each entry rounded to the nearest integer, half to even: `round` on complex arrays
+(`Complex.rint`). -/
+@[inline] def cround (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.rint
+
+/-- `z / |z|` for each entry `z`: `sign` on complex arrays, as NumPy (`Complex.sign`). -/
+@[inline] def csign (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sign
+
+/-- `1 / z` for each entry `z`: `reciprocal` on complex arrays, as NumPy's loop
+(`Complex.reciprocal`). -/
+@[inline] def creciprocal (a : NDArray (Complex α)) : NDArray (Complex α) :=
+  a.mapSame Complex.reciprocal
+
+/-- The square root of each entry, principal branch: `sqrt` on complex arrays (`Complex.sqrt`, the C
+library's `csqrt`). -/
+@[inline] def csqrt (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sqrt
+
+/-- The exponential of each entry: `exp` on complex arrays (`Complex.exp`, the C library's
+`cexp`). -/
+@[inline] def cexp (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.exp
+
+/-- `exp z - 1` for each entry `z`: `expm1` on complex arrays (`Complex.expm1`, NumPy's
+formula). -/
+@[inline] def cexpm1 (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.expm1
+
+/-- The principal logarithm of each entry: `log` on complex arrays (`Complex.log`, the C library's
+`clog`). -/
+@[inline] def clog (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log
+
+/-- `log (1 + z)` for each entry `z`: `log1p` on complex arrays (`Complex.log1p`, NumPy's
+formula). -/
+@[inline] def clog1p (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log1p
+
+/-- The base-2 logarithm of each entry: `log2` on complex arrays (`Complex.log2`). -/
+@[inline] def clog2 (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log2
+
+/-- The base-10 logarithm of each entry: `log10` on complex arrays (`Complex.log10`). -/
+@[inline] def clog10 (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.log10
+
+/-- The sine of each entry: `sin` on complex arrays (`Complex.sin`, the C library's `csin`). -/
+@[inline] def csin (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sin
+
+/-- The cosine of each entry: `cos` on complex arrays (`Complex.cos`, the C library's `ccos`). -/
+@[inline] def ccos (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.cos
+
+/-- The tangent of each entry: `tan` on complex arrays (`Complex.tan`, the C library's `ctan`). -/
+@[inline] def ctan (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.tan
+
+/-- The hyperbolic sine of each entry: `sinh` on complex arrays (`Complex.sinh`, the C library's
+`csinh`). -/
+@[inline] def csinh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.sinh
+
+/-- The hyperbolic cosine of each entry: `cosh` on complex arrays (`Complex.cosh`, the C library's
+`ccosh`). -/
+@[inline] def ccosh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.cosh
+
+/-- The hyperbolic tangent of each entry: `tanh` on complex arrays (`Complex.tanh`, the C library's
+`ctanh`). -/
+@[inline] def ctanh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.tanh
+
+/-- The inverse sine of each entry: `asin` on complex arrays (`Complex.asin`, the C library's
+`casin`). -/
+@[inline] def casin (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.asin
+
+/-- The inverse cosine of each entry: `acos` on complex arrays (`Complex.acos`, the C library's
+`cacos`). -/
+@[inline] def cacos (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.acos
+
+/-- The inverse tangent of each entry: `atan` on complex arrays (`Complex.atan`, the C library's
+`catan`). -/
+@[inline] def catan (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.atan
+
+/-- The inverse hyperbolic sine of each entry: `asinh` on complex arrays (`Complex.asinh`, the C
+library's `casinh`). -/
+@[inline] def casinh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.asinh
+
+/-- The inverse hyperbolic cosine of each entry: `acosh` on complex arrays (`Complex.acosh`, the C
+library's `cacosh`). -/
+@[inline] def cacosh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.acosh
+
+/-- The inverse hyperbolic tangent of each entry: `atanh` on complex arrays (`Complex.atanh`, the C
+library's `catanh`). -/
+@[inline] def catanh (a : NDArray (Complex α)) : NDArray (Complex α) := a.mapSame Complex.atanh
+
+/-- Entrywise power, with broadcasting: `pow` on complex arrays (`Complex.pow`, NumPy's
+`npy_cpow`). Panics if the shapes do not broadcast together. -/
+@[inline] def cpow (a b : NDArray (Complex α)) : NDArray (Complex α) := zipWithSame! Complex.pow a b
+
+/-- The entrywise maximum, with broadcasting, in NumPy's order on complex numbers
+(`Complex.maximum`): NaNs propagate, and on ties the entry of `a` wins. Panics if the shapes do not
+broadcast together. -/
+@[inline] def cmaximum (a b : NDArray (Complex α)) : NDArray (Complex α) :=
+  zipWithSame! Complex.maximum a b
+
+/-- The entrywise minimum, with broadcasting, in NumPy's order on complex numbers
+(`Complex.minimum`). Panics if the shapes do not broadcast together. -/
+@[inline] def cminimum (a b : NDArray (Complex α)) : NDArray (Complex α) :=
+  zipWithSame! Complex.minimum a b
+
+end
 
 /-! ### Selecting and clipping -/
 

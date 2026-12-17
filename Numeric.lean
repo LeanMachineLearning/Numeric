@@ -16,6 +16,7 @@ public import Numeric.NDArray.Index
 public import Numeric.Complex
 public import Numeric.NDArray.Elementwise
 public import Numeric.NDArray.Statistics
+public import Numeric.Scalar.Complex
 public import Numeric.Scalar.Float
 public import Numeric.Scalar.Ops
 public import Numeric.NDArray.Join

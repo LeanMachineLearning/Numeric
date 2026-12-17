@@ -11,7 +11,8 @@ numbers.
   0-dimensional array: for `result_type`, the zero of the promoted type, so that the data type of the
   file is the answer; for `can_cast`, a boolean.
 * `add_promote`, `sub_promote`, `mul_promote` and `div_promote` combine two arrays of any data types,
-  as `np.add`, `np.subtract`, `np.multiply` and `np.divide`.
+  as `np.add`, `np.subtract`, `np.multiply` and `np.divide`; `<name>_promote` does the same for the
+  other binary functions (`floor_divide_promote`, `power_promote`, `equal_promote`, …).
 * `isdtype OUT DTYPE KINDS` writes NumPy's `isdtype(DTYPE, KINDS)` as a 0-dimensional boolean
   array, with the kinds separated by `;` (`numeric`, `real floating;int8`, …).
 * `constants OUT` writes `[e, inf, nan, pi]` as a float64 array.
@@ -84,6 +85,30 @@ def ops : List Op := [
   promoting "sub_promote" AnyNDArray.sub?,
   promoting "mul_promote" AnyNDArray.mul?,
   promoting "div_promote" AnyNDArray.div?,
+  promoting "floor_divide_promote" AnyNDArray.floorDivide?,
+  promoting "remainder_promote" AnyNDArray.remainder?,
+  promoting "power_promote" AnyNDArray.pow?,
+  promoting "maximum_promote" AnyNDArray.maximum?,
+  promoting "minimum_promote" AnyNDArray.minimum?,
+  promoting "arctan2_promote" AnyNDArray.atan2?,
+  promoting "hypot_promote" AnyNDArray.hypot?,
+  promoting "copysign_promote" AnyNDArray.copysign?,
+  promoting "nextafter_promote" AnyNDArray.nextafter?,
+  promoting "logaddexp_promote" AnyNDArray.logaddexp?,
+  promoting "equal_promote" AnyNDArray.equal?,
+  promoting "not_equal_promote" AnyNDArray.notEqual?,
+  promoting "less_promote" AnyNDArray.less?,
+  promoting "less_equal_promote" AnyNDArray.lessEqual?,
+  promoting "greater_promote" AnyNDArray.greater?,
+  promoting "greater_equal_promote" AnyNDArray.greaterEqual?,
+  promoting "bitwise_and_promote" AnyNDArray.bitwiseAnd?,
+  promoting "bitwise_or_promote" AnyNDArray.bitwiseOr?,
+  promoting "bitwise_xor_promote" AnyNDArray.bitwiseXor?,
+  promoting "left_shift_promote" AnyNDArray.bitwiseLeftShift?,
+  promoting "right_shift_promote" AnyNDArray.bitwiseRightShift?,
+  promoting "logical_and_promote" AnyNDArray.logicalAnd?,
+  promoting "logical_or_promote" AnyNDArray.logicalOr?,
+  promoting "logical_xor_promote" AnyNDArray.logicalXor?,
   ⟨"isdtype", 0, fun out ins args => match ins, args with
     | [], [dt, kinds] => do
       let some dt := parseDType dt | reject s!"unknown data type {dt}"

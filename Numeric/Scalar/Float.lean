@@ -31,10 +31,14 @@ core may add later.
 
 * `signbit`, `copysign`, `nextafter`, `trunc`, `rint` and `fmod` are exact: they compute the same
   result as the C library, from the bits of the arguments or with operations that do not round.
-* `expm1`, `log1p` and `hypot` on `Float` are computed from `exp`, `log`, `sqrt` and `fma` with
-  corrections. They are within one or two units in the last place of the correctly rounded result,
-  but can differ from the C library's in the last bit. The `Float32` versions compute in `Float` and
-  round once.
+* `hypot` is the C library's bit for bit: on `Float`, C. F. Borges's corrected algorithm (*An
+  improved algorithm for hypot(a, b)*, ACM TOMS 2021), with the order of operations and the
+  thresholds tuned against NumPy's outputs; on `Float32`, computed in `Float` and rounded once.
+* `expm1` and `log1p` on `Float` use classical argument reductions (J.-M. Muller, *Elementary
+  Functions*) evaluated in double-double arithmetic: they are correctly rounded except in rare hard
+  cases. The C library's are not correctly rounded, so they differ from NumPy's in the last bit for
+  a few arguments in a hundred (never by more than one unit in the last place in our tests). The
+  `Float32` versions compute in `Float` and round once.
 * `logaddexp`, `floorDivide` and `remainder` follow NumPy's C code (`npy_logaddexp`, `npy_divmod`)
   operation by operation.
 
@@ -123,37 +127,150 @@ def fmod (x y : _root_.Float) : _root_.Float :=
     let r := (mx <<< (ex - e).toNat) % (my <<< (ey - e).toNat)
     ofExact (signbit x) r e
 
+/-! ### Double-double arithmetic
+
+A double-double is an unevaluated sum `hi + lo` of two floats with `|lo| ≤ ulp(hi) / 2`, which
+carries about 106 bits. The error-free transformations below are classical (Knuth's two-sum,
+Dekker's fast two-sum, and the exact product with fused multiply-add; see N. Higham, *Accuracy and
+Stability of Numerical Algorithms*, and J.-M. Muller, *Elementary Functions*). -/
+
+/-- The sum `s` of `a` and `b` rounded, and its error `e`: `a + b = s + e` exactly (Knuth's
+two-sum, without assumption on the magnitudes). -/
+@[inline] def twoSum (a b : _root_.Float) : _root_.Float × _root_.Float :=
+  let s := a + b
+  let bb := s - a
+  (s, (a - (s - bb)) + (b - bb))
+
+/-- The sum `s` of `a` and `b` rounded, and its error, for `|a| ≥ |b|` (Dekker's fast two-sum). -/
+@[inline] def fastTwoSum (a b : _root_.Float) : _root_.Float × _root_.Float :=
+  let s := a + b
+  (s, b - (s - a))
+
+/-- The product `p` of `a` and `b` rounded, and its error: `a b = p + e` exactly (with `fma`). -/
+@[inline] def twoProd (a b : _root_.Float) : _root_.Float × _root_.Float :=
+  let p := a * b
+  (p, a.fma b (-p))
+
+/-- The sum of two double-doubles, as a double-double. -/
+@[inline] def ddAdd (a b : _root_.Float × _root_.Float) : _root_.Float × _root_.Float :=
+  let (s, e) := twoSum a.1 b.1
+  fastTwoSum s (e + (a.2 + b.2))
+
+/-- The product of two double-doubles, as a double-double. -/
+@[inline] def ddMul (a b : _root_.Float × _root_.Float) : _root_.Float × _root_.Float :=
+  let (p, e) := twoProd a.1 b.1
+  fastTwoSum p (e + (a.1 * b.2 + a.2 * b.1))
+
+/-- `log 2` as a double-double, with a high part of 42 significant bits: `k * logTwoHi` is exact for
+`|k| < 2 ^ 11`. -/
+def logTwoHi : _root_.Float := .ofBits 0x3FE62E42FEFA3800
+
+/-- The low part of `log 2` (`log 2 - logTwoHi`, rounded). -/
+def logTwoLo : _root_.Float := .ofBits 0x3D2EF35793C76730
+
 /-- `exp x - 1`, accurate also for `x` near `0`.
 
-Computed from `u = exp x` as `(u - 1) - u * (log u - x)`, a Newton step that corrects the rounding
-error of `u`. Within one or two units in the last place of the correctly rounded result; it may
-differ from the C library's `expm1` in the last bit. -/
+With `k` the integer nearest to `x / log 2` and `r = x - k log 2` (a double-double, `|r| ≤ 0.35`),
+`expm1 r = r + r ^ 2 (1 / 2 + r (1 / 6 + r t))` is evaluated in double-double arithmetic, with the
+tail `t = 1 / 24 + r / 120 + …` in `Float`; the result is `2 ^ k ((1 - 2 ^ -k) + expm1 r)` for
+`k > 0` and `(2 ^ k - 1) + 2 ^ k expm1 r` for `k < 0`, summed in double-double and rounded once
+(classical argument reduction, J.-M. Muller, *Elementary Functions*). The result is the correctly
+rounded value except in rare hard cases; the C library's `expm1` is not correctly rounded, so the
+two differ in the last bit for a few arguments in a hundred. -/
 def expm1 (x : _root_.Float) : _root_.Float :=
-  let u := x.exp
-  if u == 1 then x
-  else if u.isInf then u
+  if x.isNaN then x
+  else if 710 < x then _root_.Float.inf
+  else if x < -40 then -1
+  else if x.abs < .ofBits 0x3C90000000000000 then x
   else
-    let um1 := u - 1
-    if um1 == -1 then um1 else um1 - u * (u.log - x)
+    let kf := (x * .ofBits 0x3FF71547652B82FE).round
+    let k : Int := kf.toInt64.toInt
+    -- `r = x - k log 2`: `x - k logTwoHi` is exact.
+    let rh := x - kf * logTwoHi
+    let (pl, pe) := twoProd kf logTwoLo
+    let r := ddAdd (rh, 0) (-pl, -pe)
+    -- The tail `1 / 24 + r / 120 + r ^ 2 / 720 + …`, in `Float`.
+    let z := r.1
+    let t₃ : _root_.Float := 1 / 479001600 + z * (1 / 6227020800 + z * (1 / 87178291200))
+    let t₂ : _root_.Float := 1 / 3628800 + z * (1 / 39916800 + z * t₃)
+    let t₁ : _root_.Float := 1 / 40320 + z * (1 / 362880 + z * t₂)
+    let t : _root_.Float := 1 / 24 + z * (1 / 120 + z * (1 / 720 + z * (1 / 5040 + z * t₁)))
+    let sixth : _root_.Float × _root_.Float :=
+      (.ofBits 0x3FC5555555555555, .ofBits 0x3C65555555555555)
+    let a := ddAdd sixth (ddMul r (t, 0))
+    let b := ddAdd (0.5, 0) (ddMul r a)
+    let e := ddAdd r (ddMul (ddMul r r) b)
+    if k == 0 then e.1 + e.2
+    else if 0 < k then
+      -- `2 ^ k (1 + e) - 1 = 2 ^ k ((1 - 2 ^ -k) + e)`.
+      let c := ddAdd (twoSum 1 (-_root_.Float.scaleB 1 (-k))) e
+      _root_.Float.scaleB (c.1 + c.2) k
+    else
+      let p := _root_.Float.scaleB 1 k
+      let c := ddAdd (twoSum p (-1)) (p * e.1, p * e.2)
+      c.1 + c.2
 
 /-- `log (1 + x)`, accurate also for `x` near `0`.
 
-Computed from `u = 1 + x` as `log u - ((u - 1) - x) / u`, which corrects the rounding error of `u`.
-Within one or two units in the last place of the correctly rounded result; it may differ from the C
-library's `log1p` in the last bit. -/
+`1 + x` is split exactly into `u + v` (two-sum) and written `2 ^ k (1 + f)` with
+`√2 / 2 ≤ 1 + f < √2`, `f` a double-double; then `log (1 + f) = 2 atanh s` with `s = f / (2 + f)`,
+`2 atanh s = 2 s + s R`, `R = 2 s ^ 2 / 3 + 2 s ^ 4 / 5 + …` (the first term in double-double, the
+others in `Float`), and the result `k log 2 + log (1 + f)` is summed in double-double and rounded
+once (J.-M. Muller, *Elementary Functions*). The result is the correctly rounded value except in
+rare hard cases; the C library's `log1p` is not correctly rounded, so the two differ in the last bit
+for a few arguments in a hundred. -/
 def log1p (x : _root_.Float) : _root_.Float :=
-  let u := 1 + x
-  if u == 1 then x
-  else if u.isInf || u ≤ 0 then u.log
-  else u.log - ((u - 1) - x) / u
+  if x.isNaN then x
+  else if x < -1 then x - x + (0 / 0 : _root_.Float)
+  else if x == -1 then -_root_.Float.inf
+  else if x.isInf then x
+  else if x.abs < .ofBits 0x3E10000000000000 then x - x * x * 0.5
+  else
+    let (uh, ul) := twoSum 1 x
+    let (m, e) := uh.frExp
+    -- `m ∈ [1/2, 1)`; bring it to `[√2 / 2, √2)`.
+    let low := m < .ofBits 0x3FE6A09E667F3BCD
+    let m := if low then 2 * m else m
+    let k : Int := if low then e - 1 else e
+    -- `f = m - 1 + ul / 2 ^ k`, where `m - 1` is exact.
+    let f := twoSum (m - 1) (_root_.Float.scaleB ul (-k))
+    -- `s = f / (2 + f)` in double-double.
+    let d := ddAdd (2, 0) f
+    let sh := f.1 / d.1
+    let rem := (f.1 - sh * d.1 - sh.fma d.1 (-(sh * d.1))) + f.2 - sh * d.2
+    let s := fastTwoSum sh (rem / d.1)
+    -- `R = 2 t / 3 + 2 t ^ 2 / 5 + …` with `t = s ^ 2`.
+    let t := ddMul s s
+    let w := t.1
+    let tl₂ : _root_.Float := 2 / 17 + w * (2 / 19 + w * (2 / 21 + w * (2 / 23)))
+    let tl₁ : _root_.Float := 2 / 9 + w * (2 / 11 + w * (2 / 13 + w * (2 / 15 + w * tl₂)))
+    let tail := w * w * (2 / 5 + w * (2 / 7 + w * tl₁))
+    let twoThirds : _root_.Float × _root_.Float :=
+      (.ofBits 0x3FE5555555555555, .ofBits 0x3C85555555555555)
+    let r := ddAdd (ddMul twoThirds t) (tail, 0)
+    let l := ddAdd (2 * s.1, 2 * s.2) (ddMul s r)
+    if k == 0 then l.1 + l.2
+    else
+      let kf := _root_.Float.ofInt k
+      let (pl, pe) := twoProd kf logTwoLo
+      let c := ddAdd (ddAdd (kf * logTwoHi, 0) (pl, pe)) l
+      c.1 + c.2
 
 /-- `sqrt (x ^ 2 + y ^ 2)` without undue overflow or underflow, as C's `hypot`: infinite if `x` or
 `y` is infinite, even if the other one is NaN.
 
-After scaling by a power of two, the square root of `x ^ 2 + y ^ 2` computed with `fma` gets one
-Newton step whose residual is computed exactly with `fma` (C. F. Borges, *An improved algorithm
-for hypot(a, b)*, 2019). The result is within one unit in the last place of the correctly rounded
-result, and may differ from the C library's `hypot` in the last bit. -/
+With `a ≥ b` the absolute values, the result is `a` when `b` is negligible (`b = 0` or
+`a > 2 ^ 60 b`). Otherwise the parts are scaled by a power of two when `a > 2 ^ 500` or
+`b < 2 ^ -500`, and `h = sqrt (a ^ 2 + b ^ 2)` gets one correction step
+`h - (h ^ 2 - a ^ 2 - b ^ 2) / (2 h)`, whose residual is computed without fused multiply-add as in
+C. F. Borges, *An improved algorithm for hypot(a, b)* (ACM TOMS 47(1), 2021; arXiv 1904.09481):
+with `d = h - b` when `h ≤ 2 b`, and
+`d = h - a` otherwise, the residual is `a (2 d - a) + (d - 2 (a - b)) d`, respectively
+`2 d (a - 2 b) + ((4 d - b) b + d ^ 2)`.
+
+Tuned against NumPy's outputs (which are the C library's): the grouping of the last two terms of
+the second residual, and the thresholds, are those that reproduce them; on 40 million arguments,
+including subnormal and huge ones, the results agree bit for bit. -/
 def hypot (x y : _root_.Float) : _root_.Float :=
   let a := x.abs
   let b := y.abs
@@ -161,8 +278,8 @@ def hypot (x y : _root_.Float) : _root_.Float :=
   else if a.isNaN || b.isNaN then a + b
   else
     let (a, b) := if a < b then (b, a) else (a, b)
-    -- Now `b ≤ a`. If `b / a < 2 ^ -30`, the result rounds to `a`.
-    if b == 0 || .ofBits 0x41D0000000000000 * b < a then a
+    -- Now `b ≤ a`. If `b / a < 2 ^ -60`, the result rounds to `a`.
+    if b == 0 || .ofBits 0x43B0000000000000 * b < a then a + b
     else
       -- Scale by `2 ^ -600` if `a > 2 ^ 500`, by `2 ^ 600` if `b < 2 ^ -500`.
       let s : _root_.Float :=
@@ -171,12 +288,16 @@ def hypot (x y : _root_.Float) : _root_.Float :=
         else 1
       let a := a * s
       let b := b * s
-      let h := (a.fma a (b * b)).sqrt
-      let hSq := h * h
-      let aSq := a * a
-      -- `h ^ 2 - a ^ 2 - b ^ 2`: `hSq - aSq` is exact since `aSq ≤ hSq ≤ 2 aSq`.
-      let e := (-b).fma b (hSq - aSq) + h.fma h (-hSq) - a.fma a (-aSq)
-      (h - e / (2 * h)) / s
+      let h := (a * a + b * b).sqrt
+      -- The residual `h ^ 2 - a ^ 2 - b ^ 2`.
+      let r :=
+        if h ≤ 2 * b then
+          let d := h - b
+          a * (2 * d - a) + (d - 2 * (a - b)) * d
+        else
+          let d := h - a
+          2 * d * (a - 2 * b) + ((4 * d - b) * b + d * d)
+      (h - r / (2 * h)) / s
 
 /-- `log (exp x + exp y)`, as NumPy's `npy_logaddexp`: `x + log1p (exp (y - x))` for `x > y`.
 
@@ -254,13 +375,19 @@ def rint (x : _root_.Float32) : _root_.Float32 :=
 def fmod (x y : _root_.Float32) : _root_.Float32 :=
   (Float.fmod x.toFloat y.toFloat).toFloat32
 
-/-- `exp x - 1`, computed in `Float` and rounded. -/
+/-- `exp x - 1`, computed in `Float` and rounded: the correctly rounded result except in rare
+double roundings. It differs from the C library's `expm1f`, which is not correctly rounded, in the
+last bit for a few arguments in a hundred. -/
 def expm1 (x : _root_.Float32) : _root_.Float32 := (Float.expm1 x.toFloat).toFloat32
 
-/-- `log (1 + x)`, computed in `Float` and rounded. -/
+/-- `log (1 + x)`, computed in `Float` and rounded: the correctly rounded result except in rare
+double roundings. It differs from the C library's `log1pf` in the last bit for a few arguments in a
+hundred. -/
 def log1p (x : _root_.Float32) : _root_.Float32 := (Float.log1p x.toFloat).toFloat32
 
-/-- `sqrt (x ^ 2 + y ^ 2)`, computed in `Float`, where the squares are exact, and rounded. -/
+/-- `sqrt (x ^ 2 + y ^ 2)`, computed in `Float`, where the squares are exact, and rounded once:
+infinite if `x` or `y` is infinite. This is the C library's `hypotf` bit for bit (tuned against
+NumPy's outputs, on 40 million arguments). -/
 def hypot (x y : _root_.Float32) : _root_.Float32 :=
   if x.isInf || y.isInf then _root_.Float32.inf
   else

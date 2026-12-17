@@ -804,6 +804,263 @@ theorem getElem_logicalXor {a b : NDArray Bool} {r : Shape}
           (shape_logicalXor h ▸ hj))) :=
   getElem_zipWithSame! _ a b h j hj
 
+/-! ### Complex arrays -/
+
+section
+
+variable {α : Type u} [Storage α]
+
+@[simp] theorem shape_real (a : NDArray (Complex α)) : (real a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_real (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (real a).shape) :
+    (real a)[j] = (a[j]'(by simpa using hj)).re :=
+  getElem_map _ a j hj
+
+@[simp] theorem shape_imag (a : NDArray (Complex α)) : (imag a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_imag (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (imag a).shape) :
+    (imag a)[j] = (a[j]'(by simpa using hj)).im :=
+  getElem_map _ a j hj
+
+omit [Storage α] in
+@[simp] theorem shape_conj [Neg α] (a : NDArray (Complex α)) : (conj a).shape = a.shape := by rfl
+
+omit [Storage α] in
+@[simp] theorem getElem_conj [Neg α] (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (conj a).shape) :
+    (conj a)[j] = Complex.conj (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+end
+
+section
+
+variable {α : Type} [ComplexFloat α]
+
+@[simp] theorem shape_cisnan (a : NDArray (Complex α)) : (cisnan a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_cisnan (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (cisnan a).shape) :
+    (cisnan a)[j] = Complex.isNaN (a[j]'(by simpa using hj)) :=
+  getElem_map _ a j hj
+
+@[simp] theorem shape_cisinf (a : NDArray (Complex α)) : (cisinf a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_cisinf (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (cisinf a).shape) :
+    (cisinf a)[j] = Complex.isInf (a[j]'(by simpa using hj)) :=
+  getElem_map _ a j hj
+
+@[simp] theorem shape_cisfinite (a : NDArray (Complex α)) : (cisfinite a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_cisfinite (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (cisfinite a).shape) :
+    (cisfinite a)[j] = Complex.isFinite (a[j]'(by simpa using hj)) :=
+  getElem_map _ a j hj
+
+@[simp] theorem shape_cround (a : NDArray (Complex α)) : (cround a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_cround (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (cround a).shape) :
+    (cround a)[j] = Complex.rint (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_csign (a : NDArray (Complex α)) : (csign a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_csign (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (csign a).shape) :
+    (csign a)[j] = Complex.sign (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_creciprocal (a : NDArray (Complex α)) : (creciprocal a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_creciprocal (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (creciprocal a).shape) :
+    (creciprocal a)[j] = Complex.reciprocal (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_csqrt (a : NDArray (Complex α)) : (csqrt a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_csqrt (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (csqrt a).shape) :
+    (csqrt a)[j] = Complex.sqrt (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_cexp (a : NDArray (Complex α)) : (cexp a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_cexp (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (cexp a).shape) :
+    (cexp a)[j] = Complex.exp (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_cexpm1 (a : NDArray (Complex α)) : (cexpm1 a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_cexpm1 (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (cexpm1 a).shape) :
+    (cexpm1 a)[j] = Complex.expm1 (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_clog (a : NDArray (Complex α)) : (clog a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_clog (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (clog a).shape) :
+    (clog a)[j] = Complex.log (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_clog1p (a : NDArray (Complex α)) : (clog1p a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_clog1p (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (clog1p a).shape) :
+    (clog1p a)[j] = Complex.log1p (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_clog2 (a : NDArray (Complex α)) : (clog2 a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_clog2 (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (clog2 a).shape) :
+    (clog2 a)[j] = Complex.log2 (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_clog10 (a : NDArray (Complex α)) : (clog10 a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_clog10 (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (clog10 a).shape) :
+    (clog10 a)[j] = Complex.log10 (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_csin (a : NDArray (Complex α)) : (csin a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_csin (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (csin a).shape) :
+    (csin a)[j] = Complex.sin (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_ccos (a : NDArray (Complex α)) : (ccos a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_ccos (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (ccos a).shape) :
+    (ccos a)[j] = Complex.cos (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_ctan (a : NDArray (Complex α)) : (ctan a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_ctan (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (ctan a).shape) :
+    (ctan a)[j] = Complex.tan (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_csinh (a : NDArray (Complex α)) : (csinh a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_csinh (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (csinh a).shape) :
+    (csinh a)[j] = Complex.sinh (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_ccosh (a : NDArray (Complex α)) : (ccosh a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_ccosh (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (ccosh a).shape) :
+    (ccosh a)[j] = Complex.cosh (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_ctanh (a : NDArray (Complex α)) : (ctanh a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_ctanh (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (ctanh a).shape) :
+    (ctanh a)[j] = Complex.tanh (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_casin (a : NDArray (Complex α)) : (casin a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_casin (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (casin a).shape) :
+    (casin a)[j] = Complex.asin (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_cacos (a : NDArray (Complex α)) : (cacos a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_cacos (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (cacos a).shape) :
+    (cacos a)[j] = Complex.acos (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_catan (a : NDArray (Complex α)) : (catan a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_catan (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (catan a).shape) :
+    (catan a)[j] = Complex.atan (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_casinh (a : NDArray (Complex α)) : (casinh a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_casinh (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (casinh a).shape) :
+    (casinh a)[j] = Complex.asinh (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_cacosh (a : NDArray (Complex α)) : (cacosh a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_cacosh (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (cacosh a).shape) :
+    (cacosh a)[j] = Complex.acosh (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+@[simp] theorem shape_catanh (a : NDArray (Complex α)) : (catanh a).shape = a.shape := by rfl
+
+@[simp] theorem getElem_catanh (a : NDArray (Complex α)) (j : List Nat)
+    (hj : InBounds j (catanh a).shape) :
+    (catanh a)[j] = Complex.atanh (a[j]'(by simpa using hj)) :=
+  getElem_mapSame _ a j hj
+
+theorem shape_cpow {a b : NDArray (Complex α)} {r : Shape}
+    (h : broadcastShapes a.shape b.shape = some r) : (cpow a b).shape = r :=
+  shape_zipWithSame! _ a b h
+
+theorem getElem_cpow {a b : NDArray (Complex α)} {r : Shape}
+    (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
+    (hj : InBounds j (cpow a b).shape) :
+    (cpow a b)[j] =
+      Complex.pow
+        (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).1
+          (shape_cpow h ▸ hj)))
+        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
+          (shape_cpow h ▸ hj))) :=
+  getElem_zipWithSame! _ a b h j hj
+
+theorem shape_cmaximum {a b : NDArray (Complex α)} {r : Shape}
+    (h : broadcastShapes a.shape b.shape = some r) : (cmaximum a b).shape = r :=
+  shape_zipWithSame! _ a b h
+
+theorem getElem_cmaximum {a b : NDArray (Complex α)} {r : Shape}
+    (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
+    (hj : InBounds j (cmaximum a b).shape) :
+    (cmaximum a b)[j] =
+      Complex.maximum
+        (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).1
+          (shape_cmaximum h ▸ hj)))
+        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
+          (shape_cmaximum h ▸ hj))) :=
+  getElem_zipWithSame! _ a b h j hj
+
+theorem shape_cminimum {a b : NDArray (Complex α)} {r : Shape}
+    (h : broadcastShapes a.shape b.shape = some r) : (cminimum a b).shape = r :=
+  shape_zipWithSame! _ a b h
+
+theorem getElem_cminimum {a b : NDArray (Complex α)} {r : Shape}
+    (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
+    (hj : InBounds j (cminimum a b).shape) :
+    (cminimum a b)[j] =
+      Complex.minimum
+        (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).1
+          (shape_cminimum h ▸ hj)))
+        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
+          (shape_cminimum h ▸ hj))) :=
+  getElem_zipWithSame! _ a b h j hj
+
+end
+
 theorem shape_where {c : NDArray Bool} {x y : NDArray α} {r : Shape}
     (h : broadcastShapes3 c.shape x.shape y.shape = some r) : (NDArray.where c x y).shape = r :=
   shape_zipWith3! _ c x y h

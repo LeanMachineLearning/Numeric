@@ -190,4 +190,191 @@ theorem shape_of_div?_eq_ok {a b c : AnyNDArray} (h : a.div? b = .ok c) :
 
 end AnyNDArray
 
+/-! ### The other binary functions -/
+
+namespace DType
+
+/-- Comparisons succeed on every pair of data types, with a boolean result. -/
+theorem compareLoop_eq_ok (op : Comparison) (a b : DType) :
+    ∃ f, compareLoop op a b = .ok ⟨.bool, f⟩ := by
+  cases a <;> cases b <;> exact ⟨_, rfl⟩
+
+/-- Logical functions succeed on every pair of data types, with a boolean result. -/
+theorem logicalLoop_eq_ok (g : Bool → Bool → Bool) (a b : DType) :
+    ∃ f, logicalLoop g a b = .ok ⟨.bool, f⟩ := by
+  cases a <;> cases b <;> exact ⟨_, rfl⟩
+
+/-- `maximum` and `minimum` succeed on every pair of data types, in the promoted type. -/
+theorem extremumLoop_eq_ok (isMax : Bool) (a b : DType) :
+    ∃ f, extremumLoop isMax a b = .ok ⟨resultType a b, f⟩ := by
+  cases a <;> cases b <;> exact ⟨_, rfl⟩
+
+/-- The comparisons on booleans and integers compare the values exactly. -/
+theorem compareLoop_of_toInt? {op : Comparison} {a b : DType} {fa : a.type → Int}
+    {fb : b.type → Int} (ha : a.toInt? = some fa) (hb : b.toInt? = some fb) :
+    compareLoop op a b = .ok ⟨.bool, fun x y => op.eval (fa x) (fb y)⟩ := by
+  simp [compareLoop, ha, hb]
+
+end DType
+
+namespace AnyNDArray
+
+/-- The result of `apply2?`, when the loop accepts the data types and the shapes broadcast
+together: the entries are combined by the loop's function (`NDArray.getElem_zipWith`). -/
+theorem apply2?_eq_ok {loop : DType.BinaryLoop} {a b : AnyNDArray} {out : DType}
+    {f : a.dtype.type → b.dtype.type → out.type} {r : Shape}
+    (hl : loop a.dtype b.dtype = .ok ⟨out, f⟩) (h : broadcastShapes a.arr.shape b.arr.shape = some r) :
+    apply2? loop a b = .ok ⟨out, NDArray.zipWith f a.arr b.arr r h⟩ := by
+  simp [apply2?, hl, NDArray.zipWith?_eq _ _ _ h]
+
+/-- `apply2?` fails with the loop's error when the loop rejects the data types. -/
+theorem apply2?_eq_error {loop : DType.BinaryLoop} {a b : AnyNDArray} {e : String}
+    (hl : loop a.dtype b.dtype = .error e) : apply2? loop a b = .error e := by
+  simp [apply2?, hl]
+
+/-- `apply2?` succeeds exactly when the loop accepts the data types and the shapes broadcast
+together. -/
+theorem apply2?_isOk_iff (loop : DType.BinaryLoop) (a b : AnyNDArray) :
+    (apply2? loop a b).isOk ↔ (loop a.dtype b.dtype).isOk ∧
+      (broadcastShapes a.shape b.shape).isSome := by
+  unfold apply2?
+  cases hl : loop a.dtype b.dtype with
+  | error e => simp [Except.isOk, Except.toBool]
+  | ok p =>
+    obtain ⟨out, f⟩ := p
+    cases h : broadcastShapes a.arr.shape b.arr.shape with
+    | none =>
+      simp [NDArray.zipWith?_eq_none _ _ _ h, Except.isOk, Except.toBool, AnyNDArray.shape, h]
+    | some r =>
+      simp [NDArray.zipWith?_eq _ _ _ h, Except.isOk, Except.toBool, AnyNDArray.shape, h]
+
+/-- The data type of the result of `apply2?` is the one the loop chooses. -/
+theorem dtype_of_apply2?_eq_ok {loop : DType.BinaryLoop} {a b c : AnyNDArray}
+    (h : apply2? loop a b = .ok c) : ∃ f, loop a.dtype b.dtype = .ok ⟨c.dtype, f⟩ := by
+  unfold apply2? at h
+  split at h
+  · simp at h
+  · rename_i out f hl
+    split at h
+    · simp at h
+      subst h
+      exact ⟨f, hl⟩
+    · simp at h
+
+/-- The shape of the result of `apply2?` is the broadcast shape. -/
+theorem shape_of_apply2?_eq_ok {loop : DType.BinaryLoop} {a b c : AnyNDArray}
+    (h : apply2? loop a b = .ok c) : broadcastShapes a.shape b.shape = some c.shape := by
+  unfold apply2? at h
+  split at h
+  · simp at h
+  · split at h
+    · rename_i c' hc
+      simp at h
+      rw [← h]
+      unfold NDArray.zipWith? at hc
+      split at hc
+      · rename_i r hr
+        simp at hc
+        rw [← hc]
+        simp only [AnyNDArray.shape]
+        rw [NDArray.shape_zipWith]
+        exact hr
+      · simp at hc
+    · simp at h
+
+theorem floorDivide?_eq (a b : AnyNDArray) : a.floorDivide? b = apply2? DType.floorDivideLoop a b :=
+  by rfl
+theorem remainder?_eq (a b : AnyNDArray) : a.remainder? b = apply2? DType.remainderLoop a b := by
+  rfl
+theorem maximum?_eq (a b : AnyNDArray) : a.maximum? b = apply2? (DType.extremumLoop true) a b := by
+  rfl
+theorem minimum?_eq (a b : AnyNDArray) : a.minimum? b = apply2? (DType.extremumLoop false) a b := by
+  rfl
+theorem atan2?_eq (a b : AnyNDArray) :
+    a.atan2? b = apply2? (DType.floatLoop "arctan2" FloatOps.atan2) a b := by rfl
+theorem hypot?_eq (a b : AnyNDArray) :
+    a.hypot? b = apply2? (DType.floatLoop "hypot" FloatOps.hypot) a b := by rfl
+theorem copysign?_eq (a b : AnyNDArray) :
+    a.copysign? b = apply2? (DType.floatLoop "copysign" FloatOps.copysign) a b := by rfl
+theorem nextafter?_eq (a b : AnyNDArray) :
+    a.nextafter? b = apply2? (DType.floatLoop "nextafter" FloatOps.nextafter) a b := by rfl
+theorem logaddexp?_eq (a b : AnyNDArray) :
+    a.logaddexp? b = apply2? (DType.floatLoop "logaddexp" FloatOps.logaddexp) a b := by rfl
+theorem compare?_eq (op : DType.Comparison) (a b : AnyNDArray) :
+    compare? op a b = apply2? (DType.compareLoop op) a b := by rfl
+theorem equal?_eq (a b : AnyNDArray) : a.equal? b = compare? .equal a b := by rfl
+theorem notEqual?_eq (a b : AnyNDArray) : a.notEqual? b = compare? .notEqual a b := by rfl
+theorem less?_eq (a b : AnyNDArray) : a.less? b = compare? .less a b := by rfl
+theorem lessEqual?_eq (a b : AnyNDArray) : a.lessEqual? b = compare? .lessEqual a b := by rfl
+theorem greater?_eq (a b : AnyNDArray) : a.greater? b = compare? .greater a b := by rfl
+theorem greaterEqual?_eq (a b : AnyNDArray) : a.greaterEqual? b = compare? .greaterEqual a b := by
+  rfl
+theorem bitwiseAnd?_eq (a b : AnyNDArray) :
+    a.bitwiseAnd? b = apply2? (DType.bitLoop "bitwise_and" BitOps.bitwiseAnd) a b := by rfl
+theorem bitwiseOr?_eq (a b : AnyNDArray) :
+    a.bitwiseOr? b = apply2? (DType.bitLoop "bitwise_or" BitOps.bitwiseOr) a b := by rfl
+theorem bitwiseXor?_eq (a b : AnyNDArray) :
+    a.bitwiseXor? b = apply2? (DType.bitLoop "bitwise_xor" BitOps.bitwiseXor) a b := by rfl
+theorem bitwiseLeftShift?_eq (a b : AnyNDArray) :
+    a.bitwiseLeftShift? b = apply2? (DType.shiftLoop "left_shift" ShiftOps.leftShift) a b := by rfl
+theorem bitwiseRightShift?_eq (a b : AnyNDArray) :
+    a.bitwiseRightShift? b = apply2? (DType.shiftLoop "right_shift" ShiftOps.rightShift) a b := by
+  rfl
+theorem logicalAnd?_eq (a b : AnyNDArray) :
+    a.logicalAnd? b = apply2? (DType.logicalLoop (· && ·)) a b := by rfl
+theorem logicalOr?_eq (a b : AnyNDArray) :
+    a.logicalOr? b = apply2? (DType.logicalLoop (· || ·)) a b := by rfl
+theorem logicalXor?_eq (a b : AnyNDArray) : a.logicalXor? b = apply2? (DType.logicalLoop xor) a b :=
+  by rfl
+
+theorem negativeIntPower_eq (b c : AnyNDArray) : negativeIntPower b c =
+    match b.dtype.toInt? with
+    | some f => c.dtype.kind == .int && 0 < c.shape.size && b.arr.toList.any (f · < 0)
+    | none => false := by rfl
+
+/-- `pow?` is `apply2? DType.powLoop`, except that it fails on negative integer exponents. -/
+theorem pow?_eq (a b : AnyNDArray) : a.pow? b =
+    match apply2? DType.powLoop a b with
+    | .ok c => if negativeIntPower b c then .error "Integers to negative integer powers are not allowed."
+      else .ok c
+    | .error e => .error e := by rfl
+
+/-- Comparisons succeed exactly when the shapes broadcast together, with a boolean result. -/
+theorem compare?_isOk_iff (op : DType.Comparison) (a b : AnyNDArray) :
+    (compare? op a b).isOk ↔ (broadcastShapes a.shape b.shape).isSome := by
+  obtain ⟨f, hf⟩ := DType.compareLoop_eq_ok op a.dtype b.dtype
+  rw [compare?_eq, apply2?_isOk_iff, hf]
+  simp [Except.isOk, Except.toBool]
+
+theorem dtype_of_compare?_eq_ok {op : DType.Comparison} {a b c : AnyNDArray}
+    (h : compare? op a b = .ok c) : c.dtype = .bool := by
+  obtain ⟨f, hf⟩ := dtype_of_apply2?_eq_ok h
+  obtain ⟨g, hg⟩ := DType.compareLoop_eq_ok op a.dtype b.dtype
+  rw [hg] at hf
+  simp only [Except.ok.injEq, Sigma.mk.injEq] at hf
+  exact hf.1.symm
+
+/-- Logical functions succeed exactly when the shapes broadcast together, with a boolean result. -/
+theorem logicalAnd?_isOk_iff (a b : AnyNDArray) :
+    (a.logicalAnd? b).isOk ↔ (broadcastShapes a.shape b.shape).isSome := by
+  obtain ⟨f, hf⟩ := DType.logicalLoop_eq_ok (· && ·) a.dtype b.dtype
+  rw [logicalAnd?_eq, apply2?_isOk_iff, hf]
+  simp [Except.isOk, Except.toBool]
+
+/-- `maximum?` succeeds exactly when the shapes broadcast together, in the promoted type. -/
+theorem maximum?_isOk_iff (a b : AnyNDArray) :
+    (a.maximum? b).isOk ↔ (broadcastShapes a.shape b.shape).isSome := by
+  obtain ⟨f, hf⟩ := DType.extremumLoop_eq_ok true a.dtype b.dtype
+  rw [maximum?_eq, apply2?_isOk_iff, hf]
+  simp [Except.isOk, Except.toBool]
+
+/-- `minimum?` succeeds exactly when the shapes broadcast together, in the promoted type. -/
+theorem minimum?_isOk_iff (a b : AnyNDArray) :
+    (a.minimum? b).isOk ↔ (broadcastShapes a.shape b.shape).isSome := by
+  obtain ⟨f, hf⟩ := DType.extremumLoop_eq_ok false a.dtype b.dtype
+  rw [minimum?_eq, apply2?_isOk_iff, hf]
+  simp [Except.isOk, Except.toBool]
+
+end AnyNDArray
+
 end Numeric
