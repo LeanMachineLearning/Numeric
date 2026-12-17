@@ -248,10 +248,10 @@ theorem reshape?_eq_some_iff {a b : NDArray α} {s : List Int} :
     have h : ReshapeValid a.shape.size s := (isSome_reshape? a s).1 (by rw [hb]; rfl)
     rw [reshape?_eq h, Option.some.injEq] at hb
     subst hb
-    exact ⟨h, rfl, rfl⟩
+    exact ⟨h, rfl, toArray_reshape ..⟩
   · rintro ⟨h, hs, ht⟩
     rw [reshape?_eq h, Option.some.injEq]
-    exact ext_iff'.2 ⟨hs.symm, ht.symm⟩
+    exact ext_iff'.2 ⟨hs.symm, (toArray_reshape ..).trans ht.symm⟩
 
 /-- The shape of the result of `reshape? s` is `s` with its negative entry, if any, inferred. -/
 theorem shape_of_reshape?_eq_some {a b : NDArray α} {s : List Int} (h : a.reshape? s = some b) :

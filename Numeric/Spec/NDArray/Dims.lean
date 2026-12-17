@@ -72,10 +72,13 @@ variable {α : Type u} [Storage α]
 /-- `atLeast1d`, `atLeast2d`, `atLeast3d` and `ravel` keep the entries in row-major order. -/
 @[simp] theorem toArray_atLeast1d (a : NDArray α) : a.atLeast1d.toArray = a.toArray := by
   unfold atLeast1d
-  split <;> rfl
-@[simp] theorem toArray_atLeast2d (a : NDArray α) : a.atLeast2d.toArray = a.toArray := by rfl
-@[simp] theorem toArray_atLeast3d (a : NDArray α) : a.atLeast3d.toArray = a.toArray := by rfl
-@[simp] theorem toArray_ravel (a : NDArray α) : a.ravel.toArray = a.toArray := by rfl
+  split <;> first | rfl | exact toArray_reshape ..
+@[simp] theorem toArray_atLeast2d (a : NDArray α) : a.atLeast2d.toArray = a.toArray :=
+  toArray_reshape ..
+@[simp] theorem toArray_atLeast3d (a : NDArray α) : a.atLeast3d.toArray = a.toArray :=
+  toArray_reshape ..
+@[simp] theorem toArray_ravel (a : NDArray α) : a.ravel.toArray = a.toArray := by
+  simp [ravel, flatten]
 
 /-- Axis `m` of `swapaxes` is axis `swapIndex i j m` of `a`. -/
 @[simp] theorem shape_swapaxes (a : NDArray α) (i j : Nat) (hi : i < a.ndim) (hj : j < a.ndim) :

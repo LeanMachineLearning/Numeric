@@ -333,15 +333,27 @@ theorem getElem_gatherAxisImpl (a : NDArray α) (k : Nat) (hk : k < a.shape.leng
 
 /-! ### Reshape -/
 
-/-- Gives `a` the shape `s`, which must have as many entries. The entries keep their row-major
-order. This copies nothing. -/
-def reshape (a : NDArray α) (s : Shape) (h : s.size = a.shape.size) : NDArray α where
+/-- Gives `a` the shape `s`, which must have as many entries: the array of shape `s` with the
+entries of `a` in row-major order. This is the specification; the code, `reshapeImpl`, copies
+nothing (`reshape_eq_reshapeImpl`). -/
+@[expose] noncomputable def reshape (a : NDArray α) (s : Shape) (h : s.size = a.shape.size) :
+    NDArray α :=
+  ofArray s a.toArray (by rw [size_toArray]; exact h.symm)
+
+/-- The code of `reshape`: the buffer of `a`, with the shape `s`. -/
+def reshapeImpl (a : NDArray α) (s : Shape) (h : s.size = a.shape.size) : NDArray α where
   shape := s
   buf := a.buf
   size_buf := by rw [a.size_buf, h]
 
+/-- The code of `reshape` computes `reshape`. -/
+@[csimp] theorem reshape_eq_reshapeImpl : @reshape = @reshapeImpl := by
+  funext α _ a s h
+  exact ext_iff'.2 ⟨rfl, by rw [reshape, toArray_ofArray]; rfl⟩
+
 @[simp] theorem toArray_reshape (a : NDArray α) (s : Shape) (h : s.size = a.shape.size) :
-    (a.reshape s h).toArray = a.toArray := by rfl
+    (a.reshape s h).toArray = a.toArray := by
+  rw [reshape, toArray_ofArray]
 
 /-- Fills in the unknown axis, if any, of a shape given as in the array API: the axis given as `-1`.
 As NumPy does, any negative length marks the unknown axis. -/
@@ -365,7 +377,8 @@ def reshape? (a : NDArray α) (s : List Int) : Option (NDArray α) :=
 /-- The 1-dimensional array of the entries of `a`, in row-major order. -/
 def flatten (a : NDArray α) : NDArray α := a.reshape [a.shape.size] (by simp)
 
-@[simp] theorem toArray_flatten (a : NDArray α) : a.flatten.toArray = a.toArray := by rfl
+@[simp] theorem toArray_flatten (a : NDArray α) : a.flatten.toArray = a.toArray :=
+  toArray_reshape ..
 
 /-! ### Permuting axes -/
 

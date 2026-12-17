@@ -1780,12 +1780,10 @@ theorem append?_none_eq (a v : NDArray α) :
       simp only [hpa', ↓reduceDIte]
       rw [getElem_eq_toArray]
       simp [ravel, flatten, reshape, Array.getElem_append_left (show p < a.toArray.size by simpa using hpa)]
-      rfl
     · have hpa' : ¬ [p].getD 0 0 < a.ravel.shape.getD 0 0 := by simpa [ravel, flatten, reshape] using hpa
       simp only [hpa', ↓reduceDIte]
       rw [getElem_eq_toArray]
       simp [ravel, flatten, reshape, Array.getElem_append_right (show a.toArray.size ≤ p by simp; lia)]
-      rfl
 
 end NDArray
 
