@@ -25,6 +25,7 @@ public import Numeric.NDArray.Linalg
 public import Numeric.NDArray.Index
 public import Numeric.Complex
 public import Numeric.NDArray.Elementwise
+public import Numeric.NDArray.Scan
 public import Numeric.NDArray.Statistics
 public import Numeric.Scalar.Complex
 public import Numeric.Scalar.Float
@@ -94,6 +95,7 @@ public import Numeric.Spec.NDArray.Sum
 public import Numeric.Spec.NDArray.Search
 public import Numeric.Spec.NDArray.Set
 public import Numeric.Spec.NDArray.Sort
+public import Numeric.Spec.NDArray.Scan
 public import Numeric.Spec.NDArray.Statistics
 public import Numeric.Spec.NDArray.Utility
 public import Numeric.Spec.Promotion

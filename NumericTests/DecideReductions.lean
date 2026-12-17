@@ -30,6 +30,24 @@ def b223 : NDArray Int := NDArray.ofFn [2, 2, 3] fun j _ =>
 /-- An array of shape `[2, 0]`, whose fibers along the last axis are empty. -/
 def e20 : NDArray Int := NDArray.ofArray [2, 0] #[] rfl
 
+/-- `[[3, 1, 4], [1, 5, 9], [2, 6, 5]]`. -/
+def c33 : NDArray Int := NDArray.ofArray [3, 3] #[3, 1, 4, 1, 5, 9, 2, 6, 5] rfl
+
+/-- `[[1, 3, 5], [2, 4, 6]]`. -/
+def v23 : NDArray Int := NDArray.ofArray [2, 3] #[1, 3, 5, 2, 4, 6] rfl
+
+/-- A model of `FloatOps` on the integers, for the checks of `meanMask` and `varMask`, which use
+`ofNat` only: the other functions are not used, and are the identity. -/
+instance intFloatOps : FloatOps Int :=
+  { abs := id, floor := id, ceil := id, trunc := id, round := id, isnan := fun _ => false,
+    isinf := fun _ => false, isfinite := fun _ => true, floorDivide := fun x _ => x,
+    remainder := fun x _ => x, pow := fun x _ => x, ofNat := fun n => n, sqrt := id, exp := id,
+    expm1 := id, log := id, log1p := id, log2 := id, log10 := id, sin := id, cos := id, tan := id,
+    asin := id, acos := id, atan := id, sinh := id, cosh := id, tanh := id, asinh := id,
+    acosh := id, atanh := id, atan2 := fun x _ => x, hypot := fun x _ => x,
+    copysign := fun x _ => x, nextafter := fun x _ => x, logaddexp := fun x _ => x,
+    signbit := fun _ => false }
+
 /-! ### Fibers -/
 
 -- The fiber of `a23` over the column `1`.
@@ -68,5 +86,49 @@ example : (b223.reduceFoldFirst (· - ·) 0 [true, false, true] rfl).toList =
 
 -- An empty fiber gives `init`.
 example : (e20.reduceFoldFirst max 7 [false, true] rfl).toList = [7, 7] := by decide +kernel
+
+/-! ### Positions of the best entries -/
+
+example : (c33.reduceArgBest? Scalar.argmaxBetter (some 1)).map (·.toList) = some [2, 2, 1] := by
+  decide +kernel
+example : (c33.reduceArgBest? Scalar.argmaxBetter (some 0)).map (·.toList) = some [0, 2, 1] := by
+  decide +kernel
+
+-- Without an axis, the position in the row-major order of all the entries: the first minimum.
+example : c33.reduceArgBest? Scalar.argminBetter = some (NDArray.scalar 1) := by decide +kernel
+
+-- Empty fibers and an invalid axis.
+example : e20.reduceArgBest? Scalar.argmaxBetter (some 1) = none := by decide +kernel
+example : c33.reduceArgBest? Scalar.argmaxBetter (some 2) = none := by decide +kernel
+
+/-! ### Mean and variance -/
+
+example : (v23.meanMask [false, true] rfl false).toList = [3, 4] := by decide +kernel
+example : (v23.meanMask [true, false] rfl false).toList = [3 / 2, 7 / 2, 11 / 2] := by
+  decide +kernel
+example : v23.meanMask [true, true] rfl true = NDArray.ofArray [1, 1] #[21 / 6] rfl := by
+  decide +kernel
+
+-- With the correction `1`: the squared deviations `4 + 0 + 4`, divided by `3 - 1`.
+example : (v23.varMask [false, true] rfl 1 false).toList = [4, 4] := by decide +kernel
+example : (v23.varMask [true, false] rfl 0 false).toList = [0, 0, 0] := by decide +kernel
+
+/-! ### Cumulative folds -/
+
+example : a23.cumulative (· + ·) 0 1 (by decide) =
+    NDArray.ofArray [2, 3] #[1, 3, 6, 4, 9, 15] rfl := by decide +kernel
+example : a23.cumulative (· + ·) 0 0 (by decide) =
+    NDArray.ofArray [2, 3] #[1, 2, 3, 5, 7, 9] rfl := by decide +kernel
+
+-- From the first entry, in order.
+example : a23.cumulative (· - ·) 0 1 (by decide) =
+    NDArray.ofArray [2, 3] #[1, -1, -4, 4, -1, -7] rfl := by decide +kernel
+
+-- With `includeInitial`, the axis gets one more entry, `init`.
+example : a23.cumulative (· + ·) 0 1 (by decide) true =
+    NDArray.ofArray [2, 4] #[0, 1, 3, 6, 0, 4, 9, 15] rfl := by decide +kernel
+example : b223.cumulative (· * ·) 1 1 (by decide) true =
+    NDArray.ofArray [2, 3, 3] #[1, 1, 1, 0, 1, 2, 0, 4, 10, 1, 1, 1, 6, 7, 8, 54, 70, 88] rfl := by
+  decide +kernel
 
 end NumericTests.DecideReductions

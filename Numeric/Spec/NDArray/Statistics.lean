@@ -1042,53 +1042,13 @@ theorem reduceArg?_eq (φ : NDArray α → Nat) (a : NDArray α) {axis : Option 
     cases h'
     simp only [hm, ↓reduceIte]
 
-/-- `reduceArgBlock` is the reduction with `argBestList better`. -/
-theorem reduceArgBlock_eq (better : α → α → Bool) (a : NDArray α) (m : List Bool)
-    (hm : m.length = a.ndim) (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
-    (h1 : blockInner a.shape p c = 1) (hn : 0 < blockMid a.shape p c) :
-    a.reduceArgBlock better m hm keepdims p c hb h1 hn =
-      a.reduce (argBestList better ·.toList) m hm keepdims := by
-  apply NDArray.ext (by simp [reduceArgBlock])
-  intro j hj1 hj2
-  have hj : InBounds j (reduceShape m a.shape keepdims) := hj1
-  obtain ⟨hdiv, hmod⟩ := flatIndex_divmod_block hm hb hj
-  rw [h1, Nat.div_one] at hdiv
-  rw [h1, Nat.mod_one] at hmod
-  rw [getElem_reduce, getElem_eq_toArray]
-  simp only [reduceArgBlock, toArray, Storage.toArray_ofFn, Array.getElem_ofFn,
-    Storage.argRange_eq]
-  congr 1
-  have hk := inBounds_reduceKept hj
-  have hX : ∀ {x y : Nat} (hxy : x = y) (hx : x < (Storage.toArray a.buf).size),
-      (Storage.toArray a.buf)[x] = (Storage.toArray a.buf)[y]'(hxy ▸ hx) := by
-    intro x y hxy hx; subst hxy; rfl
-  apply List.ext_getElem
-  · simp only [List.length_ofFn, length_toList]
-    rw [← size_toArray, size_toArray_fiber_block hm hb]
-  · intro r hr1 hr2
-    simp only [List.getElem_ofFn, NDArray.toList, Array.getElem_toList]
-    rw [getElem_toArray_fiber_block a m hm hb]
-    simp only [toArray]
-    apply hX
-    rw [h1, Nat.mul_one, ← hdiv, ← hmod, Nat.add_zero]
-
 theorem reduceArgBest?_eq (better : α → α → Bool) (a : NDArray α) {axis : Option Int}
     {m : List Bool} (h : argAxisMask a.ndim axis = some m) (hm : (reducedShape m a.shape).size ≠ 0)
     (keepdims : Bool) :
     a.reduceArgBest? better axis keepdims =
       some (a.reduce (argBestList better ·.toList) m (length_argAxisMask h) keepdims) := by
   unfold reduceArgBest?
-  split
-  · rename_i h'
-    rw [h] at h'
-    cases h'
-  · rename_i m' h'
-    rw [h] at h'
-    cases h'
-    simp only [hm, ↓reduceDIte]
-    split
-    · rw [reduceArgBlock_eq]
-    · rfl
+  exact reduceArg?_eq _ a h hm keepdims
 
 /-- `reduceArgBest?` succeeds exactly when the axis is valid and the fibers are not empty. -/
 theorem isSome_reduceArgBest? (better : α → α → Bool) (a : NDArray α) (axis : Option Int)
@@ -1097,7 +1057,7 @@ theorem isSome_reduceArgBest? (better : α → α → Bool) (a : NDArray α) (ax
       ∃ m, argAxisMask a.ndim axis = some m ∧ (reducedShape m a.shape).size ≠ 0 := by
   constructor
   · intro hs
-    unfold reduceArgBest? at hs
+    unfold reduceArgBest? reduceArg? at hs
     split at hs
     · simp at hs
     · rename_i m h
@@ -1260,14 +1220,6 @@ theorem argmin_eq (a : NDArray α) {axis : Option Int} {keepdims : Bool} {r : ND
 
 end ArgMaxMin
 
-@[simp] theorem shape_mapInPlace (f : α → α) (a : NDArray α) : (a.mapInPlace f).shape = a.shape := by
-  rfl
-
-@[simp] theorem getElem_mapInPlace (f : α → α) (a : NDArray α) (j : List Nat)
-    (hj : InBounds j (a.mapInPlace f).shape) : (a.mapInPlace f)[j] = f (a[j]'(by simpa using hj)) := by
-  show Storage.get _ _ _ = f (Storage.get _ _ _)
-  simp [mapInPlace]
-
 /-! ### Mean, variance and standard deviation -/
 
 section Mean
@@ -1290,12 +1242,6 @@ theorem mean_eq (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
 /-- `meanMask` is the reduction with `meanAll (runLength m a.shape)`. -/
 theorem meanMask_eq (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (keepdims : Bool) :
     a.meanMask m hm keepdims = a.reduce (meanAll (runLength m a.shape)) m hm keepdims := by
-  apply NDArray.ext (by simp [meanMask, reduceRuns_eq id (B := none) (by simp)])
-  intro j h1 h2
-  simp only [meanMask, getElem_mapInPlace]
-  rw [getElem_of_eq (reduceRuns_eq id (B := none) (by simp) ..), getElem_reduce, getElem_reduce]
-  unfold meanAll
-  rw [size_eq_shape_size, shape_fiber, List.map_id]
   rfl
 
 theorem shape_mean (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
@@ -1320,46 +1266,6 @@ section Var
 variable [FloatOps α] [Add α] [Sub α] [Mul α] [Div α] [Zero α] [PairwiseSumOps α] [LT α]
   [DecidableLT α] [BEq α]
 
-omit [Sub α] [Mul α] [LT α] [DecidableLT α] [BEq α] in
-/-- The entry of `meanBlock` at `j` is the mean of the fiber of `j`, its entries added one by one
-(`meanAll 1`). -/
-theorem getElem_meanBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
-    (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c)) (j : List Nat)
-    (hj : InBounds j (a.meanBlock m hm keepdims p c hb).shape) :
-    (a.meanBlock m hm keepdims p c hb)[j] =
-      (a.fiber m hm (reduceKept m keepdims j)
-        (inBounds_reduceKept (by simpa [meanBlock] using hj))).meanAll 1 := by
-  simp only [meanBlock, getElem_mapInPlace]
-  rw [getElem_reduceBlockWith]
-  unfold meanAll
-  simp only [sumRuns, Nat.le_refl, ↓reduceIte]
-  rw [toList, Array.foldl_toList, Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _),
-    size_eq_shape_size, ← size_toArray, size_toArray_fiber_block hm hb]
-  simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
-
-omit [Sub α] [Mul α] [LT α] [DecidableLT α] [BEq α] in
-/-- The entry of `meanRunsBlock` at `j` is the mean of the fiber of `j` in NumPy's order. -/
-theorem getElem_meanRunsBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
-    (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
-    (h1 : blockInner a.shape p c = 1) (j : List Nat)
-    (hj : InBounds j (a.meanRunsBlock m hm keepdims p c hb h1).shape) :
-    (a.meanRunsBlock m hm keepdims p c hb h1)[j] =
-      (a.fiber m hm (reduceKept m keepdims j)
-        (inBounds_reduceKept (by simpa [meanRunsBlock] using hj))).meanAll (runLength m a.shape) := by
-  have hl := le_length_of_eq_blockMask hb
-  have hm' : m.length = a.shape.length := hm
-  have hrun := runLength_blockMask (s := a.shape) (show p + c + (m.length - p - c) =
-    a.shape.length by lia)
-  rw [← hb, h1] at hrun
-  simp only [↓reduceIte] at hrun
-  have hsz : Shape.size (reducedShape m a.shape) = blockMid a.shape p c := by
-    rw [hb, reducedShape_blockMask (by lia)]; rfl
-  simp only [meanRunsBlock, getElem_mapInPlace]
-  rw [getElem_reduceRunsBlock id (by simp)]
-  unfold meanAll
-  rw [size_eq_shape_size, shape_fiber, hsz]
-  simp only [List.map_id, Option.getD_none]
-
 theorem var_eq (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (h : axisMask a.ndim axis = some m) (correction : α) (keepdims : Bool) :
     a.var axis correction keepdims = a.varMask m (length_axisMask h) correction keepdims := by
@@ -1377,62 +1283,7 @@ theorem var_eq (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
 theorem varMask_eq (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (c : α)
     (keepdims : Bool) :
     a.varMask m hm c keepdims = a.reduce (varAll (runLength m a.shape) · c) m hm keepdims := by
-  have hm' : m.length = a.shape.length := hm
-  unfold varMask
-  dsimp only
-  split
-  · rename_i hb
-    have hl := le_length_of_eq_blockMask hb
-    have hrun := runLength_blockMask (s := a.shape) (show (maskBlock m).1 + (maskBlock m).2 +
-      (m.length - (maskBlock m).1 - (maskBlock m).2) = a.shape.length by lia)
-    rw [← hb] at hrun
-    split
-    · rename_i h1
-      rw [h1] at hrun
-      simp only [↓reduceIte] at hrun
-      apply NDArray.ext (by simp [varRunsBlock])
-      intro j h₁ h₂
-      have hj : InBounds j (reduceShape m a.shape keepdims) := by simpa using h₂
-      have hμ := getElem_meanRunsBlock a m hm keepdims _ _ hb h1 j hj
-      rw [getElem_reduce, getElem_eq_toArray]
-      simp only [varRunsBlock, toArray, Storage.toArray_ofFn, Array.getElem_ofFn]
-      rw [Storage.sumRunsRange_eq _ _ (fun hL => by lia)]
-      have hy : Storage.get (a.meanRunsBlock m hm keepdims (maskBlock m).1 (maskBlock m).2 hb h1).buf
-          (flatIndex (reduceShape m a.shape keepdims) j) (by
-            rw [size_buf_meanRunsBlock]
-            have := flatIndex_lt_block hm hb hj
-            rw [h1, Nat.mul_one] at this
-            exact this) =
-          (a.fiber m hm (reduceKept m keepdims j) (inBounds_reduceKept hj)).meanAll
-            (runLength m a.shape) := by
-        have e := getElem_eq_toArray (a.meanRunsBlock m hm keepdims (maskBlock m).1 (maskBlock m).2
-          hb h1) j (by simpa [meanRunsBlock] using hj)
-        rw [Storage.get_eq']
-        exact e.symm.trans hμ
-      rw [hy, rangeList_eq_toList_fiber_block _ a m hm keepdims hb h1 j hj]
-      have hsz : Shape.size (reducedShape m a.shape) =
-          blockMid a.shape (maskBlock m).1 (maskBlock m).2 := by
-        conv => lhs; rw [hb]
-        rw [reducedShape_blockMask (by lia)]
-        rfl
-      unfold varAll
-      simp only [size_eq_shape_size, shape_fiber, hsz, hrun]
-    · rename_i h1
-      simp only [h1, ↓reduceIte] at hrun
-      apply NDArray.ext (by simp)
-      intro j h₁ h₂
-      have hj : InBounds j (reduceShape m a.shape keepdims) := by simpa using h₂
-      have hμ := getElem_meanBlock a m hm keepdims _ _ hb j hj
-      rw [getElem_mapInPlace, getElem_reduceBlockWith, getElem_reduce]
-      unfold varAll
-      simp only [hrun, ← hμ]
-      simp only [sumRuns, Nat.le_refl, ↓reduceIte]
-      rw [List.foldl_map, toList, Array.foldl_toList,
-        Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
-        ← size_toArray, size_toArray_fiber_block hm hb]
-      simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
-      rfl
-  · rfl
+  rfl
 
 theorem shape_var (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (h : axisMask a.ndim axis = some m) (correction : α) (keepdims : Bool) :
@@ -1469,149 +1320,10 @@ theorem getElem_std (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
 
 end Var
 
-theorem getElem_line (a : NDArray α) (k : Nat) (hk : k < a.ndim) (j : List Nat)
-    (hj : InBounds j (a.shape.set k 1)) (i : Nat) (hi : i < (a.line k hk j hj).length) :
-    (a.line k hk j hj)[i] =
-      a[j.set k i]'(inBounds_set_of_lt hk hj (by simpa using hi)) := by
-  simp [line]
-
-theorem line_congr (a : NDArray α) (k : Nat) (hk : k < a.ndim) {j j' : List Nat} (hjj : j = j')
-    (hj : InBounds j (a.shape.set k 1)) : a.line k hk j hj = a.line k hk j' (hjj ▸ hj) := by
-  subst hjj; rfl
-
-theorem getElem_lt_of_cumulativeShape {s : Shape} {k : Nat} {hk : k < s.length}
-    {includeInitial : Bool} {j : List Nat}
-    (hj : InBounds j (cumulativeShape s k hk includeInitial)) :
-    j[k]'(lt_length_of_inBounds_set hk hj) + (if includeInitial then 0 else 1) < s[k] + 1 := by
-  have := hj.getElem_lt k (lt_length_of_inBounds_set hk hj)
-  simp only [cumulativeShape, List.getElem_set_self] at this
-  split <;> simp_all <;> lia
-
-theorem eq_take_append_getElem_drop {l : List Nat} {k : Nat} (hk : k < l.length) :
-    l = l.take k ++ [l[k]] ++ l.drop (k + 1) := by
-  rw [List.append_assoc, List.singleton_append, ← List.drop_eq_getElem_cons hk,
-    List.take_append_drop]
-
-theorem inBounds_set_parts {s : Shape} {k x : Nat} (hk : k < s.length) {j : List Nat}
-    (hj : InBounds j (s.set k x)) :
-    InBounds (j.take k) (s.take k) ∧ InBounds (j.drop (k + 1)) (s.drop (k + 1)) := by
-  have hjk := lt_length_of_inBounds_set hk hj
-  have hl := hj.length_eq
-  rw [List.length_set] at hl
-  rw [List.set_eq_take_append_singleton_append_drop hk, eq_take_append_getElem_drop hjk] at hj
-  exact ⟨(hj.append_left (by simp; lia)).append_left (by simp; lia), hj.append_right (by simp; lia)⟩
-
-/-- The position of a multi-index of `s.set k x`: its coordinates before `k`, at `k` and after `k`
-are those of entry `j[k]` of row of a block, viewing `s.set k x` as blocks of `x` rows. -/
-theorem flatIndex_set_block {s : Shape} {k : Nat} (hk : k < s.length) (x : Nat) {j : List Nat}
-    (hj : InBounds j (s.set k x)) :
-    flatIndex (s.set k x) j =
-      (flatIndex (s.take k) (j.take k) * x + j[k]'(lt_length_of_inBounds_set hk hj)) *
-        blockInner s k 1 + flatIndex (s.drop (k + 1)) (j.drop (k + 1)) := by
-  have hjk := lt_length_of_inBounds_set hk hj
-  have hl := hj.length_eq
-  rw [List.length_set] at hl
-  conv => lhs; rw [List.set_eq_take_append_singleton_append_drop hk, eq_take_append_getElem_drop hjk]
-  rw [flatIndex_append (by simp; lia), flatIndex_append (by simp; lia)]
-  simp [blockInner]
-
-/-- The position of a multi-index of `s`, viewing `s` as blocks of `s[k]` rows. -/
-theorem flatIndex_eq_block_one {s : Shape} {k : Nat} (hk : k < s.length) {j : List Nat}
-    (hj : InBounds j s) :
-    flatIndex s j = (flatIndex (s.take k) (j.take k) * s[k] + j[k]'(by rw [hj.length_eq]; exact hk)) *
-      blockInner s k 1 + flatIndex (s.drop (k + 1)) (j.drop (k + 1)) := by
-  have hl := hj.length_eq
-  have hjk : k < j.length := by lia
-  conv => lhs; arg 1; rw [eq_take_append_getElem_drop hk]
-  conv => lhs; arg 2; rw [eq_take_append_getElem_drop hjk]
-  rw [flatIndex_append (by simp; lia), flatIndex_append (by simp; lia)]
-  simp [blockInner]
-
-theorem getElem_line_block (a : NDArray α) (k : Nat) (hk : k < a.ndim) (j : List Nat)
-    (hj : InBounds j (a.shape.set k 1)) (r : Nat) (hr : r < (a.line k hk j hj).length) :
-    (a.line k hk j hj)[r] =
-      a.toArray[(flatIndex (a.shape.take k) (j.take k) * a.shape[k] + r) * blockInner a.shape k 1 +
-        flatIndex (a.shape.drop (k + 1)) (j.drop (k + 1))]'(by
-          have hp := inBounds_set_parts hk hj
-          rw [size_toArray, size_eq_block a.shape k 1, blockMid_one hk]
-          exact Nat.mul_add_mul_add_lt_mul_mul (flatIndex_lt hp.1) (by simpa using hr) (flatIndex_lt hp.2)) := by
-  have hr' : r < a.shape[k] := by simpa using hr
-  rw [getElem_line, getElem_eq_toArray]
-  have hjr : InBounds (j.set k r) a.shape := inBounds_set_of_lt hk hj hr'
-  have e := flatIndex_eq_block_one hk hjr
-  have hjk : k < j.length := lt_length_of_inBounds_set hk hj
-  have e1 : (j.set k r).take k = j.take k := by
-    rw [List.take_set, List.set_eq_of_length_le (by rw [List.length_take]; exact Nat.min_le_left _ _)]
-  have e2 : (j.set k r).drop (k + 1) = j.drop (k + 1) := List.drop_set_of_lt (by lia)
-  simp only [e1, e2, List.getElem_set_self] at e
-  simp only [e]
-
-omit [Storage α] in
-/-- The fold of a nonempty prefix of a list, from its first element. -/
-theorem foldFirstList_take_succ (f : α → α → α) (init : α) (l : List α) (n : Nat)
-    (hn : n < l.length) :
-    foldFirstList f init (l.take (n + 1)) =
-      Nat.fold n (fun u _ acc => f acc (l[u + 1]'(by lia))) (l[0]'(by lia)) := by
-  induction n with
-  | zero =>
-    cases l with
-    | nil => simp at hn
-    | cons x xs => simp [foldFirstList]
-  | succ n ih =>
-    rw [Nat.fold_succ, ← ih (by lia)]
-    cases l with
-    | nil => simp at hn
-    | cons x xs =>
-      simp only [List.length_cons] at hn
-      simp only [List.take_succ_cons, foldFirstList, List.getElem_cons_succ]
-      rw [List.take_add_one, List.foldl_append, List.getElem?_eq_getElem (by lia)]
-      rfl
-
-omit [Storage α] in
-theorem foldFirstList_take_succ' (f : α → α → α) (init : α) (l : List α) {m n : Nat}
-    (hmn : m = n + 1) (hn : n < l.length) :
-    foldFirstList f init (l.take m) =
-      Nat.fold n (fun u _ acc => f acc (l[u + 1]'(by lia))) (l[0]'(by lia)) := by
-  subst hmn
-  exact foldFirstList_take_succ f init l n hn
-
-theorem getElem_toArray_withInitialRows (a : NDArray α) (init : α) (outer L inner : Nat)
-    (h : a.shape.size = outer * L * inner) {o t i : Nat} (ho : o < outer) (ht : t < L + 1)
-    (hi : i < inner) :
-    (Storage.toArray (a.withInitialRows init outer L inner h))[(o * (L + 1) + t) * inner + i]'(by
-        simp only [withInitialRows, Storage.toArray_ofFn2, Array.size_ofFn]
-        rw [← Nat.mul_assoc]
-        exact Nat.mul_add_mul_add_lt_mul_mul ho ht hi) =
-      if h0 : t = 0 then init
-      else a.toArray[(o * L + (t - 1)) * inner + i]'(by
-        rw [size_toArray, h]; exact Nat.mul_add_mul_add_lt_mul_mul ho (by lia) hi) := by
-  have hti : t * inner + i < (L + 1) * inner := Nat.mul_add_lt_mul_of_lt_of_lt' ht hi
-  have e : (o * (L + 1) + t) * inner + i = (L + 1) * inner * o + (t * inner + i) := by
-    rw [Nat.add_mul, Nat.mul_comm ((L + 1) * inner) o, Nat.mul_assoc]
-    lia
-  have hpos : 0 < (L + 1) * inner := by lia
-  have h1 : ((o * (L + 1) + t) * inner + i) / ((L + 1) * inner) = o := by
-    rw [e, Nat.mul_add_div hpos, Nat.div_eq_of_lt hti, Nat.add_zero]
-  have h2 : ((o * (L + 1) + t) * inner + i) % ((L + 1) * inner) = t * inner + i := by
-    rw [e, Nat.mul_add_mod]
-    exact Nat.mod_eq_of_lt hti
-  simp only [withInitialRows, Storage.toArray_ofFn2, Array.getElem_ofFn, h1, h2]
-  cases t with
-  | zero => simp [hi]
-  | succ s =>
-    have hs : ¬ ((s + 1) * inner + i < inner) := by rw [Nat.succ_mul]; lia
-    simp only [hs, ↓reduceDIte, Nat.add_one_ne_zero, Storage.get_eq', toArray]
-    congr 1
-    rw [Nat.add_sub_cancel, Nat.add_mul (o * L), Nat.succ_mul]
-    generalize s * inner = x
-    generalize o * L * inner = y
-    lia
-
 @[simp] theorem shape_cumulative (f : α → α → α) (init : α) (a : NDArray α) (k : Nat)
     (hk : k < a.ndim) (includeInitial : Bool) :
     (a.cumulative f init k hk includeInitial).shape = cumulativeShape a.shape k hk includeInitial := by
-  unfold cumulative
-  split <;> rfl
+  simp [cumulative]
 
 /-- The entry of a cumulative fold at `j` folds, from the first one, the entries of the line through
 `j` along `k` whose coordinate is below `j[k]` (at most `j[k]` without `includeInitial`). -/
@@ -1621,103 +1333,7 @@ theorem getElem_cumulative (f : α → α → α) (init : α) (a : NDArray α) (
     (a.cumulative f init k hk includeInitial)[j] =
       foldFirstList f init ((a.line k hk (j.set k 0) (inBounds_set_zero_of_cumulativeShape (show InBounds j (cumulativeShape a.shape k hk includeInitial) by simpa using hj))).take
         (j[k]'(lt_length_of_inBounds_set hk (show InBounds j (cumulativeShape a.shape k hk includeInitial) by simpa using hj)) + if includeInitial then 0 else 1)) := by
-  have hc : InBounds j (cumulativeShape a.shape k hk includeInitial) := by simpa using hj
-  have hj0 : InBounds (j.set k 0) (a.shape.set k 1) := inBounds_set_zero_of_cumulativeShape hc
-  have hjk : k < j.length := lt_length_of_inBounds_set hk hc
-  have hp := inBounds_set_parts hk hc
-  have ho := flatIndex_lt hp.1
-  have hi := flatIndex_lt hp.2
-  have hlt := getElem_lt_of_cumulativeShape hc
-  have e1 : (j.set k 0).take k = j.take k := by
-    rw [List.take_set, List.set_eq_of_length_le (by rw [List.length_take]; exact Nat.min_le_left _ _)]
-  have e2 : (j.set k 0).drop (k + 1) = j.drop (k + 1) := List.drop_set_of_lt (by lia)
-  -- the entries of the line through `j`
-  have hline : ∀ (r : Nat) (hr : r < a.shape[k]),
-      (a.line k hk (j.set k 0) hj0)[r]'(by simpa using hr) =
-        a.toArray[(flatIndex (a.shape.take k) (j.take k) * a.shape[k] + r) * blockInner a.shape k 1 +
-          flatIndex (a.shape.drop (k + 1)) (j.drop (k + 1))]'(by
-            rw [size_toArray, size_eq_block a.shape k 1, blockMid_one hk]
-            exact Nat.mul_add_mul_add_lt_mul_mul ho hr hi) := by
-    intro r hr
-    rw [getElem_line_block]
-    simp only [e1, e2]
-  have ho' : flatIndex (a.shape.take k) (j.take k) < blockOuter a.shape k := ho
-  have hi' : flatIndex (a.shape.drop (k + 1)) (j.drop (k + 1)) < blockInner a.shape k 1 := hi
-  have hX : ∀ {x y : Nat} (hxy : x = y) (hx : x < a.toArray.size),
-      a.toArray[x] = a.toArray[y]'(hxy ▸ hx) := by
-    intro x y hxy hx; subst hxy; rfl
-  rw [getElem_eq_toArray]
-  unfold cumulative
-  split
-  · rename_i hinc
-    subst hinc
-    simp only [↓reduceIte, Nat.add_zero] at hlt ⊢
-    have hj' : j[k] < a.shape[k] + 1 := hlt
-    have hq := flatIndex_set_block hk (a.shape[k] + 1) (j := j)
-      (by simpa [cumulativeShape] using hc)
-    have hS := Storage.scanEntry_mk f (blockOuter a.shape k) (a.shape[k] + 1) (blockInner a.shape k 1)
-      2 (Storage.toArray (a.withInitialRows init (blockOuter a.shape k) a.shape[k]
-        (blockInner a.shape k 1) (by rw [size_eq_block a.shape k 1, blockMid_one hk])))
-      (by simp [withInitialRows, Nat.mul_assoc]) ho' hj' hi'
-    simp only [toArray, Storage.toArray_scanBlock]
-    simp only [cumulativeShape, ↓reduceIte]
-    simp only [hq, Array.getElem_ofFn]
-    simp only [hS]
-    have hW := fun {t : Nat} (ht : t < a.shape[k] + 1) =>
-      getElem_toArray_withInitialRows a init (blockOuter a.shape k) a.shape[k] (blockInner a.shape k 1)
-        (by rw [size_eq_block a.shape k 1, blockMid_one hk]) ho' ht hi'
-    split
-    · rename_i h2
-      rw [hW hj']
-      split
-      · rename_i h0
-        simp only [h0, List.take_zero]
-        rfl
-      · rename_i h0
-        have h1 : j[k] = 0 + 1 := by lia
-        rw [foldFirstList_take_succ' f init _ h1 (by simp; lia)]
-        rw [Nat.fold_zero, hline 0 (by lia)]
-        simp only [toArray]
-        exact hX (by congr 2; lia) _
-    · rename_i h2
-      have h1 : j[k] = (j[k] - 1) + 1 := by lia
-      rw [foldFirstList_take_succ' f init _ h1 (by simp; lia)]
-      rw [Nat.fold_congr (show j[k] + 1 - 2 = j[k] - 1 by lia)]
-      rw [hW (by lia), hline 0 (by lia)]
-      simp only [show ¬ (2 - 1 = 0) by lia, ↓reduceDIte]
-      congr 1
-      · funext u hu acc
-        rw [hW (by lia), hline (u + 1) (by lia)]
-        simp only [show ¬ (2 + u = 0) by lia, ↓reduceDIte]
-        congr 1
-        exact hX (by congr 2; lia) _
-  · rename_i hinc
-    simp only [Bool.not_eq_true] at hinc
-    subst hinc
-    simp only [Bool.false_eq_true, ↓reduceIte] at hlt ⊢
-    have hj' : j[k] < a.shape[k] := by lia
-    have hq := flatIndex_set_block hk (a.shape[k]) (j := j) (by simpa [cumulativeShape] using hc)
-    have hS := Storage.scanEntry_mk f (blockOuter a.shape k) a.shape[k] (blockInner a.shape k 1) 1
-      (Storage.toArray a.buf) (by rw [← Storage.size_eq, a.size_buf, size_eq_block a.shape k 1,
-        blockMid_one hk]) ho' hj' hi'
-    simp only [toArray, Storage.toArray_scanBlock]
-    simp only [cumulativeShape, Bool.false_eq_true, ↓reduceIte]
-    simp only [hq, Array.getElem_ofFn]
-    simp only [hS]
-    rw [foldFirstList_take_succ _ _ _ _ (by simpa using hj'), hline 0 (by lia)]
-    split
-    · rename_i h1
-      rw [Nat.fold_congr (show j[k] = 0 by lia), Nat.fold_zero]
-      simp only [toArray]
-      exact hX (by congr 2; lia) _
-    · rename_i h1
-      rw [Nat.fold_congr (show j[k] + 1 - 1 = j[k] by lia)]
-      congr 1
-      · funext u hu acc
-        rw [hline (u + 1) (by lia)]
-        simp only [toArray]
-        congr 1
-        exact hX (by congr 2; lia) _
+  simp only [cumulative, getElem_ofFn]
 
 @[simp] theorem shape_cumulativeSum [Add α] [Zero α] (a : NDArray α) (k : Nat) (hk : k < a.ndim)
     (includeInitial : Bool) :
