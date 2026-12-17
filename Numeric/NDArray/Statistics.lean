@@ -53,8 +53,9 @@ fibers (`NDArray.reduce`) and folds of the lines (`NDArray.line`); their code is
 theorems substitute in compiled code. `max` and `min` use the kernels of `Numeric.NDArray.Reduce`
 (`reduceFoldFirst`), and `mean` and `var` those of the sums when the reduced axes are consecutive
 (`reduceRuns`, `reduceBlockWith`, `Storage.sumRunsRange`), with the divisions made in place
-(`mapInPlace`). `argmax` and `argmin` scan contiguous fibers with `Storage.argRange` when the
-reduced axes are the last ones. The cumulative folds scan the columns of the blocks of rows in place
+(`mapInPlace`). `argmax` and `argmin` scan the fibers in place: with `Storage.argRange` when the
+reduced axes are the last ones, so that the fibers are contiguous, and with `Storage.argStride`
+otherwise, reading every `inner`-th entry. The cumulative folds scan the columns of the blocks of rows in place
 (`Storage.scanBlock`), keeping the running value in a register along a contiguous axis
 (`Storage.scanLoop`).
 -/
@@ -239,6 +240,34 @@ variable [LT α] [DecidableLT α] [BEq α]
   size_buf := by
     rw [Storage.size_ofFn, size_reduceShape_block hm hb keepdims, h1, Nat.mul_one]
 
+/-- The reduction with `argBestList better` along the axes `p ≤ k < p + c` (`hb`), followed by axes
+of `inner` entries: the fiber of the output entry `o * inner + i` is the entry `i` of the `n`
+slices of block `o`, at the positions `(o * n + r) * inner + i` of the buffer of `a`, scanned in
+place by `Storage.argStride`. -/
+@[specialize] def reduceArgStride (better : α → α → Bool) (a : NDArray α) (m : List Bool)
+    (hm : m.length = a.ndim) (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
+    (hn : 0 < blockMid a.shape p c) : NDArray Nat where
+  shape := reduceShape m a.shape keepdims
+  buf := Storage.ofFn2 (blockOuter a.shape p) (blockInner a.shape p c)
+    (fun o ho => (⟨o * blockMid a.shape p c * blockInner a.shape p c, by
+      have := Nat.mul_add_le_mul_of_lt (n := blockMid a.shape p c * blockInner a.shape p c) ho
+      rw [a.size_buf, size_eq_block a.shape p c, Nat.mul_assoc, Nat.mul_assoc]
+      exact this⟩ :
+        {x : Nat // x + blockMid a.shape p c * blockInner a.shape p c ≤ Storage.size a.buf}))
+    fun x i hi => Storage.argStride better a.buf (x.1 + i) (blockInner a.shape p c)
+      (blockMid a.shape p c) (by
+        obtain ⟨xv, hx⟩ := x
+        dsimp only
+        have e : (blockMid a.shape p c - 1) * blockInner a.shape p c + blockInner a.shape p c =
+            blockMid a.shape p c * blockInner a.shape p c := by
+          rw [← Nat.succ_mul, Nat.succ_eq_add_one, Nat.sub_add_cancel hn]
+        generalize (blockMid a.shape p c - 1) * blockInner a.shape p c = y at e ⊢
+        generalize blockMid a.shape p c * blockInner a.shape p c = z at e hx
+        lia) (by lia)
+  size_buf := by
+    rw [Storage.size_eq, Storage.toArray_ofFn2, Array.size_ofFn,
+      size_reduceShape_block hm hb keepdims]
+
 /-- The reduction with `argBestList better` of the entries of each fiber, along the axis `axis`
 (all axes, in row-major order, if `none`): the position of the best entry, scanning from the first
 one, where an entry `y` replaces the best entry `b` so far when `better y b`. Returns `none` if the
@@ -248,8 +277,9 @@ axis is out of range or if the fibers are empty. This is the specification; the 
     (axis : Option Int := none) (keepdims : Bool := false) : Option (NDArray Nat) :=
   a.reduceArg? (fun x => argBestList better x.toList) axis keepdims
 
-/-- The code of `reduceArgBest?`: when the reduced axes are the last ones, the fibers are contiguous
-in the buffer of `a` and are scanned in place (`reduceArgBlock`). -/
+/-- The code of `reduceArgBest?`: the fibers are scanned in place in the buffer of `a`, where they
+are contiguous when the reduced axes are the last ones (`reduceArgBlock`), and otherwise read with
+a step (`reduceArgStride`). -/
 @[specialize] def reduceArgBestImpl? (better : α → α → Bool) (a : NDArray α) (axis : Option Int := none)
     (keepdims : Bool := false) : Option (NDArray Nat) :=
   match h : argAxisMask a.ndim axis with
@@ -258,15 +288,17 @@ in the buffer of `a` and are scanned in place (`reduceArgBlock`). -/
     if hz : (reducedShape m a.shape).size = 0 then none
     else
       let pc := maskBlock m
-      if hb : m = blockMask pc.1 pc.2 (m.length - pc.1 - pc.2) ∧
-          blockInner a.shape pc.1 pc.2 = 1 then
-        some (a.reduceArgBlock better m (length_argAxisMask h) keepdims pc.1 pc.2 hb.1 hb.2 (by
-          have hl := le_length_of_eq_blockMask hb.1
+      if hb : m = blockMask pc.1 pc.2 (m.length - pc.1 - pc.2) then
+        have hn : 0 < blockMid a.shape pc.1 pc.2 := by
+          have hl := le_length_of_eq_blockMask hb
           have hm' : m.length = a.shape.length := length_argAxisMask h
           have : reducedShape m a.shape = (a.shape.drop pc.1).take pc.2 := by
-            rw [hb.1]; exact reducedShape_blockMask (by lia)
+            rw [hb]; exact reducedShape_blockMask (by lia)
           rw [this] at hz
-          exact Nat.pos_of_ne_zero hz))
+          exact Nat.pos_of_ne_zero hz
+        if h1 : blockInner a.shape pc.1 pc.2 = 1 then
+          some (a.reduceArgBlock better m (length_argAxisMask h) keepdims pc.1 pc.2 hb h1 hn)
+        else some (a.reduceArgStride better m (length_argAxisMask h) keepdims pc.1 pc.2 hb hn)
       else some (a.reduce (argBestList better ·.toList) m (length_argAxisMask h) keepdims)
 
 omit [LT α] [DecidableLT α] [BEq α] in
@@ -299,6 +331,35 @@ theorem reduceArgBlock_eq (better : α → α → Bool) (a : NDArray α) (m : Li
     simp only [toArray]
     apply hX
     rw [h1, Nat.mul_one, ← hdiv, ← hmod, Nat.add_zero]
+
+omit [LT α] [DecidableLT α] [BEq α] in
+/-- `reduceArgStride` is the reduction with `argBestList better`. -/
+theorem reduceArgStride_eq (better : α → α → Bool) (a : NDArray α) (m : List Bool)
+    (hm : m.length = a.ndim) (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
+    (hn : 0 < blockMid a.shape p c) :
+    a.reduceArgStride better m hm keepdims p c hb hn =
+      a.reduce (argBestList better ·.toList) m hm keepdims := by
+  apply NDArray.ext (by simp [reduceArgStride])
+  intro j hj1 hj2
+  have hj : InBounds j (reduceShape m a.shape keepdims) := hj1
+  obtain ⟨hdiv, hmod⟩ := flatIndex_divmod_block hm hb hj
+  rw [getElem_reduce, getElem_eq_toArray]
+  simp only [reduceArgStride, toArray, Storage.toArray_ofFn2, Array.getElem_ofFn]
+  rw [Storage.argStride_eq _ _ _ _ _ _ _ hn]
+  congr 1
+  have hX : ∀ {x y : Nat} (hxy : x = y) (hx : x < (Storage.toArray a.buf).size),
+      (Storage.toArray a.buf)[x] = (Storage.toArray a.buf)[y]'(hxy ▸ hx) := by
+    intro x y hxy hx; subst hxy; rfl
+  apply List.ext_getElem
+  · simp only [List.length_ofFn, length_toList]
+    rw [← size_toArray, size_toArray_fiber_block hm hb]
+  · intro r hr1 hr2
+    simp only [List.getElem_ofFn, NDArray.toList, Array.getElem_toList]
+    rw [getElem_toArray_fiber_block a m hm hb]
+    simp only [toArray]
+    apply hX
+    rw [← hdiv, ← hmod, Nat.add_mul]
+    ac_rfl
 
 /-- The code of `reduceArgBest?` computes `reduceArgBest?`. -/
 @[csimp] theorem reduceArgBest?_eq_reduceArgBestImpl? :
@@ -333,7 +394,9 @@ theorem reduceArgBlock_eq (better : α → α → Bool) (a : NDArray α) (m : Li
         cases h'
         simp only [hz, ↓reduceDIte]
         split
-        · rw [reduceArgBlock_eq]
+        · split
+          · rw [reduceArgBlock_eq]
+          · rw [reduceArgStride_eq]
         · rfl
 
 /-- The position of the first maximum along the axis `axis`, in each fiber; with `axis = none`, the

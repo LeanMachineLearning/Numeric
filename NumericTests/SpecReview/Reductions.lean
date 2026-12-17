@@ -103,8 +103,10 @@ def kernels : List Name := [
   ``Numeric.NDArray.reduceRuns,
   -- `reduceRuns`, `meanRunsBlock`.
   ``Numeric.NDArray.reduceRunsBlock,
-  -- `reduceArgBestImpl?`.
+  -- `reduceArgBestImpl?`, along trailing axes.
   ``Numeric.NDArray.reduceArgBlock,
+  -- `reduceArgBestImpl?`, along other axes.
+  ``Numeric.NDArray.reduceArgStride,
   -- `varMaskImpl`.
   ``Numeric.NDArray.meanBlock,
   -- `varRunsBlock`: `reduceRunsBlock` followed by the divisions, so a kernel, not a composition.

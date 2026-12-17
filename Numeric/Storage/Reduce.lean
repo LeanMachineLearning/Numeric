@@ -331,6 +331,39 @@ decreasing_by
       (lo + 1).toUSize lo.toUSize (get b lo (by lia))).toNat - lo
   else argBestList better (List.ofFn fun r : Fin len => get b (lo + r) (by lia))
 
+/-- The position in `b` of the best entry at the positions `p, p + s, p + 2 * s, …` below `pEnd`,
+scanning from the best entry `best` so far, at the position `bp`: an entry `x` replaces it when
+`better x best`. As `argLoop`, with a step `s` (`argLoopStride_eq_foldl`). -/
+@[specialize] def argLoopStride (better : α → α → Bool) (b : Buf α) (s pEnd : USize)
+    (hEnd : pEnd.toNat ≤ size b) (hs : 0 < s.toNat) (hsum : pEnd.toNat + s.toNat < USize.size)
+    (p bp : USize) (best : α) : USize :=
+  if h : p < pEnd then
+    have hp : p.toNat < pEnd.toNat := USize.lt_iff_toNat_lt.1 h
+    let x := get b p.toNat (by lia)
+    if better x best then argLoopStride better b s pEnd hEnd hs hsum (p + s) p x
+    else argLoopStride better b s pEnd hEnd hs hsum (p + s) bp best
+  else bp
+termination_by pEnd.toNat - p.toNat
+decreasing_by
+  all_goals
+    rw [USize.toNat_add_of_lt (by lia)]
+    lia
+
+/-- The position, counted in steps of `s` from `lo`, of the best entry of `b` at the positions
+`lo, lo + s, …, lo + (len - 1) * s`: `argBestList` of these entries (`argStride_eq`). This scans a
+fiber of a reduction along an axis followed by `s` entries in place. -/
+@[inline] def argStride (better : α → α → Bool) (b : Buf α) (lo s len : Nat)
+    (h : lo + (len - 1) * s < size b) (hs : 0 < s) : Nat :=
+  if hsz : size b + s < USize.size then
+    ((argLoopStride better b s.toUSize (lo + (len - 1) * s + 1).toUSize
+      (by rw [USize.toNat_ofNat_of_lt' (by lia)]; lia)
+      (by rw [USize.toNat_ofNat_of_lt' (by lia)]; exact hs)
+      (by rw [USize.toNat_ofNat_of_lt' (by lia), USize.toNat_ofNat_of_lt' (by lia)]; lia)
+      (lo + s).toUSize lo.toUSize (get b lo (by lia))).toNat - lo) / s
+  else argBestList better (List.ofFn fun r : Fin len => get b (lo + r * s) (by
+    have : r.1 * s ≤ (len - 1) * s := Nat.mul_le_mul_right s (by have := r.2; lia)
+    lia))
+
 end Storage
 
 end Numeric

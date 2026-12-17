@@ -18,7 +18,9 @@ public import Numeric.Spec.Storage
   `r0, …, r0 + cnt - 1` of block `o`.
 * `Storage.toArray_scanBlock`: `Storage.scanBlock` folds the columns of the blocks of rows
   (`Storage.scanEntry`).
-* `Storage.argRange_eq`: `Storage.argRange` is `argBestList` of the range.
+* `Storage.argRange_eq`: `Storage.argRange` is `argBestList` of the range, and
+  `Storage.argStride_eq`: `Storage.argStride` is `argBestList` of the entries at the positions
+  `lo, lo + s, …`.
 -/
 
 public section
@@ -836,6 +838,80 @@ theorem argRange_eq (better : α → α → Bool) (b : Buf α) (lo len : Nat) (h
       lia
     rw [e2, e]
     lia
+  · simp only [get_eq']
+
+theorem argLoopStride_eq_foldl (better : α → α → Bool) (b : Buf α) (s pEnd : USize)
+    (hEnd : pEnd.toNat ≤ size b) (hs : 0 < s.toNat) (hsum : pEnd.toNat + s.toNat < USize.size)
+    (lo : Nat) :
+    ∀ (k i j : Nat) (p bp : USize) (best : α), p.toNat = lo + j * s.toNat →
+      bp.toNat = lo + i * s.toNat → (hk : pEnd.toNat + s.toNat = p.toNat + k * s.toNat + 1) →
+      (argLoopStride better b s pEnd hEnd hs hsum p bp best).toNat =
+        lo + ((List.ofFn fun r : Fin k => (toArray b)[p.toNat + r * s.toNat]'(by
+          rw [← size_eq]
+          have : (r.1 + 1) * s.toNat ≤ k * s.toNat := Nat.mul_le_mul_right _ r.2
+          rw [Nat.succ_mul] at this
+          generalize r.1 * s.toNat = x at this ⊢
+          generalize k * s.toNat = y at this hk
+          lia)).foldl (argBestStep better) (i, best, j)).1 * s.toNat
+  | 0, i, j, p, bp, best, hp, hbp, hk => by
+    rw [argLoopStride]
+    have h : ¬ p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte, List.ofFn_zero, List.foldl_nil, hbp]
+  | k + 1, i, j, p, bp, best, hp, hbp, hk => by
+    have hlt : p.toNat < pEnd.toNat := by
+      rw [Nat.succ_mul] at hk
+      generalize k * s.toNat = y at hk
+      lia
+    rw [argLoopStride]
+    have h : p < pEnd := by rw [USize.lt_iff_toNat_lt]; exact hlt
+    have hps : (p + s).toNat = p.toNat + s.toNat := USize.toNat_add_of_lt (by lia)
+    have hp' : (p + s).toNat = lo + (j + 1) * s.toNat := by
+      rw [hps, hp, Nat.succ_mul, Nat.add_assoc]
+    have hk' : pEnd.toNat + s.toNat = (p + s).toNat + k * s.toNat + 1 := by
+      rw [hps, hk, Nat.succ_mul, Nat.add_right_comm p.toNat, Nat.add_assoc p.toNat]
+      ac_rfl
+    have hidx : ∀ r : Nat, (p + s).toNat + r * s.toNat = p.toNat + (r + 1) * s.toNat := by
+      intro r
+      rw [hps, Nat.succ_mul]
+      ac_rfl
+    simp only [h, ↓reduceDIte, List.ofFn_succ, List.foldl_cons, argBestStep, get_eq',
+      Fin.val_zero, Nat.zero_mul, Nat.add_zero, Fin.val_succ]
+    split
+    · rw [argLoopStride_eq_foldl better b s pEnd hEnd hs hsum lo k j (j + 1) (p + s) p _ hp' hp hk']
+      simp only [hidx]
+    · rw [argLoopStride_eq_foldl better b s pEnd hEnd hs hsum lo k i (j + 1) (p + s) bp _ hp' hbp hk']
+      simp only [hidx]
+
+theorem argStride_eq (better : α → α → Bool) (b : Buf α) (lo s len : Nat)
+    (h : lo + (len - 1) * s < size b) (hs : 0 < s) (hlen : 0 < len) :
+    argStride better b lo s len h hs =
+      argBestList better (List.ofFn fun r : Fin len => (toArray b)[lo + r * s]'(by
+        rw [← size_eq]
+        have : r.1 * s ≤ (len - 1) * s := Nat.mul_le_mul_right s (by have := r.2; lia)
+        generalize r.1 * s = x at this ⊢
+        generalize (len - 1) * s = y at this h
+        lia)) := by
+  obtain ⟨n, rfl⟩ : ∃ n, len = n + 1 := ⟨len - 1, by lia⟩
+  unfold argStride
+  split
+  · rename_i hsz
+    have hn : n + 1 - 1 = n := by lia
+    have h' : lo + n * s < size b := by rwa [hn] at h
+    have hlo : lo.toUSize.toNat = lo := USize.toNat_ofNat_of_lt' (by lia)
+    have hlos : (lo + s).toUSize.toNat = lo + s := USize.toNat_ofNat_of_lt' (by lia)
+    have hs' : s.toUSize.toNat = s := USize.toNat_ofNat_of_lt' (by lia)
+    have hpe : (lo + (n + 1 - 1) * s + 1).toUSize.toNat = lo + n * s + 1 := by
+      rw [hn]
+      exact USize.toNat_ofNat_of_lt' (by generalize n * s = y at h' ⊢; lia)
+    rw [argLoopStride_eq_foldl better b _ _ _ _ _ lo n 0 1 _ _ _
+      (by rw [hlos, hs', Nat.one_mul]) (by rw [hlo, Nat.zero_mul, Nat.add_zero])
+      (by rw [hpe, hlos, hs']; ac_rfl)]
+    have hidx : ∀ r : Nat, lo + s + r * s = lo + (r + 1) * s := by
+      intro r
+      rw [Nat.succ_mul]
+      ac_rfl
+    simp only [hs', hlos, hidx, Nat.add_sub_cancel_left, Nat.mul_div_cancel _ hs, List.ofFn_succ,
+      argBestList, Fin.val_zero, Nat.zero_mul, Nat.add_zero, Fin.val_succ, get_eq']
   · simp only [get_eq']
 
 end Storage
