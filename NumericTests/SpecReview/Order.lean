@@ -17,9 +17,9 @@ one of two lists:
   `Option`, `Nat` and scalar logic; no buffer, no twin or kernel, no case split that exists only for
   speed, no well-founded recursion. They are exposed, so that the kernel evaluates them where their
   dependencies reduce (`NumericTests/DecideOrder.lean`).
-* `kernels`: definitions that read buffers, called only by the twins of the family (and by each
-  other). Their results are buffers, positions or entries, not arrays, so they are not operations
-  for `NumericTests/SpecCoverage.lean`; they are listed for the check of phase 3.
+* `kernels`: definitions that read buffers, called only by twins (and by each other). Their results
+  are buffers, positions or entries, not arrays, so they are not operations for
+  `NumericTests/SpecCoverage.lean`; they are listed for the check of phase 3.
 
 No operation of the family is implementation-shaped: the ones that were got their twins in phase 1
 (`sortBy`, `argsortBy`, `mapLanes`, `searchsortedBy`, `searchsortedSorterBy?`, `nonzeroBy`,
@@ -59,8 +59,8 @@ def compositions : List Name := [
   -- `Compare`: `zipWith?` of `closeEntry`.
   ``Numeric.NDArray.isclose?]
 
-/-- The buffer kernels of the family, each called only by the twins named in its comment (and by
-the kernels below it). -/
+/-- The buffer kernels of the family, each called only by the twins named in its comment and by the
+kernels of this list. -/
 def kernels : List Name := [
   -- `sortByImpl`, and `Storage.uniqueValuesBuf`.
   ``Numeric.Storage.sortLanes,
