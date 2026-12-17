@@ -1,0 +1,306 @@
+/-
+Copyright (c) 2026 Remy Degenne. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Remy Degenne
+-/
+module
+
+public import Numeric.ForLean.List
+public import Numeric.Storage
+public import Numeric.Spec.Storage
+
+/-!
+# Sorting buffers
+
+The kernels of `NDArray.sortBy` and `NDArray.argsortBy`: `Storage.sortLanes` sorts every lane of a
+buffer with the merge sort of `List.mergeSort` (the same splits and merges, in place), and
+`Storage.argsortLanes` sorts the positions of every lane in the same way (`argsortList`). Their
+properties are in `Numeric.Spec.Storage.Sort`.
+-/
+
+public section
+
+universe u v
+
+namespace Numeric
+
+/-! ### Sorting lists -/
+
+/-- The positions of the entries of `l`, in the order in which a stable sort by `le` puts them. -/
+@[expose] def argsortList {α : Type u} (le : α → α → Bool) (l : List α) : List Nat :=
+  (l.zipIdx.mergeSort fun p q => le p.1 q.1).map (·.2)
+
+section Lists
+
+variable {α : Type u} (le : α → α → Bool) (l : List α)
+
+@[simp] theorem length_argsortList : (argsortList le l).length = l.length := by
+  simp [argsortList]
+
+end Lists
+
+/-! ### Sorting buffers
+
+`List.mergeSort`, run on the positions `lo, …, lo + n - 1` of a buffer (`Storage.sortSeg`): the same
+splits (the first half has `(n + 1) / 2` entries) and the same merges, so that the result is that of
+`List.mergeSort` for every comparison, transitive or not. The merges run in place: the first half is
+copied to scratch positions of the same buffer, then merged with the second half into the segment.
+-/
+
+namespace Storage
+
+variable {α : Type u} [Storage α]
+
+/-- The entry at position `i`, or `d` if there is none. -/
+@[inline] def getD (b : Buf α) (i : Nat) (d : α) : α :=
+  if h : i < size b then get b i h else d
+
+/-- Appends `k` copies of `x`. -/
+@[inline] def pushN (b : Buf α) (x : α) (k : Nat) : Buf α :=
+  ufold k (fun _ _ b => push b x) b
+
+theorem size_pushN (b : Buf α) (x : α) (k : Nat) : size (pushN b x k) = size b + k := by
+  rw [pushN, ufold_eq_fold]
+  induction k with
+  | zero => simp
+  | succ k ih => simp only [Nat.fold_succ, size_eq, toArray_push, Array.size_push] at ih ⊢; lia
+
+theorem size_ofFn2' {β : Type v} (outer inner : Nat) (row : (q : Nat) → q < outer → β)
+    (f : β → (l : Nat) → l < inner → α) : size (ofFn2 outer inner row f) = outer * inner := by
+  simp [size_eq]
+
+/-- The first `n` entries of `b`. -/
+@[inline] def prefixBuf (b : Buf α) (n : Nat) (h : n ≤ size b) : Buf α :=
+  ofFn n fun i => get b i (Nat.lt_of_lt_of_le i.2 h)
+
+/-- Copies the entries at positions `src, …, stop - 1` to the positions from `dst` on, in place when
+the buffer is not shared. -/
+@[specialize] def copyLoop {sz : Nat} (src dst stop : Nat) (hstop : stop ≤ sz)
+    (hd : dst + (stop - src) ≤ sz) (b : Buf α) (hb : size b = sz) : {c : Buf α // size c = sz} :=
+  if h : src < stop then
+    copyLoop (src + 1) (dst + 1) stop hstop (by lia) (set b dst (get b src (by lia)) (by lia))
+      (by rw [size_set, hb])
+  else ⟨b, hb⟩
+termination_by stop - src
+
+/-- The merge of `List.merge`, in place in a buffer of size `sz`: merges the entries at positions
+`pl, …, el - 1` (the first run, in scratch space) and `pr, …, er - 1` (the second run) into the
+positions from `po` on, taking the entry of the first run when `le` holds. The output never
+overtakes the second run: `po + (el - pl) = pr`. -/
+@[specialize] def mergeGo (le : α → α → Bool) (sz el er : Nat) (hel : el ≤ sz) (her : er ≤ sz)
+    (pl pr po : Nat) (hpo : po + (el - pl) = pr) (hpl : pl ≤ el) (hpr : pr ≤ er) (b : Buf α)
+    (hb : size b = sz) : {c : Buf α // size c = sz} :=
+  if h1 : pl < el then
+    if h2 : pr < er then
+      let x := get b pl (by lia)
+      let y := get b pr (by lia)
+      if le x y then
+        mergeGo le sz el er hel her (pl + 1) pr (po + 1) (by lia) (by lia) hpr
+          (set b po x (by lia)) (by rw [size_set, hb])
+      else
+        mergeGo le sz el er hel her pl (pr + 1) (po + 1) (by lia) hpl (by lia)
+          (set b po y (by lia)) (by rw [size_set, hb])
+    else copyLoop pl po el hel (by lia) b hb
+  else ⟨b, hb⟩
+termination_by (el - pl) + (er - pr)
+
+/-- `List.mergeSort` on the positions `lo, …, lo + n - 1`, for `n ≤ 3`, without scratch space. -/
+@[inline] def sortSmall (le : α → α → Bool) (sz lo n : Nat) (hlo : lo + n ≤ sz)
+    (b : Buf α) (hb : size b = sz) : {c : Buf α // size c = sz} :=
+  if h3 : n = 3 then
+    let x := get b lo (by lia)
+    let y := get b (lo + 1) (by lia)
+    let z := get b (lo + 2) (by lia)
+    let w (x y z : α) : {c : Buf α // size c = sz} :=
+      ⟨set (set (set b lo x (by lia)) (lo + 1) y (by simp only [size_set]; lia)) (lo + 2) z
+        (by simp only [size_set]; lia), by simp only [size_set, hb]⟩
+    if le x y then
+      if le x z then (if le y z then ⟨b, hb⟩ else w x z y) else w z x y
+    else
+      if le y z then (if le x z then w y x z else w y z x) else w z y x
+  else if h2 : n = 2 then
+    let x := get b lo (by lia)
+    let y := get b (lo + 1) (by lia)
+    if le x y then ⟨b, hb⟩
+    else ⟨set (set b lo y (by lia)) (lo + 1) x (by simp only [size_set]; lia),
+      by simp only [size_set, hb]⟩
+  else ⟨b, hb⟩
+
+/-- The first position `p` from `i` on, below `e`, such that `le b[p] y` fails, or `e` if there
+is none. In a merge whose second run starts with `y`, the entries of the first run before `p`
+come first, in place. -/
+@[specialize] def scanLe (le : α → α → Bool) (b : Buf α) (y : α) (e : Nat) (he : e ≤ size b)
+    (i : Nat) : Nat :=
+  if h : i < e then
+    if le (get b i (by lia)) y then scanLe le b y e he (i + 1) else i
+  else i
+termination_by e - i
+
+theorem scanLe_bounds (le : α → α → Bool) (b : Buf α) (y : α) (e : Nat) (he : e ≤ size b)
+    (i : Nat) (hi : i ≤ e) : i ≤ scanLe le b y e he i ∧ scanLe le b y e he i ≤ e := by
+  fun_induction scanLe le b y e he i with
+  | case1 i h hle ih => have := ih (by lia); lia
+  | case2 i h hle => lia
+  | case3 i h => lia
+
+/-- The merge of the halves `lo, …, lo + m - 1` and `lo + m, …, lo + n - 1` (`m = (n + 1) / 2`) of a
+segment, when the entries of the first half before position `p` come first: they stay in place, the
+rest of the first half is copied to the scratch positions from `s` on, and merged with the second
+half into the positions from `p` on. -/
+@[inline] def mergeFrom (le : α → α → Bool) (s sz lo n p : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
+    (hsn : s + (n + 1) / 2 ≤ sz) (hp1 : lo ≤ p) (hp2 : p ≤ lo + (n + 1) / 2) (c : Buf α)
+    (hc : size c = sz) : {c : Buf α // size c = sz} :=
+  let c3 := copyLoop p s (lo + (n + 1) / 2) (by lia) (by lia) c hc
+  mergeGo le sz (s + (lo + (n + 1) / 2 - p)) (lo + n) (by lia) (by lia) s (lo + (n + 1) / 2) p
+    (by lia) (by lia) (by lia) c3.1 c3.2
+
+/-- The merge of the two sorted halves of a segment (see `mergeFrom`): the entries of the first half
+that come before the first entry `y` of the second half (`scanLe`) stay in place. -/
+@[inline] def mergeHalves (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
+    (hsn : s + (n + 1) / 2 ≤ sz) (c : Buf α) (hc : size c = sz) : {c : Buf α // size c = sz} :=
+  let y := get c (lo + (n + 1) / 2) (by rw [hc]; lia)
+  have hp := scanLe_bounds le c y (lo + (n + 1) / 2) (by rw [hc]; lia) lo
+    (Nat.le_add_right lo ((n + 1) / 2))
+  mergeFrom le s sz lo n (scanLe le c y (lo + (n + 1) / 2) (by rw [hc]; lia) lo) h4 hn hsn
+    hp.1 hp.2 c hc
+
+/-- `List.mergeSort` on the positions `lo, …, lo + n - 1` of a buffer of size `sz`, for `n ≥ 4`,
+with the scratch positions `s, …, s + (n + 1) / 2 - 1` after the segment. -/
+@[specialize] def sortSeg (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
+    (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) : {c : Buf α // size c = sz} :=
+  let m := (n + 1) / 2
+  let c1 : {c : Buf α // size c = sz} :=
+    if h : 4 ≤ m then
+      sortSeg le s sz lo m h (by lia) (by lia) b hb
+    else sortSmall le sz lo m (by lia) b hb
+  let c2 : {c : Buf α // size c = sz} :=
+    if h : 4 ≤ n - m then
+      sortSeg le s sz (lo + m) (n - m) h (by lia) (by lia) c1.1 c1.2
+    else sortSmall le sz (lo + m) (n - m) (by lia) c1.1 c1.2
+  mergeHalves le s sz lo n h4 hn hsn c2.1 c2.2
+termination_by n
+decreasing_by all_goals lia
+
+/-- `List.mergeSort` on the positions `lo, …, lo + n - 1` of a buffer of size `sz`, with the scratch
+positions `s, …, s + (n + 1) / 2 - 1` after the segment. -/
+@[inline] def sortSeg' (le : α → α → Bool) (s sz lo n : Nat) (hn : lo + n ≤ s)
+    (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) : {c : Buf α // size c = sz} :=
+  if h : 4 ≤ n then sortSeg le s sz lo n h hn hsn b hb
+  else sortSmall le sz lo n (by lia) b hb
+
+/-- Sorts the segments of positions `p * L, …, p * L + L - 1` of a buffer of size `sz`, for
+`p < cnt`, segment `p` for the comparison `le (p * L)`, with the scratch positions from `s` on. -/
+@[inline] def sortSegs (le : Nat → α → α → Bool) (s sz cnt L : Nat) (hs : cnt * L ≤ s)
+    (hsz : s + (L + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) : {c : Buf α // size c = sz} :=
+  ufold cnt (fun p hp c => sortSeg' (le (p * L)) s sz (p * L) L
+    (Nat.le_trans (by rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right L hp) hs) hsz c.1 c.2) ⟨b, hb⟩
+
+/-- The position of entry `k` of lane `(q, r)` of a buffer of `outer * L * inner` entries:
+`(q * L + k) * inner + r`. Lane `(q, r)` is the `p`-th lane, for `p = q * inner + r`. -/
+@[expose] def lanePos (L inner q r k : Nat) : Nat := (q * L + k) * inner + r
+
+theorem lanePos_lt {outer L inner q r k : Nat} (hq : q < outer) (hr : r < inner) (hk : k < L) :
+    lanePos L inner q r k < outer * L * inner := by
+  unfold lanePos
+  have h1 : q * L + k < outer * L := by
+    have := Nat.mul_le_mul_right L (Nat.succ_le_of_lt hq)
+    rw [Nat.succ_mul] at this; lia
+  have h2 : (q * L + k) * inner + r < (q * L + k + 1) * inner := by rw [Nat.succ_mul]; lia
+  have h3 : (q * L + k + 1) * inner ≤ outer * L * inner := Nat.mul_le_mul_right _ h1
+  lia
+
+theorem lanePos_div_mod {outer L inner p k : Nat} (hp : p < outer * inner) (hk : k < L) :
+    (p / inner) * (L * inner) + p % inner + k * inner = lanePos L inner (p / inner) (p % inner) k ∧
+      lanePos L inner (p / inner) (p % inner) k < outer * L * inner := by
+  have hpos : 0 < inner := Nat.pos_of_ne_zero (by rintro rfl; simp at hp)
+  refine ⟨?_, lanePos_lt (Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at hp))
+    (Nat.mod_lt _ hpos) hk⟩
+  unfold lanePos
+  rw [Nat.add_mul, Nat.mul_assoc]
+  lia
+
+/-- The lanes of a buffer of `outer * L * inner` entries, one after the other: entry `p * L + k` is
+entry `k` of lane `p`. -/
+@[inline] def gatherLanes (outer L inner : Nat) (b : Buf α) (hb : size b = outer * L * inner) :
+    Buf α :=
+  ofFn2 (outer * inner) L
+    (fun p hp => (⟨(p / inner) * (L * inner) + p % inner, fun k hk => by
+      rw [(lanePos_div_mod hp hk).1, hb]; exact (lanePos_div_mod hp hk).2⟩ :
+        {base : Nat // ∀ k, k < L → base + k * inner < size b}))
+    (fun base k hk => get b (base.1 + k * inner) (base.2 k hk))
+
+/-- The inverse of `gatherLanes`: from a buffer holding the `outer * inner` lanes of length `L` one
+after the other, the buffer of `outer * L * inner` entries whose entry `k` of lane `(q, r)`, at
+`lanePos L inner q r k`, is entry `k` of lane `q * inner + r`. -/
+@[inline] def scatterLanes (outer L inner : Nat) (w : Buf α) (hw : outer * inner * L ≤ size w) :
+    Buf α :=
+  ofFn2 (outer * L) inner
+    (fun t ht => (⟨(t / L) * (inner * L) + t % L, fun r hr =>
+      Nat.lt_of_lt_of_le (by rw [(lanePos_div_mod ht hr).1]; exact (lanePos_div_mod ht hr).2) hw⟩ :
+        {base : Nat // ∀ r, r < inner → base + r * L < size w}))
+    (fun base r hr => get w (base.1 + r * L) (base.2 r hr))
+
+/-- Sorts every lane of a buffer of `outer * L * inner` entries (lane `(q, r)` is made of the
+entries at `lanePos L inner q r k` for `k < L`) with `List.mergeSort` for the comparison `le`.
+The lanes are gathered one after the other in a work buffer, with scratch space after them (when
+`inner = 1` the lanes are already one after the other), sorted there, and scattered back. -/
+@[specialize] def sortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
+    (hb : size b = outer * L * inner) : Buf α :=
+  if h0 : size b = 0 then b
+  else
+    let x0 := get b 0 (by lia)
+    have hB : outer * inner * L ≤ size b := Nat.le_of_eq (by rw [hb, Nat.mul_right_comm])
+    let w : {w : Buf α // size w = size b + (L + 1) / 2} :=
+      if inner = 1 then ⟨pushN b x0 ((L + 1) / 2), size_pushN ..⟩
+      else ⟨pushN (gatherLanes outer L inner b hb) x0 ((L + 1) / 2), by
+        rw [size_pushN, gatherLanes, size_ofFn2', hb, Nat.mul_right_comm]⟩
+    let w := sortSegs (fun _ => le) (size b) (size b + (L + 1) / 2) (outer * inner) L hB
+      (Nat.le_refl _) w.1 w.2
+    if inner = 1 then prefixBuf w.1 (size b) (by rw [w.2]; lia)
+    else scatterLanes outer L inner w.1 (by rw [w.2]; exact Nat.le_trans hB (Nat.le_add_right _ _))
+
+/-- The positions of the entries of every lane of a buffer of `outer * L * inner` entries (see
+`sortLanes`), in the order of `List.mergeSort` for the comparison `le`: `argsortList`. The positions
+`0, …, L - 1` of every lane are sorted, comparing the entries at these positions. -/
+@[specialize] def argsortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
+    (hb : size b = outer * L * inner) : Buf Nat :=
+  if h0 : size b = 0 then empty 0
+  else
+    let x0 := get b 0 (by lia)
+    have hB : outer * inner * L ≤ size b := Nat.le_of_eq (by rw [hb, Nat.mul_right_comm])
+    let v : Buf α := if inner = 1 then b else gatherLanes outer L inner b hb
+    let w : Buf Nat :=
+      pushN (ofFn2 (outer * inner) L (fun _ _ => ()) (fun _ k _ => k)) 0 ((L + 1) / 2)
+    let w := sortSegs (fun o i j => le (getD v (o + i) x0) (getD v (o + j) x0))
+      (size b) (size b + (L + 1) / 2) (outer * inner) L hB (Nat.le_refl _) w
+      (by rw [size_pushN, size_ofFn2', hb, Nat.mul_right_comm])
+    if inner = 1 then prefixBuf w.1 (size b) (by rw [w.2]; lia)
+    else scatterLanes outer L inner w.1 (by rw [w.2]; exact Nat.le_trans hB (Nat.le_add_right _ _))
+
+theorem size_scatterLanes (outer L inner : Nat) (w : Buf α) (hw : outer * inner * L ≤ size w) :
+    size (scatterLanes outer L inner w hw) = outer * L * inner := by
+  simp [scatterLanes, size_ofFn2']
+
+theorem size_sortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
+    (hb : size b = outer * L * inner) : size (sortLanes le outer L inner b hb) = size b := by
+  unfold sortLanes
+  split
+  · rfl
+  · dsimp only
+    split
+    · exact size_ofFn _ _
+    · rw [size_scatterLanes, hb]
+
+theorem size_argsortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
+    (hb : size b = outer * L * inner) : size (argsortLanes le outer L inner b hb) = size b := by
+  unfold argsortLanes
+  split
+  · rename_i h; simp [size_eq, ← h]
+  · dsimp only
+    split
+    · exact size_ofFn _ _
+    · rw [size_scatterLanes, hb]
+
+end Storage
+
+end Numeric
