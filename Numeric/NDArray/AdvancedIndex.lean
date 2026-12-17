@@ -7,8 +7,11 @@ module
 
 public import Numeric.NDArray.Search
 public import Numeric.Spec.NDArray.Search
+public import Numeric.NDArray.Index
+public import Numeric.Spec.NDArray.Index
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
+import all Numeric.NDArray.Index
 import all Numeric.NDArray.Join
 import all Numeric.NDArray.Manipulation
 import all Numeric.NDArray.Reduce
@@ -30,11 +33,19 @@ Indexing by arrays of integers and by boolean masks:
 
 Each is specified as a gather: the entry of the result at `j` is the entry of `a` at an explicit
 multi-index. Integer indices may be negative, and then count from the end of the axis (`wrapIndex`).
+
+## Assignment
+
+NumPy's `a[mask] = v` and `a[:, …, :, ind] = v`, as functions returning the updated array, written in
+place when the buffer of `a` is not shared (`scatterBlocks`): `setMask?`, `fillMask?` (a scalar
+value), `setIndexArray?` and `fillIndexArray?`. The value `v` is broadcast to the shape of the
+selection after NumPy's reshaping (`fancyShape?`); with repeated indices, the last write wins, as in
+NumPy.
 -/
 
 public section
 
-universe u
+universe u v
 
 namespace Numeric
 
@@ -554,6 +565,241 @@ def maskIndex? (a : NDArray α) (mask : NDArray Bool) : Option (NDArray α) :=
 /-- Boolean-mask indexing `a[mask]` as in NumPy. Panics where NumPy raises. -/
 def maskIndex! (a : NDArray α) (mask : NDArray Bool) : NDArray α :=
   getOrPanic (a.maskIndex? mask) "boolean index does not match the array"
+
+end NDArray
+
+/-! ### Assignment -/
+
+/-- The shape that NumPy gives to a value of shape `s` assigned with advanced indexing to a selection
+with `n` axes: a value with more axes is reshaped to its last `n` axes, which must then have as many
+entries as the whole value. -/
+@[expose] def fancyShape? (s : Shape) (n : Nat) : Option Shape :=
+  if n < s.length then
+    if Shape.size (s.drop (s.length - n)) = Shape.size s then some (s.drop (s.length - n)) else none
+  else some s
+
+theorem size_fancyShape? {s s' : Shape} {n : Nat} (h : fancyShape? s n = some s') :
+    Shape.size s' = Shape.size s := by
+  unfold fancyShape? at h
+  split at h
+  · split at h
+    · cases h; assumption
+    · cases h
+  · cases h; rfl
+
+/-- Whether a boolean mask of shape `m` matches the leading axes `s` of an array as NumPy accepts it:
+each axis of the mask has the length of the corresponding axis, or length `0`. -/
+@[expose] def maskCompatible (s m : Shape) : Bool :=
+  m.length ≤ s.length && (List.zip (s.take m.length) m).all fun (n, k) => n == k || k == 0
+
+namespace NDArray
+
+variable {α : Type u} [Storage α]
+
+/-- Writes, for each block `q < Q` and each `l < R`, the entry `val q l` at the position
+`blk q * R + l` of `a`, whose entries are read as `C` blocks of `R` entries. Blocks are written in
+order; when two writes go to the same position, the last one stays. In place when the buffer of `a`
+is not shared. -/
+@[inline] def scatterBlocks (a : NDArray α) (C Q R : Nat) (hC : a.shape.size = C * R)
+    (blk : (q : Nat) → q < Q → {c : Nat // c < C}) (val : (q : Nat) → q < Q → (l : Nat) → l < R → α) :
+    NDArray α where
+  shape := a.shape
+  buf := Storage.scatterRows Q R (fun q hq => (blk q hq, (⟨q, hq⟩ : Fin Q)))
+    (fun r l _ => r.1.1 * R + l) (fun r l hl => val r.2.1 r.2.2 l hl) a.buf
+    (fun q hq l hl => by
+      have := Storage.lt_mul_of_row (blk q hq).2 hl
+      rw [a.size_buf, hC]; exact this)
+  size_buf := by rw [Storage.size_scatterRows, a.size_buf]
+
+theorem mask_size_eq {a : NDArray α} {mask : NDArray Bool} (h : a.shape.take mask.ndim = mask.shape) :
+    a.shape.size = mask.shape.size * Shape.size (a.shape.drop mask.ndim) := by
+  rw [← h, ← size_append, List.take_append_drop]
+
+/-- Writes `val k l` at entry `l` of the `k`-th subarray of `a` selected by `mask`, for the positions
+`pos` of the true entries of the mask. -/
+@[inline] def scatterMask (a : NDArray α) (mask : NDArray Bool)
+    (h : a.shape.take mask.ndim = mask.shape) (pos : Array Nat)
+    (hpos : ∀ i (hi : i < pos.size), pos[i] < mask.shape.size)
+    (val : (k : Nat) → k < pos.size → (l : Nat) → l < Shape.size (a.shape.drop mask.ndim) → α) :
+    NDArray α :=
+  a.scatterBlocks mask.shape.size pos.size (Shape.size (a.shape.drop mask.ndim)) (mask_size_eq h)
+    (fun k hk => ⟨pos[k], hpos k hk⟩) val
+
+/-- NumPy's `a[mask] = v` with the positions `pos` of the true entries of `mask` (`setMask`). -/
+@[specialize] def setMaskBy (a : NDArray α) (mask : NDArray Bool)
+    (h : a.shape.take mask.ndim = mask.shape) (pos : Array Nat)
+    (hpos : ∀ i (hi : i < pos.size), pos[i] < mask.shape.size) (v : NDArray α)
+    (hv : BroadcastsTo v.shape (pos.size :: a.shape.drop mask.ndim)) : NDArray α :=
+  if h1 : v.shape.size = 1 then
+    -- A single value: no broadcasting.
+    let x := Storage.get v.buf 0 (by rw [v.size_buf, h1]; exact Nat.one_pos)
+    a.scatterMask mask h pos hpos fun _ _ _ _ => x
+  else
+    let vb := v.broadcastIfNeeded (pos.size :: a.shape.drop mask.ndim) hv
+    let R := Shape.size (a.shape.drop mask.ndim)
+    a.scatterMask mask h pos hpos fun k hk l hl =>
+      Storage.get vb.buf (k * R + l) (by
+        rw [vb.size_buf, shape_broadcastIfNeeded, size_cons]
+        exact Storage.lt_mul_of_row hk hl)
+
+/-- NumPy's `a[mask] = v`, for a mask with the shape of the leading axes of `a`: the subarrays of `a`
+at the positions where `mask` is true are replaced, in row-major order, by those of `v` broadcast to
+the shape of `a[mask]`. In place when the buffer of `a` is not shared. -/
+@[specialize] def setMask (a : NDArray α) (mask : NDArray Bool)
+    (h : a.shape.take mask.ndim = mask.shape) (v : NDArray α)
+    (hv : BroadcastsTo v.shape ((nonzeroIndicesBy id mask).length :: a.shape.drop mask.ndim)) :
+    NDArray α :=
+  a.setMaskBy mask h (maskPositions mask) (maskPositions_lt mask) v (by rwa [size_maskPositions])
+
+/-- NumPy's `a[mask] = x` for a scalar `x`, for a mask with the shape of the leading axes of `a`: the
+entries of the subarrays of `a` at the positions where `mask` is true are replaced by `x`. In place
+when the buffer of `a` is not shared. -/
+@[specialize] def fillMask (a : NDArray α) (mask : NDArray Bool)
+    (h : a.shape.take mask.ndim = mask.shape) (x : α) : NDArray α :=
+  a.scatterMask mask h (maskPositions mask) (maskPositions_lt mask) fun _ _ _ _ => x
+
+/-- NumPy's `a[mask] = v`: `setMask` where NumPy accepts the mask and the value, and an error where
+it raises. As in NumPy, a mask with the shape of `a` takes a 0- or 1-dimensional value, broadcast to
+the number of true entries; another mask takes a value reshaped by `fancyShape?` and broadcast to the
+shape of `a[mask]`. A mask with axes of length `0` where `a` has longer axes selects nothing. -/
+def setMask? (a : NDArray α) (mask : NDArray Bool) (v : NDArray α) : Except String (NDArray α) :=
+  if h : a.shape.take mask.ndim = mask.shape then
+    let pos := maskPositions mask
+    let t := pos.size :: a.shape.drop mask.ndim
+    if mask.ndim = a.ndim then
+      if hv : v.ndim ≤ 1 ∧ BroadcastsTo v.shape t then
+        .ok (a.setMaskBy mask h pos (maskPositions_lt mask) v hv.2)
+      else .error s!"a boolean index of the shape of the array takes a 0- or 1-dimensional value of size 1 or {pos.size}, not of shape {v.shape}"
+    else
+      match hs : fancyShape? v.shape t.length with
+      | some s =>
+        if hv : BroadcastsTo s t then
+          .ok (a.setMaskBy mask h pos (maskPositions_lt mask) (v.reshape s (size_fancyShape? hs)) hv)
+        else .error s!"value array of shape {v.shape} could not be broadcast to indexing result of shape {t}"
+      | none => .error s!"value array of shape {v.shape} could not be broadcast to indexing result of shape {t}"
+  else if maskCompatible a.shape mask.shape then
+    -- The mask has an axis of length `0`: nothing is selected.
+    let t := 0 :: a.shape.drop mask.ndim
+    match fancyShape? v.shape t.length with
+    | some s =>
+      if BroadcastsTo s t then .ok a
+      else .error s!"value array of shape {v.shape} could not be broadcast to indexing result of shape {t}"
+    | none => .error s!"value array of shape {v.shape} could not be broadcast to indexing result of shape {t}"
+  else .error "boolean index did not match indexed array"
+
+/-- NumPy's `a[mask] = v`. Panics where NumPy raises. -/
+def setMask! (a : NDArray α) (mask : NDArray Bool) (v : NDArray α) : NDArray α :=
+  match a.setMask? mask v with
+  | .ok b => b
+  | .error e => panic! e
+
+/-- NumPy's `a[mask] = x` for a scalar `x`. Returns an error where NumPy raises: a mask that does not
+match the leading axes of `a`. -/
+def fillMask? (a : NDArray α) (mask : NDArray Bool) (x : α) : Except String (NDArray α) :=
+  if h : a.shape.take mask.ndim = mask.shape then .ok (a.fillMask mask h x)
+  else if maskCompatible a.shape mask.shape then .ok a
+  else .error "boolean index did not match indexed array"
+
+/-- NumPy's `a[mask] = x` for a scalar `x`. Panics where NumPy raises. -/
+def fillMask! (a : NDArray α) (mask : NDArray Bool) (x : α) : NDArray α :=
+  match a.fillMask? mask x with
+  | .ok b => b
+  | .error e => panic! e
+
+theorem indexArray_size_eq {a : NDArray α} {axis : Nat} (hax : axis < a.ndim) :
+    a.shape.size = (Shape.size (a.shape.take axis) * a.shape.getD axis 0) *
+      Shape.size (a.shape.drop (axis + 1)) := by
+  have hax' : axis < a.shape.length := hax
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hax', Option.getD_some, Nat.mul_assoc,
+    size_take_mul_drop hax']
+
+/-- Writes `val q l` at the entries `l` of the blocks of `a` selected by `ind` along `axis`, block
+`q = p * M + m` being the block of the `p`-th position of the axes before `axis` and of the entry `m`
+of `ind`, in row-major order. -/
+@[inline] def scatterAxis (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
+    (h : IndicesIn ind (a.shape.getD axis 0))
+    (val : (q : Nat) → q < Shape.size (a.shape.take axis) * ind.shape.size → (l : Nat) →
+      l < Shape.size (a.shape.drop (axis + 1)) → α) : NDArray α :=
+  let n := a.shape.getD axis 0
+  let M := ind.shape.size
+  a.scatterBlocks (Shape.size (a.shape.take axis) * n) (Shape.size (a.shape.take axis) * M)
+    (Shape.size (a.shape.drop (axis + 1))) (indexArray_size_eq hax)
+    (fun q hq => ⟨q / M * n + wrapIndex n (ind.toArray[q % M]'(by
+        rw [size_toArray]; exact Storage.mod_lt_of_lt_mul' hq)), by
+      have h1 := Storage.div_lt_of_lt_mul' hq
+      have h2 := IndicesIn.wrapIndex_lt_toArray h (i := q % M) (by
+        rw [size_toArray]; exact Storage.mod_lt_of_lt_mul' hq)
+      exact Storage.lt_mul_of_row h1 h2⟩)
+    val
+
+/-- NumPy's `a[:, …, :, ind] = v` with `axis` full slices first, for valid indices: the entries of `a`
+selected as by `take a ind axis` are replaced by the entries of `v` broadcast to the shape of the
+selection. With repeated indices, the last write wins, in the row-major order of `ind`. In place when
+the buffer of `a` is not shared. -/
+@[specialize] def setIndexArray (a : NDArray α) (ind : NDArray Int) (axis : Nat) (hax : axis < a.ndim)
+    (h : IndicesIn ind (a.shape.getD axis 0)) (v : NDArray α)
+    (hv : BroadcastsTo v.shape (takeShape a.shape ind.shape axis)) : NDArray α :=
+  if h1 : v.shape.size = 1 then
+    -- A single value: no broadcasting.
+    let x := Storage.get v.buf 0 (by rw [v.size_buf, h1]; exact Nat.one_pos)
+    a.scatterAxis ind axis hax h fun _ _ _ _ => x
+  else
+    let vb := v.broadcastIfNeeded (takeShape a.shape ind.shape axis) hv
+    let R := Shape.size (a.shape.drop (axis + 1))
+    a.scatterAxis ind axis hax h fun q hq l hl =>
+      Storage.get vb.buf (q * R + l) (by
+        rw [vb.size_buf, shape_broadcastIfNeeded, takeShape, size_append, size_append,
+          ← Nat.mul_assoc]
+        exact Storage.lt_mul_of_row hq hl)
+
+/-- NumPy's `a[:, …, :, ind] = x` for a scalar `x`, with `axis` full slices first, for valid indices:
+the entries of `a` selected as by `take a ind axis` are replaced by `x`. In place when the buffer of
+`a` is not shared. -/
+@[specialize] def fillIndexArray (a : NDArray α) (ind : NDArray Int) (axis : Nat)
+    (hax : axis < a.ndim) (h : IndicesIn ind (a.shape.getD axis 0)) (x : α) : NDArray α :=
+  a.scatterAxis ind axis hax h fun _ _ _ _ => x
+
+/-- NumPy's `a[:, …, :, ind] = v` with `axis` full slices first. A 0-dimensional `ind` is an integer,
+as in NumPy (`setIndex?`). Otherwise the value is reshaped by `fancyShape?` and broadcast to the shape
+of the selection, and every index must be valid. Returns an error where NumPy raises. -/
+def setIndexArray? (a : NDArray α) (ind : NDArray Int) (axis : Nat) (v : NDArray α) :
+    Except String (NDArray α) :=
+  if h0 : ind.shape = [] then
+    a.setIndex? (List.replicate axis (.slice {}) ++ [.int (ind.item h0)]) v
+  else if hax : axis < a.ndim then
+    if h : IndicesIn ind (a.shape.getD axis 0) then
+      let t := takeShape a.shape ind.shape axis
+      match hs : fancyShape? v.shape t.length with
+      | some s =>
+        if hv : BroadcastsTo s t then
+          .ok (a.setIndexArray ind axis hax h (v.reshape s (size_fancyShape? hs)) hv)
+        else .error s!"value array of shape {v.shape} could not be broadcast to indexing result of shape {t}"
+      | none => .error s!"value array of shape {v.shape} could not be broadcast to indexing result of shape {t}"
+    else .error s!"index out of bounds for axis {axis} with size {a.shape.getD axis 0}"
+  else .error "too many indices for array"
+
+/-- NumPy's `a[:, …, :, ind] = v` with `axis` full slices first. Panics where NumPy raises. -/
+def setIndexArray! (a : NDArray α) (ind : NDArray Int) (axis : Nat) (v : NDArray α) : NDArray α :=
+  match a.setIndexArray? ind axis v with
+  | .ok b => b
+  | .error e => panic! e
+
+/-- NumPy's `a[:, …, :, ind] = x` for a scalar `x`, with `axis` full slices first. A 0-dimensional
+`ind` is an integer, as in NumPy (`fillIndex?`). Returns an error where NumPy raises. -/
+def fillIndexArray? (a : NDArray α) (ind : NDArray Int) (axis : Nat) (x : α) :
+    Except String (NDArray α) :=
+  if h0 : ind.shape = [] then
+    a.fillIndex? (List.replicate axis (.slice {}) ++ [.int (ind.item h0)]) x
+  else if hax : axis < a.ndim then
+    if h : IndicesIn ind (a.shape.getD axis 0) then .ok (a.fillIndexArray ind axis hax h x)
+    else .error s!"index out of bounds for axis {axis} with size {a.shape.getD axis 0}"
+  else .error "too many indices for array"
+
+/-- NumPy's `a[:, …, :, ind] = x` with `axis` full slices first. Panics where NumPy raises. -/
+def fillIndexArray! (a : NDArray α) (ind : NDArray Int) (axis : Nat) (x : α) : NDArray α :=
+  match a.fillIndexArray? ind axis x with
+  | .ok b => b
+  | .error e => panic! e
 
 end NDArray
 

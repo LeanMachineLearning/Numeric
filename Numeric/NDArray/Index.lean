@@ -9,7 +9,10 @@ public import Numeric.NDArray.Manipulation
 public import Numeric.Spec.NDArray.Manipulation
 public import Numeric.NDArray.Affine
 public import Numeric.Spec.NDArray.Affine
+public import Numeric.NDArray.Broadcast
+public import Numeric.Spec.NDArray.Broadcast
 import all Numeric.NDArray.Affine
+import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Manipulation
 
 /-!
@@ -28,11 +31,24 @@ The array API's basic indexing: a list of integers, slices `start:stop:step`, at
 
 `resolveIndex_valid` proves that a resolved index only selects positions inside the array, and
 `getElem_index` gives the entries of the result.
+
+## Assignment
+
+NumPy's `a[idx] = v` changes `a` in place. Numeric arrays are values: `NDArray.setIndex? a items v`
+returns the array `a` with the entries selected by `items` replaced by those of `v`, broadcast to the
+shape of the selection, and `NDArray.fillIndex? a items x` replaces them by `x`. The entries are
+written in place when the buffer of `a` is not shared (`Storage.scatterRows`), so that a sequence of
+assignments to an array that is not used elsewhere copies nothing. As in NumPy:
+
+* `v` may have more axes than the selection, if the extra leading axes have length `1`
+  (`stripOnes`);
+* an index made of one integer per axis selects a single entry, and `v` must then be
+  0-dimensional (NumPy refuses a one-entry array of higher dimension there).
 -/
 
 public section
 
-universe u
+universe u v
 
 namespace Numeric
 
@@ -382,6 +398,59 @@ theorem resolveIndex_valid {items : List IndexItem} {s : Shape} {ops : List Axis
   · cases h
   · exact resolveItems_valid h
 
+/-- Whether `items` is NumPy's full integer index of an array with `ndim` axes: one integer per axis,
+and nothing else. NumPy then assigns a single entry, from a 0-dimensional value only. -/
+@[expose] def isFullIntIndex (items : List IndexItem) (ndim : Nat) : Bool :=
+  items.length == ndim && items.all fun | .int _ => true | _ => false
+
+/-- The shape `s` of a value assigned to a selection with `n` axes, without its extra leading axes of
+length `1`: NumPy strips them before broadcasting. -/
+@[expose] def stripOnes : Shape → Nat → Shape
+  | [], _ => []
+  | d :: s, n => if d = 1 ∧ n < s.length + 1 then stripOnes s n else d :: s
+
+theorem size_stripOnes : (s : Shape) → (n : Nat) → Shape.size (stripOnes s n) = Shape.size s
+  | [], _ => rfl
+  | d :: s, n => by
+    unfold stripOnes
+    split
+    · rename_i hd
+      rw [size_stripOnes s n, Shape.size_cons, hd.1, Nat.one_mul]
+    · rfl
+
+/-! ### Writing into a selection -/
+
+namespace Storage
+
+variable {α : Type u} [Storage α]
+
+/-- `scatterRows`, with the size of the buffer. -/
+@[inline] def scatterRowsAux {β : Type v} (Q L : Nat) (row : (q : Nat) → q < Q → β)
+    (pos : β → (l : Nat) → l < L → Nat) (val : β → (l : Nat) → l < L → α) (b : Buf α)
+    (hpos : ∀ q hq l hl, pos (row q hq) l hl < size b) : {c : Buf α // size c = size b} :=
+  ufold Q (fun q hq (c : {c : Buf α // size c = size b}) =>
+    let r := row q hq
+    ufold L (fun l hl (c : {c : Buf α // size c = size b}) =>
+      ⟨set c.1 (pos r l hl) (val r l hl) (by rw [c.2]; exact hpos q hq l hl),
+        by rw [size_set, c.2]⟩) c)
+    ⟨b, rfl⟩
+
+/-- Writes, for each row `q < Q` and then each `l < L`, the entry `val r l` at the position
+`pos r l` of `b`, where `r := row q` is computed once per row. The buffer is changed in place when it
+is not shared. When two writes go to the same position, the last one stays. -/
+@[inline] def scatterRows {β : Type v} (Q L : Nat) (row : (q : Nat) → q < Q → β)
+    (pos : β → (l : Nat) → l < L → Nat) (val : β → (l : Nat) → l < L → α) (b : Buf α)
+    (hpos : ∀ q hq l hl, pos (row q hq) l hl < size b) : Buf α :=
+  (scatterRowsAux Q L row pos val b hpos).1
+
+theorem size_scatterRows {β : Type v} (Q L : Nat) (row : (q : Nat) → q < Q → β)
+    (pos : β → (l : Nat) → l < L → Nat) (val : β → (l : Nat) → l < L → α) (b : Buf α)
+    (hpos : ∀ q hq l hl, pos (row q hq) l hl < size b) :
+    size (scatterRows Q L row pos val b hpos) = size b :=
+  (scatterRowsAux Q L row pos val b hpos).2
+
+end Storage
+
 namespace NDArray
 
 variable {α : Type u} [Storage α]
@@ -405,6 +474,132 @@ def index? (a : NDArray α) (items : List IndexItem) : Except String (NDArray α
 /-- Basic indexing, as in the array API. Panics on an invalid index. -/
 def index! (a : NDArray α) (items : List IndexItem) : NDArray α :=
   match a.index? items with
+  | .ok b => b
+  | .error e => panic! e
+
+/-! ### Assignment -/
+
+theorem index_cert {a : NDArray α} {ops : List AxisSel} (h : AxisSel.Valid ops a.shape) :
+    ∀ j, InBounds j (AxisSel.outShape ops) →
+      (Shape.flatIndex a.shape (AxisSel.source ops j) : Int) =
+        (AxisSel.affine ops (cstrides a.shape)).1 + dot j (AxisSel.affine ops (cstrides a.shape)).2 :=
+  fun _ hj => by
+    rw [flatIndex_eq_dot]
+    exact AxisSel.dot_source h hj (length_cstrides _)
+
+/-- The affine index map of the selection of a resolved index is valid. -/
+theorem index_affineValid {a : NDArray α} {ops : List AxisSel} (h : AxisSel.Valid ops a.shape) :
+    AffineValid a (AxisSel.outShape ops) (AxisSel.affine ops (cstrides a.shape)).1
+      (AxisSel.affine ops (cstrides a.shape)).2 :=
+  affineValid_of_cert a (fun _ hj => AxisSel.inBounds_source h hj) (index_cert h)
+
+/-- Replaces the entry at the row-major position `k`, in place when the buffer is not shared. -/
+@[inline] def setFlat (a : NDArray α) (k : Nat) (x : α) (hk : k < a.shape.size) : NDArray α where
+  shape := a.shape
+  buf := Storage.set a.buf k x (by rw [a.size_buf]; exact hk)
+  size_buf := by rw [Storage.size_set, a.size_buf]
+
+/-- Writes into the entries of `a` selected by the resolved index `ops`, whose selection has the shape
+`t ≠ []`, row by row along the last axis of `t`: entry `l` of row `q` gets `val (vrow q) l`, where
+`vrow q` is computed once per row. In place when the buffer of `a` is not shared. -/
+@[inline] def scatterIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
+    (ht : AxisSel.outShape ops ≠ []) {γ : Type v}
+    (vrow : (q : Nat) → q < Shape.size (AxisSel.outShape ops).dropLast → γ)
+    (val : γ → (l : Nat) → l < (AxisSel.outShape ops).getLast ht → α) : NDArray α :=
+  let aff := AxisSel.affine ops (cstrides a.shape)
+  let st' := aff.2.dropLast
+  let sL := aff.2.getLast?.getD 0
+  let L := (AxisSel.outShape ops).getLast ht
+  { shape := a.shape
+    buf := Storage.scatterRows (Shape.size (AxisSel.outShape ops).dropLast) L
+      (fun q hq => (affineRowOf a (AxisSel.outShape ops) aff.1 aff.2 (index_affineValid h)
+        (AxisSel.outShape ops).dropLast L st' sL (eq_dropLast_append_getLast ht)
+        (st_split (AxisSel.length_affine h (length_cstrides _)) ht)
+        (by simp [st', aff, AxisSel.length_affine h (length_cstrides _)]) q hq, vrow q hq))
+      (fun r l _ => r.1.1.at l) (fun r l hl => val r.2 l hl) a.buf
+      (fun q hq l hl => (affineRowOf a (AxisSel.outShape ops) aff.1 aff.2 (index_affineValid h)
+        (AxisSel.outShape ops).dropLast L st' sL (eq_dropLast_append_getLast ht)
+        (st_split (AxisSel.length_affine h (length_cstrides _)) ht)
+        (by simp [st', aff, AxisSel.length_affine h (length_cstrides _)]) q hq).2 l hl)
+    size_buf := by rw [Storage.size_scatterRows, a.size_buf] }
+
+/-- The row-major position, in `a`, of the only entry selected by a resolved index whose selection is
+0-dimensional. -/
+theorem index_pos_lt {a : NDArray α} {ops : List AxisSel} (h : AxisSel.Valid ops a.shape)
+    (ht : AxisSel.outShape ops = []) :
+    (AxisSel.affine ops (cstrides a.shape)).1.toNat < a.shape.size := by
+  have := index_affineValid h [] (by rw [ht]; trivial)
+  simp only [dot_nil_left, Int.add_zero] at this
+  lia
+
+/-- NumPy's `a[idx] = v` for the resolved basic index `ops`: the entries of `a` selected by `ops` are
+replaced by the entries of `v` broadcast to the shape of the selection. The entries are written in
+place, row by row, when the buffer of `a` is not shared. -/
+@[specialize] def setIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
+    (v : NDArray α) (hv : BroadcastsTo v.shape (AxisSel.outShape ops)) : NDArray α :=
+  if ht : AxisSel.outShape ops = [] then
+    a.setFlat (AxisSel.affine ops (cstrides a.shape)).1.toNat
+      (Storage.get v.buf 0 (by
+        rw [v.size_buf]
+        have := hv.1
+        rw [ht, List.length_nil, Nat.le_zero, List.length_eq_zero_iff] at this
+        rw [this]; exact Nat.one_pos))
+      (index_pos_lt h ht)
+  else
+    let sv := bcastStep v.shape (AxisSel.outShape ops)
+    a.scatterIndex ops h ht
+      (fun q hq => (⟨bcastRowBase v.shape (AxisSel.outShape ops) q, fun _ hl =>
+        v.size_buf ▸ bcastPos_lt hv ht hq hl⟩ : RowBase v ((AxisSel.outShape ops).getLast ht) sv))
+      (fun r l hl => Storage.get v.buf (bcastPos r.1 sv l) (r.2 l hl))
+
+/-- NumPy's `a[idx] = x` for the resolved basic index `ops` and a scalar `x`: the entries of `a`
+selected by `ops` are replaced by `x`, in place when the buffer of `a` is not shared. -/
+@[specialize] def fillIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
+    (x : α) : NDArray α :=
+  if ht : AxisSel.outShape ops = [] then
+    a.setFlat (AxisSel.affine ops (cstrides a.shape)).1.toNat x (index_pos_lt h ht)
+  else
+    a.scatterIndex ops h ht (fun _ _ => ()) (fun _ _ _ => x)
+
+/-- NumPy's `a[items] = v` for a basic index: the array `a` with the entries selected by `items`
+replaced by those of `v`, broadcast to the shape of the selection after removing its extra leading
+axes of length `1` (`stripOnes`). Returns an error where NumPy raises: an invalid index, a value that
+does not broadcast to the selection, or a value with axes for a full integer index (one integer per
+axis), which selects a single entry.
+
+Departure from NumPy: for a full integer index NumPy converts the value to a Python scalar, and
+Python's `bool` accepts an array with a single entry of any shape, so a boolean array also accepts
+`a[0, 0] = [True]`. Numeric requires a 0-dimensional value for every element type, as NumPy does for
+the other data types. -/
+def setIndex? (a : NDArray α) (items : List IndexItem) (v : NDArray α) : Except String (NDArray α) :=
+  match h : resolveIndex items a.shape with
+  | .error e => .error e
+  | .ok ops =>
+    if isFullIntIndex items a.ndim && v.ndim != 0 then
+      .error "setting an array element with a sequence"
+    else if hv : BroadcastsTo (stripOnes v.shape (AxisSel.outShape ops).length)
+        (AxisSel.outShape ops) then
+      .ok (a.setIndex ops (resolveIndex_valid h)
+        (v.reshape (stripOnes v.shape (AxisSel.outShape ops).length) (size_stripOnes _ _)) hv)
+    else
+      .error s!"could not broadcast input array from shape {v.shape} into shape {AxisSel.outShape ops}"
+
+/-- NumPy's `a[items] = v` for a basic index. Panics where NumPy raises. -/
+def setIndex! (a : NDArray α) (items : List IndexItem) (v : NDArray α) : NDArray α :=
+  match a.setIndex? items v with
+  | .ok b => b
+  | .error e => panic! e
+
+/-- NumPy's `a[items] = x` for a basic index and a scalar `x`: the array `a` with the entries selected
+by `items` replaced by `x`. Returns an error for an invalid index. -/
+def fillIndex? (a : NDArray α) (items : List IndexItem) (x : α) : Except String (NDArray α) :=
+  match h : resolveIndex items a.shape with
+  | .error e => .error e
+  | .ok ops => .ok (a.fillIndex ops (resolveIndex_valid h) x)
+
+/-- NumPy's `a[items] = x` for a basic index and a scalar `x`. Panics on an invalid index. -/
+def fillIndex! (a : NDArray α) (items : List IndexItem) (x : α) : NDArray α :=
+  match a.fillIndex? items x with
   | .ok b => b
   | .error e => panic! e
 

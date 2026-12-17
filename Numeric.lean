@@ -25,6 +25,7 @@ public import Numeric.NDArray.Set
 public import Numeric.NDArray.AdvancedIndex
 public import Numeric.NDArray.Creation
 public import Numeric.NDArray.Utility
+public import Numeric.NDArray.MultiIndex
 public import Numeric.DType
 public import Numeric.Promotion
 public import Numeric.Cast
@@ -39,6 +40,7 @@ public import Numeric.Spec.Cast
 public import Numeric.Spec.Complex
 public import Numeric.Spec.DType
 public import Numeric.Spec.NDArray.AdvancedIndex
+public import Numeric.Spec.NDArray.MultiIndex
 public import Numeric.Spec.NDArray.Affine
 public import Numeric.Spec.NDArray.Basic
 public import Numeric.Spec.NDArray.Broadcast

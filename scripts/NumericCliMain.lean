@@ -10,6 +10,7 @@ import NumericCli.Set
 import NumericCli.AdvancedIndex
 import NumericCli.Creation
 import NumericCli.Keywords
+import NumericCli.SetIndex
 
 /-!
 # `numeric-cli`
@@ -33,7 +34,8 @@ open Numeric NumericCli
 /-- All the operations of `numeric-cli`. -/
 def allOps : List Op :=
   Core.ops ++ DTypeOps.ops ++ Elementwise.ops ++ Statistics.ops ++ Join.ops ++ Sorting.ops ++
-    Search.ops ++ SetOps.ops ++ AdvancedIndex.ops ++ Creation.ops ++ Keywords.ops
+    Search.ops ++ SetOps.ops ++ AdvancedIndex.ops ++ Creation.ops ++ Keywords.ops ++
+      SetIndex.ops
 
 def main (args : List String) : IO UInt32 := do
   match args with
