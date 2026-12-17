@@ -53,16 +53,19 @@ namespace NDArray
 
 variable {α : Type} [Storage α]
 
-/-- NumPy's `sum(a, axis, dtype=β)`: the sum of the entries cast to `β`, along the axes `axis` (all of
-them if `none`). Each fiber is summed in `β` from `0`, in row-major order, each entry being cast
-before it is added (`sumAs_eq_sum_astype`). Panics if an axis is out of range or repeated. -/
-@[specialize] def sumAs (β : Type) [Storage β] [AsType α β] [Add β] [Zero β] (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
+/-- NumPy's `sum(a, axis, dtype=β)` for a type `β` other than that of the entries: the sum of the
+entries cast to `β`, along the axes `axis` (all of them if `none`), in NumPy's order with a cast
+(`NDArray.sumMap`): the runs are summed pairwise in pieces of `bufferSize` entries. It is
+`(a.astype β).sum` when the runs have at most `bufferSize` entries (`sumAs_eq_sum_astype`).
+Panics if an axis is out of range or repeated. -/
+@[specialize] def sumAs (β : Type) [Storage β] [AsType α β] [Add β] [Zero β] [PairwiseSumOps β]
+    (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
   a.sumMap AsType.cast axis keepdims
 
 /-- `sumAs`, or `none` if an axis is out of range or repeated. -/
-@[specialize] def sumAs? (β : Type) [Storage β] [AsType α β] [Add β] [Zero β] (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
+@[specialize] def sumAs? (β : Type) [Storage β] [AsType α β] [Add β] [Zero β] [PairwiseSumOps β]
+    (a : NDArray α) (axis : Option (List Int) := none) (keepdims : Bool := false) :
+    Option (NDArray β) :=
   a.sumMap? AsType.cast axis keepdims
 
 /-- NumPy's `prod(a, axis, dtype=β)`: the product of the entries cast to `β`, along the axes `axis`
@@ -117,6 +120,23 @@ for the unsigned integer types of at most 32 bits, and `dt` itself otherwise. -/
   | .bool | .int8 | .int16 | .int32 | .int64 => .int64
   | .uint8 | .uint16 | .uint32 | .uint64 => .uint64
   | dt => dt
+
+/-- NumPy's parameters of the pairwise sums of entries of data type `dt` (`PairwiseSumOps`). The sums
+of booleans are disjunctions, whose order does not matter. -/
+@[expose, instance_reducible] def pairwiseSumOps : (dt : DType) → PairwiseSumOps dt.type
+  | .bool => ⟨false, 8, by decide⟩
+  | .int8 => inferInstanceAs (PairwiseSumOps Int8)
+  | .int16 => inferInstanceAs (PairwiseSumOps Int16)
+  | .int32 => inferInstanceAs (PairwiseSumOps Int32)
+  | .int64 => inferInstanceAs (PairwiseSumOps Int64)
+  | .uint8 => inferInstanceAs (PairwiseSumOps UInt8)
+  | .uint16 => inferInstanceAs (PairwiseSumOps UInt16)
+  | .uint32 => inferInstanceAs (PairwiseSumOps UInt32)
+  | .uint64 => inferInstanceAs (PairwiseSumOps UInt64)
+  | .float32 => inferInstanceAs (PairwiseSumOps Float32)
+  | .float64 => inferInstanceAs (PairwiseSumOps Float)
+  | .complex64 => inferInstanceAs (PairwiseSumOps Complex64)
+  | .complex128 => inferInstanceAs (PairwiseSumOps Complex128)
 
 /-- The zero of the data type `dt`: `false` for booleans. -/
 @[expose] def zero : (dt : DType) → dt.type
@@ -185,6 +205,24 @@ def reduceCast? (dt : DType) (op : dt.type → dt.type → dt.type) (init : dt.t
   | none => .error (castError a.dtype dt)
   | some c => okOr dt (a.arr.reduceAxesFoldMap? op init c axis keepdims) (axesError axis a.arr.ndim)
 
+/-- NumPy's sum of the entries of `a` in the data type `dt`, along the axes `axis` (all of them if
+`none`), with `dt.add` (`or` on booleans), in NumPy's order (`sumIn?_eq_ok`): when `dt` is the data
+type of `a`, the entries are not cast and each fiber is summed as by `NDArray.sum`; otherwise NumPy
+casts them through its buffer, and each fiber is summed as by `NDArray.sumMap` (pieces of
+`bufferSize` entries). Fails if the cast is not allowed (`DType.cast?`) or an axis is out of range or
+repeated. -/
+def sumIn? (dt : DType) (a : AnyNDArray) (axis : Option (List Int) := none)
+    (keepdims : Bool := false) : Except String AnyNDArray :=
+  letI : Add dt.type := ⟨dt.add⟩
+  letI : Zero dt.type := ⟨dt.zero⟩
+  letI : PairwiseSumOps dt.type := dt.pairwiseSumOps
+  if h : a.dtype = dt then
+    okOr dt ((h ▸ a.arr : NDArray dt.type).sum? axis keepdims) (axesError axis a.arr.ndim)
+  else
+    match DType.cast? a.dtype dt with
+    | none => .error (castError a.dtype dt)
+    | some c => okOr dt (a.arr.sumMap? c axis keepdims) (axesError axis a.arr.ndim)
+
 /-- Casts the entries of `a` to the data type `dt` and folds them cumulatively with `op` along the
 axis `axis` (`NDArray.cumulative?`), from `init` with `includeInitial`
 (`cumulativeCast?_eq_ok`). Fails if the cast is not allowed (`DType.cast?`) or the axis is
@@ -197,8 +235,8 @@ def cumulativeCast? (dt : DType) (op : dt.type → dt.type → dt.type) (init : 
   | some c =>
     okOr dt ((a.arr.map c).cumulative? op init axis includeInitial) (axisError axis a.arr.ndim)
 
-/-- `reduceCast? a.dtype.sumType DType.add DType.zero`, dispatched on the data type to the typed
-`sumAs?`, which the compiler specializes (`sumDefault?_eq`). -/
+/-- `sumIn? a.dtype.sumType`, dispatched on the data type to the typed `sum?` and `sumAs?`, which
+the compiler specializes (`sumDefault?_eq`). -/
 def sumDefault? (a : AnyNDArray) (axis : Option (List Int) := none) (keepdims : Bool := false) :
     Except String AnyNDArray :=
   let msg := axesError axis a.arr.ndim
@@ -207,15 +245,15 @@ def sumDefault? (a : AnyNDArray) (axis : Option (List Int) := none) (keepdims : 
   | ⟨.int8, x⟩ => okOr .int64 (x.sumAs? Int64 axis keepdims) msg
   | ⟨.int16, x⟩ => okOr .int64 (x.sumAs? Int64 axis keepdims) msg
   | ⟨.int32, x⟩ => okOr .int64 (x.sumAs? Int64 axis keepdims) msg
-  | ⟨.int64, x⟩ => okOr .int64 (x.sumAs? Int64 axis keepdims) msg
+  | ⟨.int64, x⟩ => okOr .int64 (x.sum? axis keepdims) msg
   | ⟨.uint8, x⟩ => okOr .uint64 (x.sumAs? UInt64 axis keepdims) msg
   | ⟨.uint16, x⟩ => okOr .uint64 (x.sumAs? UInt64 axis keepdims) msg
   | ⟨.uint32, x⟩ => okOr .uint64 (x.sumAs? UInt64 axis keepdims) msg
-  | ⟨.uint64, x⟩ => okOr .uint64 (x.sumAs? UInt64 axis keepdims) msg
-  | ⟨.float32, x⟩ => okOr .float32 (x.sumAs? Float32 axis keepdims) msg
-  | ⟨.float64, x⟩ => okOr .float64 (x.sumAs? Float axis keepdims) msg
-  | ⟨.complex64, x⟩ => okOr .complex64 (x.sumAs? Complex64 axis keepdims) msg
-  | ⟨.complex128, x⟩ => okOr .complex128 (x.sumAs? Complex128 axis keepdims) msg
+  | ⟨.uint64, x⟩ => okOr .uint64 (x.sum? axis keepdims) msg
+  | ⟨.float32, x⟩ => okOr .float32 (x.sum? axis keepdims) msg
+  | ⟨.float64, x⟩ => okOr .float64 (x.sum? axis keepdims) msg
+  | ⟨.complex64, x⟩ => okOr .complex64 (x.sum? axis keepdims) msg
+  | ⟨.complex128, x⟩ => okOr .complex128 (x.sum? axis keepdims) msg
 
 /-- `reduceCast? a.dtype.sumType DType.mul DType.one`, dispatched on the data type to the typed
 `prodAs?`, which the compiler specializes (`prodDefault?_eq`). -/
@@ -279,14 +317,15 @@ def cumulativeProdDefault? (a : AnyNDArray) (axis : Option Int := none)
 
 /-- NumPy's `sum(a, axis, keepdims, dtype)`: the sum of the entries along the axes `axis` (all of
 them if `none`), accumulated in the data type `dtype`, by default `a.dtype.sumType` (`int64` or
-`uint64` for booleans and narrow integers). Each fiber is summed from `0` in row-major order, each
-entry being cast before it is added (`sum?_eq`, `reduceCast?_eq_ok`); booleans add with `or`. Fails
-if the cast is not allowed or an axis is out of range or repeated. -/
+`uint64` for booleans and narrow integers), in NumPy's order (`sum?_eq`, `sumIn?_eq_ok`): the runs
+along the last reduced axes are summed pairwise, in pieces of `bufferSize` entries when the entries
+are cast to another data type; booleans add with `or`. Fails if the cast is not allowed or an axis
+is out of range or repeated. -/
 def sum? (a : AnyNDArray) (axis : Option (List Int) := none) (keepdims : Bool := false)
     (dtype : Option DType := none) : Except String AnyNDArray :=
   let dt := dtype.getD a.dtype.sumType
   if dt = a.dtype.sumType then a.sumDefault? axis keepdims
-  else a.reduceCast? dt dt.add dt.zero axis keepdims
+  else a.sumIn? dt axis keepdims
 
 /-- NumPy's `prod(a, axis, keepdims, dtype)`: the product of the entries along the axes `axis` (all
 of them if `none`), accumulated in the data type `dtype`, by default `a.dtype.sumType`. Each fiber

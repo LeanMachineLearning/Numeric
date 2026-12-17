@@ -46,9 +46,9 @@ def ops : List Op := [
   unary "sum" fun x args => match args with
     | [out, axes, keepdims] => do
       let some axes := parseAxes axes | reject s!"bad axes {axes}"
-      match h : axisMask x.ndim axes with
+      match x.sum? axes (keepdims == "true") with
       | none => reject s!"invalid axes {axes}"
-      | some m => write out (x.reduceFold (· + ·) 0 m (length_axisMask h) (keepdims == "true"))
+      | some r => write out r
     | _ => reject "bad arguments",
   unary "prod" fun x args => match args with
     | [out, axes, keepdims] => do

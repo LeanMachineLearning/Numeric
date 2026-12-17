@@ -302,6 +302,25 @@ theorem chunks_eq_map_range {n : Nat} (hn : 0 < n) (l : List α) :
     chunks n l = (List.range ((l.length + n - 1) / n)).map fun r => (l.drop (r * n)).take n :=
   chunksAux_eq_map_range hn _ l (by rw [Nat.mul_succ]; have := Nat.le_mul_of_pos_left l.length hn; lia)
 
+theorem length_le_of_mem_chunks {n : Nat} (hn : 0 < n) {l c : List α} (hc : c ∈ chunks n l) :
+    c.length ≤ n := by
+  rw [chunks_eq_map_range hn, List.mem_map] at hc
+  obtain ⟨r, _, rfl⟩ := hc
+  simp only [List.length_take, List.length_drop]
+  lia
+
+/-- A list of at most `n` entries is its own piece. -/
+theorem chunks_of_length_le {n : Nat} {l : List α} (hl : l ≠ []) (h : l.length ≤ n) :
+    chunks n l = [l] := by
+  have hn : 0 < n := Nat.lt_of_lt_of_le (List.length_pos_iff.2 hl) h
+  rw [chunks_eq_map_range hn]
+  have : (l.length + n - 1) / n = 1 := by
+    rw [Nat.div_eq_iff hn]; have := List.length_pos_iff.2 hl; lia
+  rw [this]
+  simp [List.take_of_length_le h]
+
+@[simp] theorem chunks_nil (n : Nat) : chunks n ([] : List α) = [] := rfl
+
 end Chunks
 
 namespace Storage
@@ -496,7 +515,7 @@ theorem addPieces_eq (B : Nat) (hB : 0 < B) (f : α → β) (b : Buf α) (lo len
       have := Nat.mul_lt_of_lt_div_add_sub hs; generalize s * B = y at *; lia), take_rangeList]
 
 /-- `sumRunsRange` computes NumPy's sum of the entries of a range of a buffer, as a fiber. -/
-theorem sumRunsRange_eq (L B : Nat) (hB : 0 < B) (f : α → β) (b : Buf α) (lo n : Nat)
+theorem sumRunsRange_eq (L B : Nat) (hB : 1 < L → 0 < B) (f : α → β) (b : Buf α) (lo n : Nat)
     (h : lo + n ≤ size b) : sumRunsRange L B f b lo n h = sumRuns L B (rangeList f b lo n h) := by
   unfold sumRunsRange sumRuns
   split
@@ -507,7 +526,7 @@ theorem sumRunsRange_eq (L B : Nat) (hB : 0 < B) (f : α → β) (b : Buf α) (l
     rw [length_rangeList]
     congr 1
     funext r hr acc
-    rw [addPieces_eq B hB, drop_rangeList _ _ _ _ _ (by
+    rw [addPieces_eq B (hB (by lia)), drop_rangeList _ _ _ _ _ (by
       have := Nat.mul_lt_of_lt_div_add_sub hr; generalize r * L = y at *; lia), take_rangeList]
 
 end Storage

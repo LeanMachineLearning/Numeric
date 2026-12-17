@@ -170,8 +170,10 @@ def diagonal! (a : NDArray α) (offset : Int := 0) (axis1 : Int := 0) (axis2 : I
   | none => panic! "diagonal: invalid axes"
 
 /-- NumPy's `trace(a, offset, axis1, axis2)`: the sums of the diagonals, in the type of the entries
-(see `AnyNDArray.trace?` for NumPy's accumulation type). -/
-def trace? [Add α] [Zero α] (a : NDArray α) (offset : Int := 0) (axis1 : Int := 0)
+(see `AnyNDArray.trace?` for NumPy's accumulation type), each summed pairwise as by `sum` along the
+last axis of `diagonal?`. NumPy sums in this order when no other axis of `a` comes after `axis1` and
+`axis2` in memory, as for matrices; otherwise its iterator adds the diagonals one by one. -/
+def trace? [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α) (offset : Int := 0) (axis1 : Int := 0)
     (axis2 : Int := 1) : Option (NDArray α) :=
   (a.diagonal? offset axis1 axis2).map fun d => d.sum (some [-1])
 

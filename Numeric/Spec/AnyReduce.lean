@@ -32,17 +32,20 @@ namespace NDArray
 
 variable {α : Type} [Storage α] (β : Type) [Storage β] [AsType α β]
 
-/-- `sumAs β` is the sum of the entries cast to `β`. -/
-theorem sumAs_eq_sum_astype [Add β] [Zero β] (a : NDArray α) (axis : Option (List Int))
-    (keepdims : Bool) : a.sumAs β axis keepdims = (a.astype β).sum axis keepdims :=
-  sumMap_eq_sum_map ..
+/-- `sumAs β` is the sum of the entries cast to `β` when the runs that NumPy sums pairwise have
+at most `bufferSize` entries. -/
+theorem sumAs_eq_sum_astype [Add β] [Zero β] [PairwiseSumOps β] (a : NDArray α)
+    {axis : Option (List Int)} {m : List Bool} (h : axisMask a.ndim axis = some m)
+    (hL : runLength m a.shape ≤ bufferSize) (keepdims : Bool) :
+    a.sumAs β axis keepdims = (a.astype β).sum axis keepdims :=
+  sumMap_eq_sum_map _ a h hL keepdims
 
 /-- `prodAs β` is the product of the entries cast to `β`. -/
 theorem prodAs_eq_prod_astype [Mul β] [One β] (a : NDArray α) (axis : Option (List Int))
     (keepdims : Bool) : a.prodAs β axis keepdims = (a.astype β).prod axis keepdims :=
   prodMap_eq_prod_map ..
 
-theorem sumAs?_eq [Add β] [Zero β] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
+theorem sumAs?_eq [Add β] [Zero β] [PairwiseSumOps β] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
     a.sumAs? β axis keepdims = some (a.sumAs β axis keepdims) :=
   sumMap?_eq _ a h keepdims
@@ -53,7 +56,7 @@ theorem prodAs?_eq [Mul β] [One β] (a : NDArray α) {axis : Option (List Int)}
   prodMap?_eq _ a h keepdims
 
 /-- `sumAs?` succeeds exactly when the axes are valid. -/
-theorem isSome_sumAs? [Add β] [Zero β] (a : NDArray α) (axis : Option (List Int))
+theorem isSome_sumAs? [Add β] [Zero β] [PairwiseSumOps β] (a : NDArray α) (axis : Option (List Int))
     (keepdims : Bool) : (a.sumAs? β axis keepdims).isSome = (axisMask a.ndim axis).isSome :=
   isSome_sumMap? ..
 
@@ -62,20 +65,21 @@ theorem isSome_prodAs? [Mul β] [One β] (a : NDArray α) (axis : Option (List I
     (keepdims : Bool) : (a.prodAs? β axis keepdims).isSome = (axisMask a.ndim axis).isSome :=
   isSome_prodMap? ..
 
-theorem shape_sumAs [Add β] [Zero β] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
+theorem shape_sumAs [Add β] [Zero β] [PairwiseSumOps β] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
     (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
     (a.sumAs β axis keepdims).shape = reduceShape m a.shape keepdims :=
   shape_sumMap _ a h keepdims
 
-/-- The entry of `sumAs β` at `j`: the sum in `β` of the entries of the fiber of `j`, each cast
-to `β`, from `0` in row-major order. -/
-theorem getElem_sumAs [Add β] [Zero β] (a : NDArray α) {axis : Option (List Int)}
+/-- The entry of `sumAs β` at `j`: NumPy's sum with a cast of the entries of the fiber of `j`, each
+cast to `β`: the runs of `runLength m a.shape` entries are summed pairwise in pieces of
+`bufferSize` entries, and the sums are added in order to `0`. -/
+theorem getElem_sumAs [Add β] [Zero β] [PairwiseSumOps β] (a : NDArray α) {axis : Option (List Int)}
     {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
     (hj : InBounds j (a.sumAs β axis keepdims).shape) :
-    (a.sumAs β axis keepdims)[j] =
-      (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
-        (inBounds_reduceKept (shape_sumAs β a h keepdims ▸ hj))).toList.foldl
-        (fun acc x => acc + (AsType.cast x : β)) 0 :=
+    (a.sumAs β axis keepdims)[j] = sumRuns (runLength m a.shape) bufferSize
+      ((a.fiber m (length_axisMask h) (reduceKept m keepdims j)
+        (inBounds_reduceKept (shape_sumAs β a h keepdims ▸ hj))).toList.map
+        (AsType.cast : α → β)) :=
   getElem_sumMap _ a h keepdims j hj
 
 theorem shape_prodAs [Mul β] [One β] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
@@ -270,9 +274,71 @@ theorem cumulativeCast?_isOk_iff {dt : DType} (op : dt.type → dt.type → dt.t
       simp only [hr, Option.isSome_none] at this
       simp [hc, Except.isOk, Except.toBool, ← this]
 
+/-- `sumIn?` succeeds when the cast is allowed and the axes are valid: without a cast (`dt` the
+data type of `a`), with `NDArray.sum`; with a cast `c`, with `NDArray.sumMap c`. -/
+theorem sumIn?_eq_ok {dt : DType} {a : AnyNDArray} {c : a.dtype.type → dt.type}
+    (hc : DType.cast? a.dtype dt = some c) {axis : Option (List Int)} {m : List Bool}
+    (h : axisMask a.arr.ndim axis = some m) (keepdims : Bool) :
+    a.sumIn? dt axis keepdims =
+      letI : Add dt.type := ⟨dt.add⟩
+      letI : Zero dt.type := ⟨dt.zero⟩
+      letI : PairwiseSumOps dt.type := dt.pairwiseSumOps
+      .ok ⟨dt, if he : a.dtype = dt then (he ▸ a.arr : NDArray dt.type).sum axis keepdims
+        else a.arr.sumMap c axis keepdims⟩ := by
+  unfold sumIn?
+  split
+  · rename_i he
+    obtain ⟨dt', x⟩ := a
+    dsimp only at he
+    subst he
+    rw [@NDArray.sum?_eq dt'.type _ ⟨dt'.add⟩ ⟨dt'.zero⟩ dt'.pairwiseSumOps x axis m h keepdims]
+    rfl
+  · rename_i he
+    rw [hc]
+    simp only
+    rw [@NDArray.sumMap?_eq _ _ _ _ ⟨dt.add⟩ ⟨dt.zero⟩ dt.pairwiseSumOps c a.arr axis m h keepdims]
+    simp only [okOr]
+
+/-- `sumIn?` succeeds exactly when the cast is allowed and the axes are valid. -/
+theorem sumIn?_isOk_iff (dt : DType) (a : AnyNDArray) (axis : Option (List Int))
+    (keepdims : Bool) :
+    (a.sumIn? dt axis keepdims).isOk ↔
+      DType.castable a.dtype dt ∧ (axisMask a.arr.ndim axis).isSome := by
+  rw [← DType.isSome_cast?]
+  unfold sumIn?
+  split
+  · rename_i he
+    obtain ⟨dt', x⟩ := a
+    dsimp only at he
+    subst he
+    have hs : (DType.cast? dt' dt').isSome = true := by
+      rw [DType.isSome_cast?]; cases dt' <;> rfl
+    have := @NDArray.isSome_sum? _ _ ⟨dt'.add⟩ ⟨dt'.zero⟩ dt'.pairwiseSumOps x axis keepdims
+    unfold okOr
+    split
+    · rename_i r hr
+      simp only [hr, Option.isSome_some] at this
+      simp [hs, Except.isOk, Except.toBool, ← this]
+    · rename_i hr
+      simp only [hr, Option.isSome_none] at this
+      simp [hs, Except.isOk, Except.toBool, ← this]
+  · split
+    · rename_i hc
+      simp [hc, Except.isOk, Except.toBool]
+    · rename_i c hc
+      have := @NDArray.isSome_sumMap? _ _ _ _ ⟨dt.add⟩ ⟨dt.zero⟩ dt.pairwiseSumOps c a.arr axis
+        keepdims
+      unfold okOr
+      split
+      · rename_i r hr
+        simp only [hr, Option.isSome_some] at this
+        simp [hc, Except.isOk, Except.toBool, ← this]
+      · rename_i hr
+        simp only [hr, Option.isSome_none] at this
+        simp [hc, Except.isOk, Except.toBool, ← this]
+
 theorem sumDefault?_eq (a : AnyNDArray) (axis : Option (List Int)) (keepdims : Bool) :
-    a.sumDefault? axis keepdims =
-      a.reduceCast? a.dtype.sumType (DType.add _) (DType.zero _) axis keepdims := by
+    a.sumDefault? axis keepdims = a.sumIn? a.dtype.sumType axis keepdims := by
   obtain ⟨dt, x⟩ := a
   cases dt <;> rfl
 
@@ -294,12 +360,11 @@ theorem cumulativeProdDefault?_eq (a : AnyNDArray) (axis : Option Int) (includeI
   obtain ⟨dt, x⟩ := a
   cases dt <;> rfl
 
-/-- `sum?` casts the entries to `dtype`, by default `a.dtype.sumType`, and sums them in this data
-type (`reduceCast?_eq_ok`). -/
+/-- `sum?` sums the entries in the data type `dtype`, by default `a.dtype.sumType`, in NumPy's
+order (`sumIn?_eq_ok`). -/
 theorem sum?_eq (a : AnyNDArray) (axis : Option (List Int)) (keepdims : Bool)
     (dtype : Option DType) :
-    a.sum? axis keepdims dtype =
-      a.reduceCast? (dtype.getD a.dtype.sumType) (DType.add _) (DType.zero _) axis keepdims := by
+    a.sum? axis keepdims dtype = a.sumIn? (dtype.getD a.dtype.sumType) axis keepdims := by
   unfold sum?
   dsimp only
   split
@@ -354,7 +419,7 @@ theorem sum?_isOk_iff (a : AnyNDArray) (axis : Option (List Int)) (keepdims : Bo
     (dtype : Option DType) :
     (a.sum? axis keepdims dtype).isOk ↔
       DType.castable a.dtype (dtype.getD a.dtype.sumType) ∧ (axisMask a.arr.ndim axis).isSome := by
-  rw [sum?_eq, reduceCast?_isOk_iff]
+  rw [sum?_eq, sumIn?_isOk_iff]
 
 /-- `prod?` succeeds exactly when the cast to `dtype` is allowed and the axes are valid. -/
 theorem prod?_isOk_iff (a : AnyNDArray) (axis : Option (List Int)) (keepdims : Bool)

@@ -11,6 +11,7 @@ It is released under the BSD 3-Clause license, reproduced in the file LICENSES/N
 -/
 module
 
+public import Numeric.Pairwise
 public import Numeric.Storage
 public import Numeric.Spec.Storage
 
@@ -109,6 +110,11 @@ def conj [Neg α] (z : Complex α) : Complex α := ⟨z.re, -z.im⟩
 
 instance [Neg α] : Neg (Complex α) := ⟨fun z => ⟨-z.re, -z.im⟩⟩
 instance [Add α] : Add (Complex α) := ⟨fun z w => ⟨z.re + w.re, z.im + w.im⟩⟩
+
+/-- NumPy sums the real and imaginary parts of complex numbers with 4 accumulators each, from the
+start of the parts: `-0.0 - 0.0i` for floating-point parts. -/
+instance [PairwiseSumOps α] : PairwiseSumOps (Complex α) :=
+  ⟨⟨PairwiseSumOps.start, PairwiseSumOps.start⟩, 4, by decide⟩
 instance [Sub α] : Sub (Complex α) := ⟨fun z w => ⟨z.re - w.re, z.im - w.im⟩⟩
 
 /-- The product, as NumPy computes it with fused multiply-adds:

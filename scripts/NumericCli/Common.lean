@@ -63,7 +63,8 @@ def write {α : Type} [Storage α] [HasDType α] (out : String) (a : NDArray α)
 
 
 /-- The element types that `numeric-cli` handles in generic numeric operations. -/
-class CliNum (α : Type) extends Storage α, HasDType α, Add α, Sub α, Mul α, Neg α, Zero α, One α, Conjugate α
+class CliNum (α : Type) extends Storage α, HasDType α, Add α, Sub α, Mul α, Neg α, Zero α, One α, Conjugate α,
+  PairwiseSumOps α
 
 instance : CliNum Float := {}
 instance : CliNum Int64 := {}

@@ -149,44 +149,41 @@ namespace NDArray
 variable {α : Type u} [Storage α]
 
 /-- The sum along the last axis of an array of shape `O ++ [L]` has the shape `O`. -/
-theorem shape_sum_last [Add α] [Zero α] (d : NDArray α) {O : Shape} {L : Nat}
+theorem shape_sum_last [Add α] [Zero α] [PairwiseSumOps α] (d : NDArray α) {O : Shape} {L : Nat}
     (hd : d.shape = O ++ [L]) : (d.sum (some [-1])).shape = O := by
   have hn : d.ndim = O.length + 1 := by simp [ndim, hd]
-  rw [sum_eq_reduceAxes, reduceAxes_eq _ d (by rw [hn]; exact axisMask_neg_one O.length),
-    shape_reduce]
+  rw [shape_sum d (by rw [hn]; exact axisMask_neg_one O.length)]
   simp only [reduceShape, Bool.false_eq_true, ↓reduceIte, hd]
   rw [keptShape_blockMask (by simp)]
   simp
 
 /-- The entries of the sum along the last axis of an array of shape `O ++ [L]`: the entry at `jo`
-is `d[jo ++ [0]] + ⋯ + d[jo ++ [L-1]]`, accumulated from `0` from left to right. -/
-theorem getElem_sum_last [Add α] [Zero α] (d : NDArray α) {O : Shape} {L : Nat}
+is NumPy's pairwise sum of `d[jo ++ [0]], …, d[jo ++ [L-1]]`, as one run (`sumRuns L L`). -/
+theorem getElem_sum_last [Add α] [Zero α] [PairwiseSumOps α] (d : NDArray α) {O : Shape} {L : Nat}
     (hd : d.shape = O ++ [L]) (jo : List Nat) (hjo : InBounds jo (d.sum (some [-1])).shape) :
-    (d.sum (some [-1]))[jo] = Fin.foldl L (fun acc y =>
-      acc + d[jo ++ [y.val]]'(hd ▸ inBounds_append (shape_sum_last d hd ▸ hjo)
-        ⟨y.isLt, trivial⟩)) 0 := by
+    (d.sum (some [-1]))[jo] = sumRuns L L (List.ofFn fun y : Fin L =>
+      d[jo ++ [y.val]]'(hd ▸ inBounds_append (shape_sum_last d hd ▸ hjo) ⟨y.isLt, trivial⟩)) := by
   have hn : d.ndim = O.length + 1 := by simp [ndim, hd]
   have hm : axisMask d.ndim (some [-1]) = some (blockMask O.length 1 0) := by
     rw [hn]; exact axisMask_neg_one O.length
   have hjo' : InBounds jo O := shape_sum_last d hd ▸ hjo
-  rw [getElem_of_eq (sum_eq_reduceAxes d (some [-1]) false),
-    getElem_of_eq (reduceAxes_eq _ d hm false), getElem_reduce, foldl_eq, ← Array.foldl_toList,
-    List.foldl_eq_fin_foldl]
+  have hrun : runLength (blockMask O.length 1 0) d.shape = L := by
+    rw [runLength_blockMask (by simp [hd])]
+    simp [blockInner, blockMid, hd]
+  rw [getElem_sum d hm false]
+  simp only [hrun]
+  congr 1
   have hred : (blockMask O.length 1 0).length = d.ndim := length_axisMask hm
-  have hrs : reduceShape (blockMask O.length 1 0) d.shape false = O := by
-    simp only [reduceShape, Bool.false_eq_true, ↓reduceIte, hd]
-    rw [keptShape_blockMask (by simp)]
-    simp
   have hsz : (d.fiber (blockMask O.length 1 0) hred (reduceKept (blockMask O.length 1 0) false jo)
-      (inBounds_reduceKept (by rw [hrs]; exact hjo'))).toArray.toList.length = L := by
-    rw [Array.length_toList, size_toArray, shape_fiber, hd,
-      reducedShape_blockMask (by simp)]
+      (inBounds_reduceKept (by
+        rw [← shape_sum d hm]; exact hjo))).toArray.size = L := by
+    rw [size_toArray, shape_fiber, hd, reducedShape_blockMask (by simp)]
     simp
-  refine (Fin.foldl_cast hsz.symm _ 0).symm.trans ?_
-  congr 1
-  funext acc y
-  congr 1
-  rw [Array.getElem_toList, getElem_toArray, getElem_fiber]
+  apply List.ext_getElem (by simp [toList, hsz])
+  intro y h₁ h₂
+  rw [List.getElem_ofFn]
+  simp only [toList, Array.getElem_toList]
+  rw [getElem_toArray, getElem_fiber]
   apply getElem_congr
   have hrd : reducedShape (blockMask O.length 1 0) d.shape = [L] := by
     rw [hd, reducedShape_blockMask (by simp)]
@@ -196,7 +193,6 @@ theorem getElem_sum_last [Add α] [Zero α] (d : NDArray α) {O : Shape} {L : Na
   have ht : jo.take O.length = jo := List.take_of_length_le (Nat.le_of_eq hjo'.length_eq)
   have hdr : jo.drop O.length = [] := List.drop_of_length_le (Nat.le_of_eq hjo'.length_eq)
   rw [interleave_blockMask (by simp [hjo'.length_eq]) (by simp), ht, hdr, List.append_nil]
-  rfl
 
 end NDArray
 
@@ -320,7 +316,7 @@ theorem diagonal?_spec (a : NDArray α) {offset axis1 axis2 : Int} {i j : Nat}
   · rename_i hne
     exact absurd h2 (hne i j h1)
 
-theorem trace?_eq [Add α] [Zero α] (a : NDArray α) (offset axis1 axis2 : Int) :
+theorem trace?_eq [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α) (offset axis1 axis2 : Int) :
     a.trace? offset axis1 axis2 = (a.diagonal? offset axis1 axis2).map fun d => d.sum (some [-1]) :=
   by rfl
 
@@ -388,20 +384,20 @@ theorem diagonal!_eq_of_diagonal? {a d : NDArray α} {offset axis1 axis2 : Int}
 /-! ### `trace` -/
 
 /-- `trace?` succeeds exactly when both axes are in range and different. -/
-theorem isSome_trace?_iff [Add α] [Zero α] (a : NDArray α) (offset axis1 axis2 : Int) :
+theorem isSome_trace?_iff [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α) (offset axis1 axis2 : Int) :
     (a.trace? offset axis1 axis2).isSome ↔ ∃ i j, normalizeAxis a.ndim axis1 = some i ∧
       normalizeAxis a.ndim axis2 = some j ∧ i ≠ j := by
   rw [trace?_eq, Option.isSome_map]
   exact isSome_diagonal?_iff a offset axis1 axis2
 
-theorem exists_diagonal?_of_trace? [Add α] [Zero α] {a t : NDArray α} {offset axis1 axis2 : Int}
+theorem exists_diagonal?_of_trace? [Add α] [Zero α] [PairwiseSumOps α] {a t : NDArray α} {offset axis1 axis2 : Int}
     (h : a.trace? offset axis1 axis2 = some t) :
     ∃ d, a.diagonal? offset axis1 axis2 = some d ∧ d.sum (some [-1]) = t := by
   rw [trace?_eq] at h
   exact Option.map_eq_some_iff.1 h
 
 /-- When `trace?` succeeds, its two axes are different. -/
-theorem ne_of_trace? [Add α] [Zero α] {a t : NDArray α} {offset axis1 axis2 : Int}
+theorem ne_of_trace? [Add α] [Zero α] [PairwiseSumOps α] {a t : NDArray α} {offset axis1 axis2 : Int}
     (h : a.trace? offset axis1 axis2 = some t) {i j : Nat}
     (h1 : normalizeAxis a.ndim axis1 = some i) (h2 : normalizeAxis a.ndim axis2 = some j) :
     i ≠ j := by
@@ -409,7 +405,7 @@ theorem ne_of_trace? [Add α] [Zero α] {a t : NDArray α} {offset axis1 axis2 :
   exact ne_of_diagonal? hd h1 h2
 
 /-- The shape of NumPy's `trace`: the axes other than `i` and `j`, in order. -/
-theorem shape_trace? [Add α] [Zero α] {a t : NDArray α} {offset axis1 axis2 : Int}
+theorem shape_trace? [Add α] [Zero α] [PairwiseSumOps α] {a t : NDArray α} {offset axis1 axis2 : Int}
     (h : a.trace? offset axis1 axis2 = some t) {i j : Nat}
     (h1 : normalizeAxis a.ndim axis1 = some i) (h2 : normalizeAxis a.ndim axis2 = some j) :
     t.shape = diagOtherShape a.shape i j := by
@@ -417,48 +413,59 @@ theorem shape_trace? [Add α] [Zero α] {a t : NDArray α} {offset axis1 axis2 :
   exact shape_sum_last d (shape_diagonal? hd h1 h2)
 
 /-- The entries of NumPy's `trace`: with `L` entries on the diagonal at `offset` of the axes `i`
-and `j`, and `(r0, c0) = diagStart offset`, the entry at `jo` is the sum over `y` of the entries of
-`a` at `diagSource` (`jo` on the other axes, `y + r0` and `y + c0` on the axes `i` and `j`),
-accumulated from `0` from left to right, `y` going from `0` to `L - 1`. -/
-theorem getElem_trace? [Add α] [Zero α] {a t : NDArray α} {offset axis1 axis2 : Int}
-    (h : a.trace? offset axis1 axis2 = some t) {i j : Nat}
+and `j`, and `(r0, c0) = diagStart offset`, the entry at `jo` is NumPy's pairwise sum, as one run
+(`sumRuns L L`), of the entries of `a` at `diagSource` (`jo` on the other axes, `y + r0` and `y + c0`
+on the axes `i` and `j`), `y` going from `0` to `L - 1`. -/
+theorem getElem_trace? [Add α] [Zero α] [PairwiseSumOps α] {a t : NDArray α}
+    {offset axis1 axis2 : Int} (h : a.trace? offset axis1 axis2 = some t) {i j : Nat}
     (h1 : normalizeAxis a.ndim axis1 = some i) (h2 : normalizeAxis a.ndim axis2 = some j)
     (jo : List Nat) (hjo : InBounds jo t.shape) :
-    t[jo] = Fin.foldl (diagLength (a.shape.getD i 0) (a.shape.getD j 0) offset) (fun acc y =>
-      acc + a[diagSource a.shape.length i j jo (y + (diagStart offset).1)
-        (y + (diagStart offset).2)]'(inBounds_diagSource (normalizeAxis_lt h1)
-          (normalizeAxis_lt h2) (ne_of_trace? h h1 h2)
-          (inBounds_append (shape_trace? h h1 h2 ▸ hjo) ⟨y.isLt, trivial⟩))) 0 := by
+    t[jo] = sumRuns (diagLength (a.shape.getD i 0) (a.shape.getD j 0) offset)
+      (diagLength (a.shape.getD i 0) (a.shape.getD j 0) offset)
+      (List.ofFn fun y : Fin (diagLength (a.shape.getD i 0) (a.shape.getD j 0) offset) =>
+        a[diagSource a.shape.length i j jo (y + (diagStart offset).1)
+          (y + (diagStart offset).2)]'(inBounds_diagSource (normalizeAxis_lt h1)
+            (normalizeAxis_lt h2) (ne_of_trace? h h1 h2)
+            (inBounds_append (shape_trace? h h1 h2 ▸ hjo) ⟨y.isLt, trivial⟩))) := by
   obtain ⟨d, hd, rfl⟩ := exists_diagonal?_of_trace? h
   rw [getElem_sum_last d (shape_diagonal? hd h1 h2)]
   congr 1
-  funext acc y
-  congr 1
+  apply List.ext_getElem (by simp)
+  intro y h₁ h₂
+  simp only [List.getElem_ofFn]
   exact getElem_diagonal? hd h1 h2 jo y _
 
 /-- The trace of a matrix of shape `[n1, n2]` (axes `0` and `1`, the defaults): the 0-dimensional
-array of the sum of its entries `a[[y + r0, y + c0]]` over the diagonal at `offset`, accumulated
-from `0` from left to right, where `(r0, c0) = diagStart offset`. -/
-theorem getElem_trace?_matrix [Add α] [Zero α] {a t : NDArray α} {offset : Int}
+array of NumPy's pairwise sum, as one run (`sumRuns L L`), of its entries
+`a[[y + r0, y + c0]]` over the diagonal at `offset`, where `(r0, c0) = diagStart offset`. -/
+theorem getElem_trace?_matrix [Add α] [Zero α] [PairwiseSumOps α] {a t : NDArray α} {offset : Int}
     (h : a.trace? offset 0 1 = some t) {n1 n2 : Nat} (ha : a.shape = [n1, n2])
     (hjo : InBounds [] t.shape) :
-    t[([] : List Nat)] = Fin.foldl (diagLength n1 n2 offset) (fun acc y =>
-      acc + a[[y + (diagStart offset).1, y + (diagStart offset).2]]'(by
-        have := lt_of_lt_diagLength y.isLt
-        rw [ha]; exact ⟨this.1, this.2, trivial⟩)) 0 := by
+    t[([] : List Nat)] = sumRuns (diagLength n1 n2 offset) (diagLength n1 n2 offset)
+      (List.ofFn fun y : Fin (diagLength n1 n2 offset) =>
+        a[[y + (diagStart offset).1, y + (diagStart offset).2]]'(by
+          have := lt_of_lt_diagLength y.isLt
+          rw [ha]; exact ⟨this.1, this.2, trivial⟩)) := by
   have h1 : normalizeAxis a.ndim 0 = some 0 := by simp [normalizeAxis, ndim, ha]
   have h2 : normalizeAxis a.ndim 1 = some 1 := by simp [normalizeAxis, ndim, ha]
   rw [getElem_trace? h h1 h2 [] hjo]
   have hn : diagLength (a.shape.getD 0 0) (a.shape.getD 1 0) offset = diagLength n1 n2 offset := by
     simp [ha]
-  refine Eq.trans ?_ (Fin.foldl_cast hn _ 0)
-  congr 1
-  funext acc y
-  congr 2
   have hs : a.shape.length = 2 := by rw [ha]; rfl
-  rw [diagSource, hs, List.nil_append]
-  rw [show diagPerm 2 0 1 = List.range 2 from diagPerm_last 0, permuteSource_range (by simp)]
-  rfl
+  have e : ∀ y : Nat, diagSource a.shape.length 0 1 [] (y + (diagStart offset).1)
+      (y + (diagStart offset).2) = [y + (diagStart offset).1, y + (diagStart offset).2] := by
+    intro y
+    rw [diagSource, hs, List.nil_append]
+    rw [show diagPerm 2 0 1 = List.range 2 from diagPerm_last 0, permuteSource_range (by simp)]
+  have key : ∀ (L L' : Nat) (hL : L = L') (f : Fin L → α) (g : Fin L' → α),
+      (∀ (y : Nat) (h₁ : y < L) (h₂ : y < L'), f ⟨y, h₁⟩ = g ⟨y, h₂⟩) →
+      sumRuns L L (List.ofFn f) = sumRuns L' L' (List.ofFn g) := by
+    intro L L' hL f g hfg
+    subst hL
+    congr 2
+    funext y
+    exact hfg y.1 y.2 y.2
+  exact key _ _ hn _ _ fun y _ _ => getElem_congr (e y) _
 
 /-! ### `diag` -/
 

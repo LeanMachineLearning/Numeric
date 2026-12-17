@@ -8,6 +8,8 @@ module
 public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Reduce
 import all Numeric.NDArray.Reduce
+public import Numeric.Spec.Pairwise
+import all Numeric.Pairwise
 public import Numeric.Spec.NDArray.Manipulation
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Manipulation
@@ -919,15 +921,302 @@ theorem reduceAxesFold_eq (op : β → α → β) (init : β) (a : NDArray α) (
   · rw [reduceFold_eq]
   · rfl
 
-/-- `sum` reduces each fiber with the sum of its entries from `0`, in row-major order. -/
-theorem sum_eq_reduceAxes [Add α] [Zero α] (a : NDArray α) (axis : Option (List Int))
-    (keepdims : Bool) : a.sum axis keepdims = a.reduceAxes (·.foldl (· + ·) 0) axis keepdims :=
-  reduceAxesFold_eq ..
-
 /-- `prod` reduces each fiber with the product of its entries from `1`, in row-major order. -/
 theorem prod_eq_reduceAxes [Mul α] [One α] (a : NDArray α) (axis : Option (List Int))
     (keepdims : Bool) : a.prod axis keepdims = a.reduceAxes (·.foldl (· * ·) 1) axis keepdims :=
   reduceAxesFold_eq ..
+
+/-! ### Sums
+
+`sum` and `sumMap` sum the fibers in NumPy's order (`sumRuns`): `getElem_sum`, `getElem_sumMap`.
+Their code, `sumImpl` and `sumMapImpl`, computes the same arrays: `sum_eq_sumImpl` and
+`sumMap_eq_sumMapImpl`, which register it with `@[csimp]`. -/
+
+section Sums
+
+theorem runLengthRev_replicate_false_append : ∀ {d : Nat} {t : Shape} (m : List Bool) (s : Shape),
+    t.length = d → runLengthRev (List.replicate d false ++ m) (t ++ s) =
+      if Shape.size t = 1 then runLengthRev m s else 1
+  | 0, [], m, s, _ => by simp
+  | d + 1, x :: t, m, s, h => by
+    rw [List.replicate_succ, List.cons_append, List.cons_append, size_cons]
+    by_cases hx : x = 1
+    · subst hx
+      rw [runLengthRev, runLengthRev_replicate_false_append m s (by simpa using h), Nat.one_mul]
+    · have : x * Shape.size t ≠ 1 := fun e => hx (Nat.eq_one_of_mul_eq_one_right e)
+      simp only [this, ↓reduceIte]
+      unfold runLengthRev
+      split <;> simp_all
+  | 0, _ :: _, _, _, h => by simp at h
+  | _ + 1, [], _, _, h => by simp at h
+
+theorem runLengthRev_replicate_true_append : ∀ {c : Nat} {u : Shape} (m : List Bool) (s : Shape),
+    u.length = c → runLengthRev (List.replicate c true ++ m) (u ++ s) = Shape.size u * runLengthRev m s
+  | 0, [], m, s, _ => by simp
+  | c + 1, x :: u, m, s, h => by
+    rw [List.replicate_succ, List.cons_append, List.cons_append, runLengthRev,
+      runLengthRev_replicate_true_append m s (by simpa using h), size_cons, Nat.mul_assoc]
+  | 0, _ :: _, _, _, h => by simp at h
+  | _ + 1, [], _, _, h => by simp at h
+
+theorem size_reverse (s : Shape) : Shape.size s.reverse = Shape.size s := List.prod_reverse s
+
+/-- Along a block of axes, NumPy sums the fibers pairwise as one run when the axes after the block
+have length `1`, and adds their entries one by one otherwise. -/
+theorem runLength_blockMask {p c d : Nat} {s : Shape} (h : p + c + d = s.length) :
+    runLength (blockMask p c d) s = if blockInner s p c = 1 then blockMid s p c else 1 := by
+  have e : s.reverse = (s.drop (p + c)).reverse ++ (((s.drop p).take c).reverse ++
+      (s.take p).reverse) := by
+    conv => lhs; rw [eq_append_block s p c]
+    simp [List.append_assoc]
+  unfold runLength blockMask
+  rw [e]
+  simp only [List.reverse_append, List.reverse_replicate, List.append_assoc]
+  rw [runLengthRev_replicate_false_append _ _ (by simp; lia),
+    runLengthRev_replicate_true_append _ _ (by simp; lia)]
+  have hf : runLengthRev (List.replicate p false) (s.take p).reverse = 1 := by
+    have := runLengthRev_replicate_false_append (d := p) (t := (s.take p).reverse) [] []
+      (by simp; lia)
+    simp only [List.append_nil] at this
+    rw [this]
+    split <;> rfl
+  rw [hf, Nat.mul_one, size_reverse, size_reverse]
+  rfl
+
+theorem reduceAxesMask_eq (φ : List Bool → NDArray α → β) (a : NDArray α)
+    {axis : Option (List Int)} {m : List Bool} (h : axisMask a.ndim axis = some m)
+    (keepdims : Bool) :
+    a.reduceAxesMask φ axis keepdims = a.reduce (φ m) m (length_axisMask h) keepdims := by
+  unfold reduceAxesMask
+  split
+  · rename_i m' h'
+    rw [h] at h'
+    cases h'
+    rfl
+  · rename_i h'
+    rw [h] at h'
+    cases h'
+
+variable [Add β] [Zero β] [PairwiseSumOps β]
+
+omit [Storage β] [PairwiseSumOps β] [Zero β] [Add β] in
+theorem toList_map_eq_rangeList (f : α → β) (x : NDArray α) :
+    x.toList.map f = Storage.rangeList f x.buf 0 (Storage.size x.buf) (by lia) :=
+  List.ext_getElem (by simp [toList, toArray, Storage.size_eq]) fun i h₁ h₂ => by
+    simp [toList, toArray]
+
+/-- `reduceRuns` sums each fiber in NumPy's order. -/
+theorem reduceRuns_eq (f : α → β) {B : Option Nat} (hB : B ≠ some 0) (a : NDArray α)
+    (m : List Bool) (hm : m.length = a.ndim) (keepdims : Bool) :
+    a.reduceRuns f B m hm keepdims = a.reduce (fun x =>
+      sumRuns (runLength m a.shape) (B.getD (runLength m a.shape)) (x.toList.map f)) m hm
+      keepdims := by
+  have hpos : ∀ L, 1 < L → 0 < B.getD L := by
+    intro L hL
+    cases B with
+    | none => simp; lia
+    | some b => cases b with
+      | zero => exact absurd rfl hB
+      | succ b => simp
+  have hm' : m.length = a.shape.length := hm
+  unfold reduceRuns
+  dsimp only
+  split
+  · rename_i hb
+    have hl := le_length_of_eq_blockMask hb
+    have hrun := runLength_blockMask (s := a.shape) (show (maskBlock m).1 + (maskBlock m).2 +
+      (m.length - (maskBlock m).1 - (maskBlock m).2) = a.shape.length by lia)
+    rw [← hb] at hrun
+    split
+    · rename_i h1
+      rw [h1] at hrun
+      simp only [↓reduceIte] at hrun
+      apply NDArray.ext (by simp [reduceRunsBlock])
+      intro j hj₁ hj₂
+      have hj' : InBounds j (reduceShape m a.shape keepdims) := by simpa using hj₂
+      obtain ⟨hdiv, hmod⟩ := flatIndex_divmod_block hm hb hj'
+      rw [h1, Nat.div_one] at hdiv
+      rw [h1, Nat.mod_one] at hmod
+      rw [getElem_reduce, getElem_eq_toArray]
+      simp only [reduceRunsBlock, toArray, Storage.toArray_ofFn, Array.getElem_ofFn]
+      rw [Storage.sumRunsRange_eq _ _ (hpos _)]
+      simp only [hrun]
+      congr 1
+      apply List.ext_getElem (by
+        simp [toList, size_toArray_fiber_block hm hb])
+      intro r hr₁ hr₂
+      simp only [Storage.getElem_rangeList, List.getElem_map, toList, Array.getElem_toList]
+      rw [getElem_toArray_fiber_block a m hm hb]
+      simp only [toArray, h1, Nat.mul_one, ← hdiv, ← hmod, Nat.add_zero]
+    · rename_i h1
+      simp only [h1, ↓reduceIte] at hrun
+      apply NDArray.ext (by simp)
+      intro j hj₁ hj₂
+      rw [getElem_reduceBlockWith, getElem_reduce]
+      simp only [hrun, sumRuns, Nat.le_refl, ↓reduceIte, List.foldl_map, toList, Array.foldl_toList]
+      rw [Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _)]
+      simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
+  · rename_i hb
+    apply NDArray.ext (by simp)
+    intro j hj₁ hj₂
+    rw [getElem_reduce, getElem_ofFn, Storage.sumRunsRange_eq _ _ (hpos _),
+      toList_map_eq_rangeList]
+
+theorem sum_eq_reduce [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α)
+    {axis : Option (List Int)} {m : List Bool} (h : axisMask a.ndim axis = some m)
+    (keepdims : Bool) :
+    a.sum axis keepdims = a.reduce (fun x => sumRuns (runLength m a.shape) (runLength m a.shape)
+      x.toList) m (length_axisMask h) keepdims := by
+  unfold sum
+  rw [reduceAxesMask_eq _ a h]
+
+/-- The code of `sum` computes `sum`. -/
+@[csimp] theorem sum_eq_sumImpl : @sum = @sumImpl := by
+  funext α _ _ _ _ a axis keepdims
+  unfold sum sumImpl reduceAxesMask
+  split
+  · rename_i m h
+    rw [reduceRuns_eq id (by simp)]
+    simp
+  · rfl
+
+theorem sumMap_eq_reduce (f : α → β) (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
+    (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    a.sumMap f axis keepdims = a.reduce (fun x => sumRuns (runLength m a.shape) bufferSize
+      (x.toList.map f)) m (length_axisMask h) keepdims := by
+  unfold sumMap
+  rw [reduceAxesMask_eq _ a h]
+
+/-- The code of `sumMap` computes `sumMap`. -/
+@[csimp] theorem sumMap_eq_sumMapImpl : @sumMap = @sumMapImpl := by
+  funext α β _ _ _ _ _ f a axis keepdims
+  unfold sumMap sumMapImpl reduceAxesMask
+  split
+  · rename_i m h
+    rw [reduceRuns_eq f (by simp [bufferSize])]
+    rfl
+  · rfl
+
+theorem sumMap?_eq (f : α → β) (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    a.sumMap? f axis keepdims = some (a.sumMap f axis keepdims) := by
+  unfold sumMap?
+  rw [h]
+
+/-- The code of `sumMap?` computes `sumMap?`. -/
+@[csimp] theorem sumMap?_eq_sumMapImpl? : @sumMap? = @sumMapImpl? := by
+  funext α β _ _ _ _ _ f a axis keepdims
+  unfold sumMap? sumMapImpl?
+  split
+  · rename_i m h
+    split
+    · rename_i m' h'
+      rw [h] at h'
+      cases h'
+      rw [sumMap_eq_reduce f a h, reduceRuns_eq f (by simp [bufferSize])]
+      rfl
+    · rename_i h'
+      rw [h] at h'
+      cases h'
+  · rename_i h
+    split
+    · rename_i m' h'
+      rw [h] at h'
+      cases h'
+    · rfl
+
+/-- `sumMap?` succeeds exactly when the axes are valid. -/
+theorem isSome_sumMap? (f : α → β) (a : NDArray α) (axis : Option (List Int)) (keepdims : Bool) :
+    (a.sumMap? f axis keepdims).isSome = (axisMask a.ndim axis).isSome := by
+  unfold sumMap?
+  split <;> simp_all
+
+/-- The shape of `sumMap`: that of the reduction along the axes. -/
+theorem shape_sumMap (f : α → β) (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    (a.sumMap f axis keepdims).shape = reduceShape m a.shape keepdims := by
+  rw [sumMap_eq_reduce f a h, shape_reduce]
+
+/-- The entry of `sumMap f` at `j`: NumPy's sum with a cast of the entries of the fiber of `j`
+converted by `f`: the runs of `runLength m a.shape` entries are cut into pieces of `bufferSize`
+entries, summed pairwise, and the sums are added in order to `0`. -/
+theorem getElem_sumMap (f : α → β) (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
+    (hj : InBounds j (a.sumMap f axis keepdims).shape) :
+    (a.sumMap f axis keepdims)[j] = sumRuns (runLength m a.shape) bufferSize
+      ((a.fiber m (length_axisMask h) (reduceKept m keepdims j)
+        (inBounds_reduceKept (shape_sumMap f a h keepdims ▸ hj))).toList.map f) := by
+  rw [getElem_of_eq (sumMap_eq_reduce f a h keepdims), getElem_reduce]
+
+end Sums
+
+/-- The shape of `sum`: that of the reduction along the axes. -/
+theorem shape_sum [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    (a.sum axis keepdims).shape = reduceShape m a.shape keepdims := by
+  rw [sum_eq_reduce a h, shape_reduce]
+
+/-- The entry of `sum` at `j`: NumPy's sum of the entries of the fiber of `j`. The runs of
+`runLength m a.shape` consecutive entries are summed pairwise (`pairwiseSum`), and the sums added in
+order to `0`; when `runLength m a.shape ≤ 1`, the entries are added one by one, from `0`. -/
+theorem getElem_sum [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
+    (hj : InBounds j (a.sum axis keepdims).shape) :
+    (a.sum axis keepdims)[j] = sumRuns (runLength m a.shape) (runLength m a.shape)
+      (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
+        (inBounds_reduceKept (shape_sum a h keepdims ▸ hj))).toList := by
+  rw [getElem_of_eq (sum_eq_reduce a h keepdims), getElem_reduce]
+
+theorem sum?_eq [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    a.sum? axis keepdims = some (a.sum axis keepdims) := by
+  unfold sum?
+  rw [h]
+
+/-- The code of `sum?` computes `sum?`. -/
+@[csimp] theorem sum?_eq_sumImpl? : @sum? = @sumImpl? := by
+  funext α _ _ _ _ a axis keepdims
+  unfold sum? sumImpl?
+  split
+  · rename_i m h
+    split
+    · rename_i m' h'
+      rw [h] at h'
+      cases h'
+      rw [sum_eq_reduce a h, reduceRuns_eq id (by simp)]
+      simp
+    · rename_i h'
+      rw [h] at h'
+      cases h'
+  · rename_i h
+    split
+    · rename_i m' h'
+      rw [h] at h'
+      cases h'
+    · rfl
+
+/-- `sum?` succeeds exactly when the axes are valid. -/
+theorem isSome_sum? [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α) (axis : Option (List Int))
+    (keepdims : Bool) : (a.sum? axis keepdims).isSome = (axisMask a.ndim axis).isSome := by
+  unfold sum?
+  split <;> simp_all
+
+/-- For an associative and commutative addition with identity `0`, from which the pairwise sums
+start, `sum` reduces each fiber with the sum of its entries from `0`, in row-major order. -/
+theorem sum_eq_reduceAxes_foldl [Add α] [Zero α] [PairwiseSumOps α]
+    (hassoc : ∀ a b c : α, a + b + c = a + (b + c)) (hcomm : ∀ a b : α, a + b = b + a)
+    (hzero : ∀ a : α, 0 + a = a) (hstart : (PairwiseSumOps.start : α) = 0) (a : NDArray α)
+    (axis : Option (List Int)) (keepdims : Bool) :
+    a.sum axis keepdims = a.reduceAxes (·.foldl (· + ·) 0) axis keepdims := by
+  unfold sum reduceAxesMask reduceAxes
+  split
+  · congr 1
+    funext x
+    dsimp only
+    rw [sumRuns_eq_foldl hassoc hcomm hzero hstart, foldl_eq, Array.foldl_toList]
+    rfl
+  · rfl
+
 
 /-! ### Sums and products in another type -/
 
@@ -1002,22 +1291,10 @@ theorem isSome_reduceAxesFoldMap? (op : β → β → β) (init : β) (f : α �
   unfold reduceAxesFoldMap?
   split <;> simp_all
 
-theorem sumMap_eq_reduceAxes [Add β] [Zero β] (f : α → β) (a : NDArray α)
-    (axis : Option (List Int)) (keepdims : Bool) :
-    a.sumMap f axis keepdims = a.reduceAxes (·.foldl (fun acc x => acc + f x) 0) axis keepdims :=
-  reduceAxesFold_eq ..
-
 theorem prodMap_eq_reduceAxes [Mul β] [One β] (f : α → β) (a : NDArray α)
     (axis : Option (List Int)) (keepdims : Bool) :
     a.prodMap f axis keepdims = a.reduceAxes (·.foldl (fun acc x => acc * f x) 1) axis keepdims :=
   reduceAxesFold_eq ..
-
-/-- `sumMap f` is the sum of the entries converted by `f`. -/
-theorem sumMap_eq_sum_map [Add β] [Zero β] (f : α → β) (a : NDArray α)
-    (axis : Option (List Int)) (keepdims : Bool) :
-    a.sumMap f axis keepdims = (a.map f).sum axis keepdims := by
-  rw [sumMap_eq_reduceAxes, sum_eq_reduceAxes, reduceAxes_map]
-  simp only [foldl_map]
 
 /-- `prodMap f` is the product of the entries converted by `f`. -/
 theorem prodMap_eq_prod_map [Mul β] [One β] (f : α → β) (a : NDArray α)
@@ -1025,15 +1302,6 @@ theorem prodMap_eq_prod_map [Mul β] [One β] (f : α → β) (a : NDArray α)
     a.prodMap f axis keepdims = (a.map f).prod axis keepdims := by
   rw [prodMap_eq_reduceAxes, prod_eq_reduceAxes, reduceAxes_map]
   simp only [foldl_map]
-
-theorem sumMap?_eq [Add β] [Zero β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
-    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
-    a.sumMap? f axis keepdims = some (a.sumMap f axis keepdims) := by
-  unfold sumMap? sumMap reduceAxesFold reduceAxesFoldMap?
-  split
-  · rfl
-  · rename_i h'
-    exact absurd (h.symm.trans h') (by simp)
 
 theorem prodMap?_eq [Mul β] [One β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
     {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
@@ -1044,36 +1312,11 @@ theorem prodMap?_eq [Mul β] [One β] (f : α → β) (a : NDArray α) {axis : O
   · rename_i h'
     exact absurd (h.symm.trans h') (by simp)
 
-/-- `sumMap?` succeeds exactly when the axes are valid. -/
-theorem isSome_sumMap? [Add β] [Zero β] (f : α → β) (a : NDArray α) (axis : Option (List Int))
-    (keepdims : Bool) : (a.sumMap? f axis keepdims).isSome = (axisMask a.ndim axis).isSome := by
-  unfold sumMap? reduceAxesFoldMap?
-  split <;> simp_all
-
 /-- `prodMap?` succeeds exactly when the axes are valid. -/
 theorem isSome_prodMap? [Mul β] [One β] (f : α → β) (a : NDArray α) (axis : Option (List Int))
     (keepdims : Bool) : (a.prodMap? f axis keepdims).isSome = (axisMask a.ndim axis).isSome := by
   unfold prodMap? reduceAxesFoldMap?
   split <;> simp_all
-
-/-- The shape of `sumMap`: that of the reduction along the axes. -/
-theorem shape_sumMap [Add β] [Zero β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
-    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
-    (a.sumMap f axis keepdims).shape = reduceShape m a.shape keepdims := by
-  rw [sumMap_eq_reduceAxes, reduceAxes_eq _ a h, shape_reduce]
-
-/-- The entry of `sumMap f` at `j`: the sum of the entries of the fiber of `j` converted by `f`,
-from `0` in row-major order. -/
-theorem getElem_sumMap [Add β] [Zero β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
-    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
-    (hj : InBounds j (a.sumMap f axis keepdims).shape) :
-    (a.sumMap f axis keepdims)[j] =
-      (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
-        (inBounds_reduceKept (shape_sumMap f a h keepdims ▸ hj))).toList.foldl
-        (fun acc x => acc + f x) 0 := by
-  rw [getElem_of_eq (sumMap_eq_reduceAxes f a axis keepdims),
-    getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
-  rfl
 
 /-- The shape of `prodMap`: that of the reduction along the axes. -/
 theorem shape_prodMap [Mul β] [One β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
@@ -1094,6 +1337,38 @@ theorem getElem_prodMap [Mul β] [One β] (f : α → β) (a : NDArray α) {axis
     getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
   rfl
 
+/-- `sumMap f` is the sum of the entries converted by `f` when NumPy's buffer holds the runs whole
+(`runLength m a.shape ≤ bufferSize`). -/
+theorem sumMap_eq_sum_map [Add β] [Zero β] [PairwiseSumOps β] (f : α → β) (a : NDArray α)
+    {axis : Option (List Int)} {m : List Bool} (h : axisMask a.ndim axis = some m)
+    (hL : runLength m a.shape ≤ bufferSize) (keepdims : Bool) :
+    a.sumMap f axis keepdims = (a.map f).sum axis keepdims := by
+  have h' : axisMask (a.map f).ndim axis = some m := h
+  apply NDArray.ext (by rw [shape_sumMap f a h, shape_sum (a.map f) h', shape_map])
+  intro j h1 h2
+  rw [getElem_sumMap f a h, getElem_sum (a.map f) h']
+  simp only [shape_map]
+  have hx : ∀ x : NDArray α, (x.map f).toList = x.toList.map f := by
+    intro x; simp [toList, toArray_map]
+  erw [fiber_map f a m (length_axisMask h)]
+  rw [hx]
+  generalize List.map f _ = l
+  unfold sumRuns
+  split
+  · rfl
+  · rename_i hL'
+    have e : (chunks (runLength m a.shape) l).flatMap (chunks bufferSize) =
+        (chunks (runLength m a.shape) l).flatMap (chunks (runLength m a.shape)) := by
+      rw [List.flatMap_def, List.flatMap_def]
+      congr 1
+      apply List.map_congr_left
+      intro c hc
+      have := length_le_of_mem_chunks (by lia) hc
+      by_cases hc' : c = []
+      · subst hc'; simp
+      · rw [chunks_of_length_le hc' (by lia), chunks_of_length_le hc' (by lia)]
+    rw [e]
+
 end Map
 
 /-- `all` reduces each fiber with `&&` from `true`. -/
@@ -1105,24 +1380,6 @@ theorem all_eq_reduceAxes (a : NDArray Bool) (axis : Option (List Int)) (keepdim
 theorem any_eq_reduceAxes (a : NDArray Bool) (axis : Option (List Int)) (keepdims : Bool) :
     a.any axis keepdims = a.reduceAxes (·.foldl (· || ·) false) axis keepdims :=
   reduceAxesFold_eq ..
-
-/-- The shape of `sum`: that of the reduction along the axes. -/
-theorem shape_sum [Add α] [Zero α] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
-    (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
-    (a.sum axis keepdims).shape = reduceShape m a.shape keepdims := by
-  rw [sum_eq_reduceAxes, reduceAxes_eq _ a h, shape_reduce]
-
-/-- The entry of `sum` at `j`: the sum of the entries of the fiber of `j`, from `0` in row-major
-order. -/
-theorem getElem_sum [Add α] [Zero α] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
-    (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
-    (hj : InBounds j (a.sum axis keepdims).shape) :
-    (a.sum axis keepdims)[j] =
-      (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
-        (inBounds_reduceKept (shape_sum a h keepdims ▸ hj))).toList.foldl (· + ·) 0 := by
-  rw [getElem_of_eq (sum_eq_reduceAxes a axis keepdims),
-    getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
-  rfl
 
 /-- The shape of `prod`: that of the reduction along the axes. -/
 theorem shape_prod [Mul α] [One α] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}

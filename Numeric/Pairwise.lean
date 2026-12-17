@@ -24,8 +24,9 @@ algorithm, and `python/test_pairwise_model.py` checks a model of it bit for bit 
   summed by `w` accumulators (`blockSum`); a longer run is split near its middle, at a multiple of
   `w`, and the sums of the two halves are added.
 * `PairwiseSumOps α` gives NumPy's parameters for the type `α`: `start = -0.0` for floating-point
-  numbers, and `w = 8` accumulators, or `4` for complex numbers. The other types sum from `0`
-  with 8 accumulators; their sums do not depend on the order.
+  numbers, and `w = 8` accumulators, or `4` for complex numbers (`Numeric.Complex`). The integer
+  types sum from `0` with 8 accumulators (`PairwiseSumOps.ofZero`); their sums do not depend on
+  the order.
 * `sumRuns L B l` is NumPy's sum of the entries `l` of a fiber whose inner loop runs over `L`
   consecutive entries, with a buffer of `B` entries.
 
@@ -56,14 +57,22 @@ class PairwiseSumOps (α : Type u) where
   accumulators : Nat
   accumulators_pos : 0 < accumulators
 
-/-- The types without their own instance, such as the integer types, sum from `0` with 8
-accumulators. NumPy adds integers one by one, but their sums do not depend on the order
-(`pairwiseSum_eq_foldl`). -/
-instance (priority := low) {α : Type u} [Zero α] : PairwiseSumOps α := ⟨0, 8, by decide⟩
+/-- The parameters that sum from `0` with 8 accumulators: those of the integer types. NumPy adds
+integers one by one, but their sums do not depend on the order (`pairwiseSum_eq_foldl`). -/
+@[reducible] def PairwiseSumOps.ofZero (α : Type u) [Zero α] : PairwiseSumOps α := ⟨0, 8, by decide⟩
 
 instance : PairwiseSumOps Float := ⟨-0.0, 8, by decide⟩
-
 instance : PairwiseSumOps Float32 := ⟨-0.0, 8, by decide⟩
+instance : PairwiseSumOps Nat := .ofZero Nat
+instance : PairwiseSumOps Int := .ofZero Int
+instance : PairwiseSumOps Int8 := .ofZero Int8
+instance : PairwiseSumOps Int16 := .ofZero Int16
+instance : PairwiseSumOps Int32 := .ofZero Int32
+instance : PairwiseSumOps Int64 := .ofZero Int64
+instance : PairwiseSumOps UInt8 := .ofZero UInt8
+instance : PairwiseSumOps UInt16 := .ofZero UInt16
+instance : PairwiseSumOps UInt32 := .ofZero UInt32
+instance : PairwiseSumOps UInt64 := .ofZero UInt64
 
 /-! ### Specification -/
 
