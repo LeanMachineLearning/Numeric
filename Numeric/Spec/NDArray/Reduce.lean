@@ -17,6 +17,14 @@ import all Numeric.NDArray.Manipulation
 The theorems about the definitions of `Numeric.NDArray.Reduce`: the shapes and the entries of their
 results, when they succeed, and their other properties. The definitions, and the lemmas
 their code needs, are in `Numeric.NDArray.Reduce`.
+
+* `shape_reduce`, `getElem_reduce`: the entry of a reduction at `j` is the function of the fiber of
+  `j`; `reduceAxes_eq`, `reduceFold_eq`, `reduceFoldFirst_eq` reduce the other forms to it.
+* `sum`, `prod`, `all`, `any`: `shape_sum`, `getElem_sum` (the sum of the fiber from `0` in
+  row-major order), `shape_prod`, `getElem_prod`, `shape_all`, `getElem_all` (all the entries of the
+  fiber are true), `shape_any`, `getElem_any`.
+* With a conversion (`dtype`): `shape_sumMap`, `getElem_sumMap`, `shape_prodMap`, `getElem_prodMap`,
+  `sumMap?_eq`, `isSome_sumMap?`, `sumMap_eq_sum_map`, and the same for products.
 -/
 
 public section
@@ -651,6 +659,7 @@ theorem reduceAxes_eq (φ : NDArray α → β) (a : NDArray α) {axis : Option (
     rw [h] at h'
     cases h'
 
+/-- Without axes, the reduction is along all of them. -/
 theorem axisMask_none (n : Nat) : axisMask n none = some (List.replicate n true) := by rfl
 
 /-- A reduction over all axes, without `keepdims`, is the 0-dimensional array of `φ a`. -/
@@ -922,6 +931,7 @@ theorem reduceFoldFirst_eq (f : α → α → α) (init : α) (a : NDArray α) (
     · unfold reduce
       simp only [h, Bool.false_eq_true, ↓reduceIte]
 
+/-- `reduceAxesFold` reduces each fiber with a fold of its entries in row-major order. -/
 theorem reduceAxesFold_eq (op : β → α → β) (init : β) (a : NDArray α) (axis : Option (List Int))
     (keepdims : Bool) :
     a.reduceAxesFold op init axis keepdims = a.reduceAxes (·.foldl op init) axis keepdims := by
@@ -930,10 +940,12 @@ theorem reduceAxesFold_eq (op : β → α → β) (init : β) (a : NDArray α) (
   · rw [reduceFold_eq]
   · rfl
 
+/-- `sum` reduces each fiber with the sum of its entries from `0`, in row-major order. -/
 theorem sum_eq_reduceAxes [Add α] [Zero α] (a : NDArray α) (axis : Option (List Int))
     (keepdims : Bool) : a.sum axis keepdims = a.reduceAxes (·.foldl (· + ·) 0) axis keepdims :=
   reduceAxesFold_eq ..
 
+/-- `prod` reduces each fiber with the product of its entries from `1`, in row-major order. -/
 theorem prod_eq_reduceAxes [Mul α] [One α] (a : NDArray α) (axis : Option (List Int))
     (keepdims : Bool) : a.prod axis keepdims = a.reduceAxes (·.foldl (· * ·) 1) axis keepdims :=
   reduceAxesFold_eq ..
@@ -1065,6 +1077,7 @@ theorem isSome_prodMap? [Mul β] [One β] (f : α → β) (a : NDArray α) (axis
   unfold prodMap? reduceAxesFoldMap?
   split <;> simp_all
 
+/-- The shape of `sumMap`: that of the reduction along the axes. -/
 theorem shape_sumMap [Add β] [Zero β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
     {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
     (a.sumMap f axis keepdims).shape = reduceShape m a.shape keepdims := by
@@ -1083,6 +1096,7 @@ theorem getElem_sumMap [Add β] [Zero β] (f : α → β) (a : NDArray α) {axis
     getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
   rfl
 
+/-- The shape of `prodMap`: that of the reduction along the axes. -/
 theorem shape_prodMap [Mul β] [One β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
     {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
     (a.prodMap f axis keepdims).shape = reduceShape m a.shape keepdims := by
@@ -1103,13 +1117,97 @@ theorem getElem_prodMap [Mul β] [One β] (f : α → β) (a : NDArray α) {axis
 
 end Map
 
+/-- `all` reduces each fiber with `&&` from `true`. -/
 theorem all_eq_reduceAxes (a : NDArray Bool) (axis : Option (List Int)) (keepdims : Bool) :
     a.all axis keepdims = a.reduceAxes (·.foldl (· && ·) true) axis keepdims :=
   reduceAxesFold_eq ..
 
+/-- `any` reduces each fiber with `||` from `false`. -/
 theorem any_eq_reduceAxes (a : NDArray Bool) (axis : Option (List Int)) (keepdims : Bool) :
     a.any axis keepdims = a.reduceAxes (·.foldl (· || ·) false) axis keepdims :=
   reduceAxesFold_eq ..
+
+/-- The shape of `sum`: that of the reduction along the axes. -/
+theorem shape_sum [Add α] [Zero α] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
+    (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    (a.sum axis keepdims).shape = reduceShape m a.shape keepdims := by
+  rw [sum_eq_reduceAxes, reduceAxes_eq _ a h, shape_reduce]
+
+/-- The entry of `sum` at `j`: the sum of the entries of the fiber of `j`, from `0` in row-major
+order. -/
+theorem getElem_sum [Add α] [Zero α] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
+    (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
+    (hj : InBounds j (a.sum axis keepdims).shape) :
+    (a.sum axis keepdims)[j] =
+      (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
+        (inBounds_reduceKept (shape_sum a h keepdims ▸ hj))).toList.foldl (· + ·) 0 := by
+  rw [getElem_of_eq (sum_eq_reduceAxes a axis keepdims),
+    getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
+  rfl
+
+/-- The shape of `prod`: that of the reduction along the axes. -/
+theorem shape_prod [Mul α] [One α] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
+    (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    (a.prod axis keepdims).shape = reduceShape m a.shape keepdims := by
+  rw [prod_eq_reduceAxes, reduceAxes_eq _ a h, shape_reduce]
+
+/-- The entry of `prod` at `j`: the product of the entries of the fiber of `j`, from `1` in
+row-major order. -/
+theorem getElem_prod [Mul α] [One α] (a : NDArray α) {axis : Option (List Int)} {m : List Bool}
+    (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
+    (hj : InBounds j (a.prod axis keepdims).shape) :
+    (a.prod axis keepdims)[j] =
+      (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
+        (inBounds_reduceKept (shape_prod a h keepdims ▸ hj))).toList.foldl (· * ·) 1 := by
+  rw [getElem_of_eq (prod_eq_reduceAxes a axis keepdims),
+    getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
+  rfl
+
+/-- Folding with `&&` tests whether all the entries are true. -/
+theorem foldl_and_eq_all (l : List Bool) (b : Bool) : l.foldl (· && ·) b = (b && l.all id) := by
+  induction l generalizing b with
+  | nil => simp
+  | cons x l ih => simp [ih, Bool.and_assoc]
+
+/-- Folding with `||` tests whether some entry is true. -/
+theorem foldl_or_eq_any (l : List Bool) (b : Bool) : l.foldl (· || ·) b = (b || l.any id) := by
+  induction l generalizing b with
+  | nil => simp
+  | cons x l ih => simp [ih, Bool.or_assoc]
+
+/-- The shape of `all`: that of the reduction along the axes. -/
+theorem shape_all (a : NDArray Bool) {axis : Option (List Int)} {m : List Bool}
+    (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    (a.all axis keepdims).shape = reduceShape m a.shape keepdims := by
+  rw [all_eq_reduceAxes, reduceAxes_eq _ a h, shape_reduce]
+
+/-- The entry of `all` at `j` is true exactly when all the entries of the fiber of `j` are true. -/
+theorem getElem_all (a : NDArray Bool) {axis : Option (List Int)} {m : List Bool}
+    (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
+    (hj : InBounds j (a.all axis keepdims).shape) :
+    (a.all axis keepdims)[j] = (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
+      (inBounds_reduceKept (shape_all a h keepdims ▸ hj))).toList.all id := by
+  rw [getElem_of_eq (all_eq_reduceAxes a axis keepdims),
+    getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
+  rw [foldl_and_eq_all, Bool.true_and]
+  rfl
+
+/-- The shape of `any`: that of the reduction along the axes. -/
+theorem shape_any (a : NDArray Bool) {axis : Option (List Int)} {m : List Bool}
+    (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    (a.any axis keepdims).shape = reduceShape m a.shape keepdims := by
+  rw [any_eq_reduceAxes, reduceAxes_eq _ a h, shape_reduce]
+
+/-- The entry of `any` at `j` is true exactly when some entry of the fiber of `j` is true. -/
+theorem getElem_any (a : NDArray Bool) {axis : Option (List Int)} {m : List Bool}
+    (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
+    (hj : InBounds j (a.any axis keepdims).shape) :
+    (a.any axis keepdims)[j] = (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
+      (inBounds_reduceKept (shape_any a h keepdims ▸ hj))).toList.any id := by
+  rw [getElem_of_eq (any_eq_reduceAxes a axis keepdims),
+    getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
+  rw [foldl_or_eq_any, Bool.false_or]
+  rfl
 
 end NDArray
 
