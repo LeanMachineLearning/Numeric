@@ -653,6 +653,50 @@ multiplied from `1`, in row-major order (`prod_eq_reduceAxes`). -/
     (keepdims : Bool := false) : NDArray α :=
   a.reduceAxesFold (· * ·) 1 axis keepdims
 
+/-! ### Sums and products in another type
+
+NumPy's `sum` and `prod` take a `dtype` argument: the type of the result, in which the entries are
+accumulated. Each entry is converted to it, then added (multiplied) to the running value. By
+default NumPy accumulates booleans and the signed integer types of at most 32 bits in `int64`, and
+the unsigned ones in `uint64`, so that their sums do not wrap around as quickly (`Numeric.AnyReduce`).
+`sumMap f` sums the entries converted by `f`, in the order of `sum`: it is `(a.map f).sum`
+(`sumMap_eq_sum_map`), computed by the same kernels without building `a.map f`. -/
+
+/-- `reduceFold` along the axes `axis` (all of them if `none`) of the entries converted by `f`: each
+fiber is folded with `op` from `init`, each entry being converted by `f` before it is combined. Returns
+`none` if an axis is out of range or repeated. -/
+@[specialize] def reduceAxesFoldMap? (op : β → β → β) (init : β) (f : α → β) (a : NDArray α)
+    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
+  match h : axisMask a.ndim axis with
+  | some m => some (a.reduceFold (fun acc x => op acc (f x)) init m (length_axisMask h) keepdims)
+  | none => none
+
+/-- The sum of the entries converted by `f`, along the axes `axis` (all of them if `none`): each
+fiber is summed from `0`, in row-major order, after converting each entry by `f`
+(`sumMap_eq_sum_map`, `sumMap_eq_reduceAxes`). This is NumPy's `sum` with `dtype`, where `f` is the
+cast to the `dtype`. Panics if an axis is out of range or repeated. -/
+@[specialize] def sumMap [Add β] [Zero β] (f : α → β) (a : NDArray α)
+    (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
+  a.reduceAxesFold (fun acc x => acc + f x) 0 axis keepdims
+
+/-- `sumMap`, or `none` if an axis is out of range or repeated. -/
+@[specialize] def sumMap? [Add β] [Zero β] (f : α → β) (a : NDArray α)
+    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
+  a.reduceAxesFoldMap? (· + ·) 0 f axis keepdims
+
+/-- The product of the entries converted by `f`, along the axes `axis` (all of them if `none`):
+each fiber is multiplied from `1`, in row-major order, after converting each entry by `f`
+(`prodMap_eq_prod_map`, `prodMap_eq_reduceAxes`). This is NumPy's `prod` with `dtype`, where `f`
+is the cast to the `dtype`. Panics if an axis is out of range or repeated. -/
+@[specialize] def prodMap [Mul β] [One β] (f : α → β) (a : NDArray α)
+    (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
+  a.reduceAxesFold (fun acc x => acc * f x) 1 axis keepdims
+
+/-- `prodMap`, or `none` if an axis is out of range or repeated. -/
+@[specialize] def prodMap? [Mul β] [One β] (f : α → β) (a : NDArray α)
+    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray β) :=
+  a.reduceAxesFoldMap? (· * ·) 1 f axis keepdims
+
 /-- Whether all entries along the axes `axis` (all of them if `none`) are true: each fiber is
 folded with `&&` from `true` (`all_eq_reduceAxes`). -/
 def all (a : NDArray Bool) (axis : Option (List Int) := none) (keepdims : Bool := false) :

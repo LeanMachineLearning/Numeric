@@ -29,10 +29,12 @@ public import Numeric.DType
 public import Numeric.Promotion
 public import Numeric.Cast
 public import Numeric.AnyArith
+public import Numeric.AnyReduce
 public import Numeric.IO.Npy
 public import Numeric.Format
 public import Numeric.Notation
 public import Numeric.Spec.AnyArith
+public import Numeric.Spec.AnyReduce
 public import Numeric.Spec.Cast
 public import Numeric.Spec.Complex
 public import Numeric.Spec.DType

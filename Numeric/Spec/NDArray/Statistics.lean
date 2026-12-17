@@ -1160,6 +1160,122 @@ theorem cumulative?_eq (f : α → α → α) (init : α) (a : NDArray α) {axis
     simp only [hk', ↓reduceDIte, Option.some.injEq]
     congr 1 <;> simp [e]
 
+theorem ndim_atLeast1d (a : NDArray α) : a.atLeast1d.ndim = Nat.max a.ndim 1 := by
+  unfold atLeast1d
+  split
+  · rename_i h
+    simp only [ndim] at h ⊢
+    unfold Nat.max
+    simp [h]
+  · rename_i h
+    simp only [ndim] at h ⊢
+    unfold Nat.max
+    rw [Nat.max_def]
+    split <;> lia
+
+theorem lt_of_cumulativeAxis? {n : Nat} {axis : Option Int} {k : Nat}
+    (h : cumulativeAxis? n axis = some k) (hn : 1 ≤ n) : k < n := by
+  unfold cumulativeAxis? at h
+  split at h
+  · split at h
+    · cases h; lia
+    · cases h
+  · have := normalizeAxis_lt h
+    unfold Nat.max at this
+    rw [Nat.max_def] at this
+    split at this <;> lia
+
+/-- `cumulative?` succeeds exactly when the axis is valid for the array, counted as a 1-dimensional
+array if it is 0-dimensional. -/
+theorem isSome_cumulative? (f : α → α → α) (init : α) (a : NDArray α) (axis : Option Int)
+    (includeInitial : Bool) :
+    (a.cumulative? f init axis includeInitial).isSome =
+      (cumulativeAxis? (Nat.max a.ndim 1) axis).isSome := by
+  unfold cumulative?
+  rw [← ndim_atLeast1d]
+  split
+  · rename_i h
+    simp [h]
+  · rename_i k h
+    have hk := lt_of_cumulativeAxis? h (by rw [ndim_atLeast1d]; unfold Nat.max; rw [Nat.max_def]; split <;> lia)
+    simp [hk, h]
+
+/-! ### Cumulative sums and products in another type -/
+
+/-- The lines of `a.map f` are the lines of `a`, mapped by `f`. -/
+theorem line_map (f : α → β) (a : NDArray α) (k : Nat) (hk : k < a.ndim) (j : List Nat)
+    (hj : InBounds j (a.shape.set k 1)) :
+    (a.map f).line k hk j hj = (a.line k hk j hj).map f := by
+  simp only [line, List.map_ofFn, Function.comp_def, getElem_map]
+  rfl
+
+@[simp] theorem shape_cumulativeSumMap [Add β] [Zero β] (f : α → β) (a : NDArray α) (k : Nat)
+    (hk : k < a.ndim) (includeInitial : Bool) :
+    (a.cumulativeSumMap f k hk includeInitial).shape = cumulativeShape a.shape k hk includeInitial :=
+  shape_cumulative ..
+
+/-- The entry of `cumulativeSumMap f` at `j` is the sum of the entries, converted by `f`, of the line
+through `j` along `k` up to `j[k]` (below `j[k]` with `includeInitial`), from the first one. -/
+theorem getElem_cumulativeSumMap [Add β] [Zero β] (f : α → β) (a : NDArray α) (k : Nat)
+    (hk : k < a.ndim) (includeInitial : Bool) (j : List Nat)
+    (hj : InBounds j (a.cumulativeSumMap f k hk includeInitial).shape) :
+    (a.cumulativeSumMap f k hk includeInitial)[j] =
+      foldFirstList (· + ·) 0
+        (((a.line k hk (j.set k 0) (inBounds_set_zero_of_cumulativeShape (show InBounds j (cumulativeShape a.shape k hk includeInitial) by simpa using hj))).map f).take
+          (j[k]'(lt_length_of_inBounds_set hk (show InBounds j (cumulativeShape a.shape k hk includeInitial) by simpa using hj)) + if includeInitial then 0 else 1)) := by
+  have hk' : k < (a.map f).ndim := hk
+  refine (getElem_cumulativeSum (a.map f) k hk' includeInitial j hj).trans ?_
+  congr 2
+  exact line_map f a k hk _ _
+
+@[simp] theorem shape_cumulativeProdMap [Mul β] [One β] (f : α → β) (a : NDArray α) (k : Nat)
+    (hk : k < a.ndim) (includeInitial : Bool) :
+    (a.cumulativeProdMap f k hk includeInitial).shape = cumulativeShape a.shape k hk includeInitial :=
+  shape_cumulative ..
+
+/-- The entry of `cumulativeProdMap f` at `j` is the product of the entries, converted by `f`, of
+the line through `j` along `k` up to `j[k]` (below `j[k]` with `includeInitial`), from the first
+one. -/
+theorem getElem_cumulativeProdMap [Mul β] [One β] (f : α → β) (a : NDArray α) (k : Nat)
+    (hk : k < a.ndim) (includeInitial : Bool) (j : List Nat)
+    (hj : InBounds j (a.cumulativeProdMap f k hk includeInitial).shape) :
+    (a.cumulativeProdMap f k hk includeInitial)[j] =
+      foldFirstList (· * ·) 1
+        (((a.line k hk (j.set k 0) (inBounds_set_zero_of_cumulativeShape (show InBounds j (cumulativeShape a.shape k hk includeInitial) by simpa using hj))).map f).take
+          (j[k]'(lt_length_of_inBounds_set hk (show InBounds j (cumulativeShape a.shape k hk includeInitial) by simpa using hj)) + if includeInitial then 0 else 1)) := by
+  have hk' : k < (a.map f).ndim := hk
+  refine (getElem_cumulativeProd (a.map f) k hk' includeInitial j hj).trans ?_
+  congr 2
+  exact line_map f a k hk _ _
+
+/-- `cumulativeSumMap?` is the cumulative sum of `a.map f`. -/
+theorem cumulativeSumMap?_eq_cumulativeSum? [Add β] [Zero β] (f : α → β) (a : NDArray α)
+    (axis : Option Int) (includeInitial : Bool) :
+    a.cumulativeSumMap? f axis includeInitial = (a.map f).cumulativeSum? axis includeInitial := by
+  rfl
+
+/-- `cumulativeProdMap?` is the cumulative product of `a.map f`. -/
+theorem cumulativeProdMap?_eq_cumulativeProd? [Mul β] [One β] (f : α → β) (a : NDArray α)
+    (axis : Option Int) (includeInitial : Bool) :
+    a.cumulativeProdMap? f axis includeInitial = (a.map f).cumulativeProd? axis includeInitial := by
+  rfl
+
+/-- On an array with an axis, `cumulativeSumMap?` succeeds exactly when the axis is valid, and is
+then `cumulativeSumMap`. -/
+theorem cumulativeSumMap?_eq [Add β] [Zero β] (f : α → β) (a : NDArray α) {axis : Option Int}
+    {k : Nat} (h : cumulativeAxis? a.ndim axis = some k) (hk : k < a.ndim)
+    (includeInitial : Bool) :
+    a.cumulativeSumMap? f axis includeInitial = some (a.cumulativeSumMap f k hk includeInitial) :=
+  cumulative?_eq (a := a.map f) _ _ h hk includeInitial
+
+/-- On an array with an axis, `cumulativeProdMap?` succeeds exactly when the axis is valid, and is
+then `cumulativeProdMap`. -/
+theorem cumulativeProdMap?_eq [Mul β] [One β] (f : α → β) (a : NDArray α) {axis : Option Int}
+    {k : Nat} (h : cumulativeAxis? a.ndim axis = some k) (hk : k < a.ndim)
+    (includeInitial : Bool) :
+    a.cumulativeProdMap? f axis includeInitial = some (a.cumulativeProdMap f k hk includeInitial) :=
+  cumulative?_eq (a := a.map f) _ _ h hk includeInitial
+
 end NDArray
 
 end Numeric

@@ -161,6 +161,343 @@ theorem searchsorted?_eq [SortOrder α] {x1 : NDArray α} (h : x1.ndim = 1) (x2 
 
 end NDArray
 
+/-! ### NumPy's binary search, and `searchsorted` with a sorter -/
+
+section NumPySearch
+
+variable {α : Type u}
+
+/-- When every position it reads can be read, `searchLoop?` succeeds with `searchLoop`. -/
+theorem searchLoop?_eq_some (get : Nat → Option α) (g : Nat → α) (q : α → Bool) (len : Nat) :
+    ∀ (base : Nat), 1 ≤ len → (∀ i < base + len, get i = some (g i)) →
+      searchLoop? get q base len = some (searchLoop g q base len) := by
+  induction len using Nat.strongRecOn with
+  | _ len ih =>
+    intro base hlen hget
+    rw [searchLoop?, searchLoop]
+    split
+    · rw [hget base (by lia)]
+      rfl
+    · rw [hget (base + len / 2) (by lia)]
+      simp only
+      split
+      · exact ih (len - len / 2) (by lia) _ (by lia) fun i hi => hget i (by lia)
+      · exact ih (len - len / 2) (by lia) _ (by lia) fun i hi => hget i (by lia)
+
+/-- The invariant of NumPy's binary search on entries `g 0, …, g (n - 1)` on which `q` holds on a
+prefix: the insertion position stays in `[base, base + len]`. The result is the length of the
+prefix. -/
+theorem searchLoop_spec (g : Nat → α) (q : α → Bool) (n : Nat)
+    (hq : ∀ i k, i ≤ k → k < n → q (g k) → q (g i)) (len : Nat) :
+    ∀ (base : Nat), 1 ≤ len → base + len ≤ n → (∀ i < base, q (g i)) →
+      (∀ i, base + len ≤ i → i < n → q (g i) = false) →
+      searchLoop g q base len ≤ n ∧ (∀ i < searchLoop g q base len, q (g i)) ∧
+        (∀ i, searchLoop g q base len ≤ i → i < n → q (g i) = false) := by
+  induction len using Nat.strongRecOn with
+  | _ len ih =>
+    intro base hlen hbl hlo hhi
+    rw [searchLoop]
+    split
+    · have hl : len = 1 := by lia
+      subst hl
+      split
+      · rename_i hb
+        refine ⟨by lia, fun i hi => ?_, fun i hi hin => hhi i (by lia) hin⟩
+        rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with hi | rfl
+        · exact hlo i hi
+        · exact hb
+      · rename_i hb
+        refine ⟨by lia, hlo, fun i hi hin => ?_⟩
+        rcases Nat.lt_or_eq_of_le hi with hi | rfl
+        · exact hhi i (by lia) hin
+        · simpa using hb
+    · rename_i hlen'
+      dsimp only
+      split
+      · rename_i hm
+        exact ih (len - len / 2) (by lia) _ (by lia) (by lia)
+          (fun i hi => hq i (base + len / 2) (by lia) (by lia) hm)
+          (fun i hi hin => hhi i (by lia) hin)
+      · rename_i hm
+        refine ih (len - len / 2) (by lia) _ (by lia) (by lia) hlo fun i hi hin => ?_
+        cases hqi : q (g i)
+        · rfl
+        · exact absurd (hq (base + len / 2) i (by lia) hin hqi) hm
+
+/-- When every position can be read and `q` holds on a prefix of the entries, NumPy's binary search
+finds the number of entries for which `q` holds. -/
+theorem numpySearch?_eq_countP {n : Nat} {get : Nat → Option α} (g : Nat → α) (q : α → Bool)
+    (hget : ∀ i < n, get i = some (g i)) (hq : ∀ i k, i ≤ k → k < n → q (g k) → q (g i)) :
+    numpySearch? n get q = some ((List.ofFn fun i : Fin n => g i).countP q) := by
+  unfold numpySearch?
+  split
+  · rename_i h
+    subst h
+    simp
+  · rename_i h
+    rw [searchLoop?_eq_some get g q n 0 (by lia) (by simpa using hget)]
+    obtain ⟨h1, h2, h3⟩ := searchLoop_spec g q n hq n 0 (by lia) (by lia) (by simp)
+      (fun i hi hin => by lia)
+    congr 1
+    refine (countP_eq_of_prefix (by simpa using h1) (fun k hk hkr => ?_)
+      (fun k hk hrk => ?_)).symm
+    · simpa using h2 k hkr
+    · simpa using h3 k hrk (by simpa using hk)
+
+end NumPySearch
+
+namespace NDArray
+
+variable {α : Type u} [Storage α]
+
+theorem sortedEntry?_eq_some {x1 : NDArray α} {sorter : NDArray Nat} {x0 : α}
+    (hvalid : ∀ i (h : i < sorter.toArray.size), sorter.toArray[i] < x1.toArray.size) {i : Nat}
+    (hi : i < sorter.toArray.size) :
+    sortedEntry? x1.toArray sorter.toArray i = some (x1.sortedEntryD sorter x0 i) := by
+  have hi' : i < Storage.size sorter.buf := by rw [Storage.size_eq]; exact hi
+  have hs := hvalid i hi
+  have hs' : Storage.get sorter.buf i hi' < Storage.size x1.buf := by
+    rw [Storage.size_eq, Storage.get_eq]; exact hs
+  simp only [sortedEntry?, sortedEntryD, hi', ↓reduceDIte, hs', getElem?_pos sorter.toArray i hi]
+  rw [getElem?_pos x1.toArray _ hs]
+  simp [toArray]
+
+/-- The predicate of the entries before which `v` goes: those below it (`right = false`), or not
+above it (`right = true`). -/
+@[expose] def searchPred (le : α → α → Bool) (right : Bool) (v e : α) : Bool :=
+  if right then le e v else !le v e
+
+/-- `searchsortedSorterBy?` when `sorter` and `x1` have the same number of entries: it succeeds
+when NumPy's binary search reads only valid positions, for every entry of `x2` (and NumPy's first
+position, the middle one, is valid), with the results of the searches. -/
+theorem searchsortedSorterBy?_eq (le : α → α → Bool) (x1 x2 : NDArray α) (sorter : NDArray Nat)
+    (right : Bool) (hsz : sorter.toArray.size = x1.toArray.size) :
+    searchsortedSorterBy? le x1 x2 sorter right =
+      if ((x1.toArray.size == 0 ||
+          (sortedEntry? x1.toArray sorter.toArray (x1.toArray.size / 2)).isSome) &&
+          x2.toArray.all fun v => (numpySearch? x1.toArray.size (sortedEntry? x1.toArray sorter.toArray)
+            (searchPred le right v)).isSome) then
+        some (x2.map fun v => (numpySearch? x1.toArray.size (sortedEntry? x1.toArray sorter.toArray)
+          (searchPred le right v)).getD 0)
+      else none := by
+  have hn : Storage.size x1.buf = x1.toArray.size := Storage.size_eq _
+  have hsz' : Storage.size sorter.buf = Storage.size x1.buf := by
+    rw [hn, Storage.size_eq]; exact hsz
+  unfold searchsortedSorterBy?
+  dsimp only
+  simp only [hsz', ne_eq, not_true_eq_false, ↓reduceIte]
+  by_cases h0 : Storage.size x1.buf = 0
+  · have h0' : x1.toArray.size = 0 := by rw [← hn]; exact h0
+    have hcond : ((x1.toArray.size == 0 ||
+        (sortedEntry? x1.toArray sorter.toArray (x1.toArray.size / 2)).isSome) &&
+        x2.toArray.all fun v => (numpySearch? x1.toArray.size
+          (sortedEntry? x1.toArray sorter.toArray) (searchPred le right v)).isSome) = true := by
+      simp only [h0', beq_self_eq_true, Bool.true_or, Bool.true_and]
+      exact Array.all_eq_true.2 fun _ _ => by simp [numpySearch?]
+    rw [hcond]
+    simp only [h0, ↓reduceDIte, ↓reduceIte, Option.some.injEq]
+    congr 1
+    funext v
+    simp [h0', numpySearch?]
+  · have h0' : ¬ x1.toArray.size = 0 := by rw [← hn]; exact h0
+    simp only [h0, ↓reduceDIte]
+    by_cases hall : (sorter.toArray.all fun x => decide (x < Storage.size x1.buf)) = true
+    · have hvalid : ∀ i (h : i < sorter.toArray.size), sorter.toArray[i] < x1.toArray.size := by
+        intro i hi
+        have := Array.all_eq_true.1 hall i hi
+        simpa [hn] using this
+      have hget := fun i (hi : i < x1.toArray.size) => sortedEntry?_eq_some
+        (x0 := Storage.get x1.buf 0 (by lia)) hvalid (i := i) (by lia)
+      have hs : ∀ v, numpySearch? x1.toArray.size (sortedEntry? x1.toArray sorter.toArray)
+          (searchPred le right v) = some (searchLoop (x1.sortedEntryD sorter
+            (Storage.get x1.buf 0 (by lia))) (searchPred le right v) 0 x1.toArray.size) := by
+        intro v
+        unfold numpySearch?
+        simp only [h0', ↓reduceIte]
+        exact searchLoop?_eq_some _ _ _ _ 0 (by lia) fun i hi => hget i (by lia)
+      have hmid := hget (x1.toArray.size / 2) (by lia)
+      have hcond : ((x1.toArray.size == 0 ||
+          (sortedEntry? x1.toArray sorter.toArray (x1.toArray.size / 2)).isSome) &&
+          x2.toArray.all fun v => (numpySearch? x1.toArray.size
+            (sortedEntry? x1.toArray sorter.toArray) (searchPred le right v)).isSome) = true := by
+        simp only [hmid, Option.isSome_some, Bool.or_true, Bool.true_and]
+        exact Array.all_eq_true.2 fun _ _ => by simp only [hs, Option.isSome_some]
+      rw [hcond]
+      simp only [hall, ↓reduceIte]
+      simp only [hs, Option.getD_some, hn]
+      cases right <;> rfl
+    · simp only [hall, Bool.false_eq_true, ↓reduceIte]
+      have hb : (x1.toArray.size == 0) = false := by rw [beq_eq_false_iff_ne]; exact h0'
+      simp only [hn, hb, Bool.false_or]
+      rfl
+
+theorem shape_searchsortedSorterBy? (le : α → α → Bool) {x1 x2 : NDArray α} {sorter : NDArray Nat}
+    {right : Bool} {r : NDArray Nat} (h : searchsortedSorterBy? le x1 x2 sorter right = some r) :
+    r.shape = x2.shape := by
+  by_cases hsz : sorter.toArray.size = x1.toArray.size
+  · rw [searchsortedSorterBy?_eq le x1 x2 sorter right hsz] at h
+    split at h
+    · cases h; rfl
+    · cases h
+  · have hsz' : Storage.size sorter.buf ≠ Storage.size x1.buf := by
+      rw [Storage.size_eq, Storage.size_eq]; exact hsz
+    simp [searchsortedSorterBy?, hsz'] at h
+
+/-- `searchsortedSorterBy?` succeeds exactly when `sorter` and `x1` have the same number of entries
+and NumPy's binary search reads only valid positions: for every entry of `x2`, and the middle
+position, which NumPy reads first even when `x2` is empty. -/
+theorem isSome_searchsortedSorterBy?_iff (le : α → α → Bool) (x1 x2 : NDArray α)
+    (sorter : NDArray Nat) (right : Bool) :
+    (searchsortedSorterBy? le x1 x2 sorter right).isSome ↔
+      sorter.toArray.size = x1.toArray.size ∧
+        (x1.toArray.size = 0 ∨
+          (sortedEntry? x1.toArray sorter.toArray (x1.toArray.size / 2)).isSome) ∧
+        ∀ j (hj : InBounds j x2.shape), (numpySearch? x1.toArray.size
+          (sortedEntry? x1.toArray sorter.toArray) (searchPred le right x2[j])).isSome := by
+  by_cases hsz : sorter.toArray.size = x1.toArray.size
+  · rw [searchsortedSorterBy?_eq le x1 x2 sorter right hsz]
+    have hx2 : (x2.toArray.all fun v => (numpySearch? x1.toArray.size
+          (sortedEntry? x1.toArray sorter.toArray) (searchPred le right v)).isSome) = true ↔
+        ∀ j (hj : InBounds j x2.shape), (numpySearch? x1.toArray.size
+          (sortedEntry? x1.toArray sorter.toArray) (searchPred le right x2[j])).isSome := by
+      rw [Array.all_eq_true]
+      constructor
+      · intro h j hj
+        have := h (flatIndex x2.shape j) (by simpa using flatIndex_lt hj)
+        rwa [← getElem_eq_toArray x2 j hj] at this
+      · intro h k hk
+        have hk' : k < x2.shape.size := by simpa using hk
+        have := h _ (inBounds_unflattenIndex hk')
+        rwa [← getElem_toArray x2 k hk] at this
+    split
+    · rename_i hc
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
+      simp only [Option.isSome_some, true_iff]
+      exact ⟨hsz, hc.1, hx2.1 hc.2⟩
+    · rename_i hc
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
+      simp only [Option.isSome_none, Bool.false_eq_true, false_iff, not_and]
+      intro _ h1 h2
+      exact hc ⟨h1, hx2.2 h2⟩
+  · have hsz' : Storage.size sorter.buf ≠ Storage.size x1.buf := by
+      rw [Storage.size_eq, Storage.size_eq]; exact hsz
+    have : searchsortedSorterBy? le x1 x2 sorter right = none := by
+      unfold searchsortedSorterBy?
+      simp [hsz']
+    rw [this]
+    simp only [Option.isSome_none, Bool.false_eq_true, false_iff, not_and]
+    intro h
+    exact absurd h hsz
+
+/-- Each entry of `searchsortedSorterBy?` is the result of NumPy's binary search for the entry of
+`x2` among the entries of `x1` in the order of `sorter` (`sortedEntry?`): the number of entries
+before which it goes, when they are sorted (`searchsortedSorterBy?_eq_countP`). -/
+theorem getElem_searchsortedSorterBy? (le : α → α → Bool) {x1 x2 : NDArray α} {sorter : NDArray Nat}
+    {right : Bool} {r : NDArray Nat} (h : searchsortedSorterBy? le x1 x2 sorter right = some r)
+    (j : List Nat) (hj : InBounds j r.shape) :
+    numpySearch? x1.toArray.size (sortedEntry? x1.toArray sorter.toArray)
+      (searchPred le right (x2[j]'(shape_searchsortedSorterBy? le h ▸ hj))) = some r[j] := by
+  have hj2 : InBounds j x2.shape := shape_searchsortedSorterBy? le h ▸ hj
+  have hsome := (isSome_searchsortedSorterBy?_iff le x1 x2 sorter right).1 (by simp [h])
+  rw [searchsortedSorterBy?_eq le x1 x2 sorter right hsome.1] at h
+  split at h
+  · cases h
+    rw [getElem_map]
+    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 (hsome.2.2 j hj2)
+    show _ = some ((numpySearch? _ _ (searchPred le right (x2[j]'hj2))).getD 0)
+    rw [hx]
+    rfl
+  · cases h
+
+/-- When the indices of `sorter` are positions of `x1`, `searchsortedSorterBy?` succeeds. -/
+theorem isSome_searchsortedSorterBy?_of_valid (le : α → α → Bool) (x1 x2 : NDArray α)
+    (sorter : NDArray Nat) (right : Bool) (hsz : sorter.toArray.size = x1.toArray.size)
+    (hvalid : ∀ i (h : i < sorter.toArray.size), sorter.toArray[i] < x1.toArray.size) :
+    (searchsortedSorterBy? le x1 x2 sorter right).isSome := by
+  rw [isSome_searchsortedSorterBy?_iff]
+  refine ⟨hsz, ?_⟩
+  by_cases h0 : x1.toArray.size = 0
+  · exact ⟨Or.inl h0, fun j hj => by simp [numpySearch?, h0]⟩
+  · have hget := fun i (hi : i < x1.toArray.size) => sortedEntry?_eq_some
+      (x0 := x1.toArray[0]'(by lia)) hvalid (i := i) (by lia)
+    refine ⟨Or.inr (by rw [hget _ (by lia)]; rfl), fun j hj => ?_⟩
+    unfold numpySearch?
+    simp only [h0, ↓reduceIte]
+    rw [searchLoop?_eq_some _ _ _ _ 0 (by lia) fun i hi => hget i (by lia)]
+    rfl
+
+omit [Storage α] in
+/-- When `q` holds on a prefix of the list `l`, NumPy's binary search on its entries finds the number
+of entries for which `q` holds. -/
+theorem numpySearch?_eq_countP_of_list {get : Nat → Option α} (l : List α) (q : α → Bool)
+    (hget : ∀ i (h : i < l.length), get i = some l[i]) (hq : IsPrefixPred l.toArray q) :
+    numpySearch? l.length get q = some (l.countP q) := by
+  cases l with
+  | nil => simp [numpySearch?]
+  | cons x xs =>
+    have hl : List.ofFn (fun i : Fin (x :: xs).length => (x :: xs).getD i x) = x :: xs := by
+      apply List.ext_getElem (by simp)
+      intro i h1 h2
+      simp [List.getD_eq_getElem?_getD]
+    have := numpySearch?_eq_countP (n := (x :: xs).length) (get := get) (fun i => (x :: xs).getD i x)
+      q (fun i hi => by rw [hget i hi, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl)
+      (fun i k hik hk hqk => by
+        have hi : i < (x :: xs).length := by lia
+        simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk,
+          List.getElem?_eq_getElem hi, Option.getD_some] at hqk ⊢
+        have := hq i k (by simpa using hi) (by simpa using hk) hik (by simpa using hqk)
+        simpa using this)
+    rw [this, hl]
+
+/-- When the indices of `sorter` are positions of `x1` and the entries `x1[sorter[i]]` are sorted
+for a transitive comparison `le`, the entry of `searchsortedSorterBy?` at `j` is the number of them
+before which `x2[j]` goes: those below it (`right = false`) or not above it (`right = true`). -/
+theorem searchsortedSorterBy?_eq_countP (le : α → α → Bool)
+    (trans : ∀ a b c : α, le a b → le b c → le a c) {x1 x2 : NDArray α} {sorter : NDArray Nat}
+    {right : Bool} {r : NDArray Nat} (h : searchsortedSorterBy? le x1 x2 sorter right = some r)
+    (hvalid : ∀ i (h : i < sorter.toArray.size), sorter.toArray[i] < x1.toArray.size)
+    (hs : (List.ofFn fun i : Fin sorter.toArray.size =>
+      x1.toArray[sorter.toArray[i]]'(hvalid i i.2)).Pairwise fun a b => le a b)
+    (j : List Nat) (hj : InBounds j r.shape) :
+    r[j] = (List.ofFn fun i : Fin sorter.toArray.size =>
+      x1.toArray[sorter.toArray[i]]'(hvalid i i.2)).countP
+        (searchPred le right (x2[j]'(shape_searchsortedSorterBy? le h ▸ hj))) := by
+  have hsz := ((isSome_searchsortedSorterBy?_iff le x1 x2 sorter right).1 (by simp [h])).1
+  have hr := getElem_searchsortedSorterBy? le h j hj
+  generalize hl : (List.ofFn fun i : Fin sorter.toArray.size =>
+    x1.toArray[sorter.toArray[i]]'(hvalid i i.2)) = l at hs ⊢
+  have hlen : l.length = x1.toArray.size := by rw [← hl, List.length_ofFn, hsz]
+  rw [← hlen] at hr
+  rw [numpySearch?_eq_countP_of_list l _ (fun i hi => ?_)
+    (by
+      have := isPrefixPred_of_sorted (xs := l.toArray) trans (by simpa using hs)
+        (x2[j]'(shape_searchsortedSorterBy? le h ▸ hj)) right
+      exact this)] at hr
+  · exact (Option.some.inj hr).symm
+  · subst hl
+    have hi' : i < sorter.toArray.size := by simpa using hi
+    simp [sortedEntry?, getElem?_pos sorter.toArray i hi', getElem?_pos x1.toArray sorter.toArray[i] (hvalid i hi')]
+
+/-- `searchsortedSorter?` is `searchsortedSorterBy?` in NumPy's order when `x1` and `sorter` are
+1-dimensional, and fails otherwise. -/
+theorem searchsortedSorter?_eq [SortOrder α] (x1 x2 : NDArray α) (sorter : NDArray Nat)
+    (right : Bool) :
+    searchsortedSorter? x1 x2 sorter right =
+      if x1.ndim = 1 ∧ sorter.ndim = 1 then searchsortedSorterBy? SortOrder.le x1 x2 sorter right
+      else none := by
+  rfl
+
+/-- `searchsortedSorter!` is `searchsortedSorter?` when it succeeds. -/
+theorem searchsortedSorter!_eq_of_searchsortedSorter? [SortOrder α] {x1 x2 : NDArray α}
+    {sorter : NDArray Nat} {right : Bool} {r : NDArray Nat}
+    (h : searchsortedSorter? x1 x2 sorter right = some r) :
+    searchsortedSorter! x1 x2 sorter right = r := by
+  unfold searchsortedSorter!
+  rw [h]
+  rfl
+
+end NDArray
+
 /-! ### `nonzero` -/
 
 namespace NDArray

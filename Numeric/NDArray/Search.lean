@@ -24,6 +24,9 @@ The array API's `searchsorted`, `nonzero` and `count_nonzero`.
   sorted for a transitive comparison, `searchsorted_eq_countP` says that it is the number of entries of
   `x1` before which the entry of `x2` goes: those below it (`side = left`), or not above it
   (`side = right`).
+* `searchsortedSorter? x1 x2 sorter` is NumPy's `searchsorted` with `sorter`: it searches `x1` read
+  in the order of `sorter`, with NumPy's own probes, and fails when a probed index of `sorter` is out
+  of range, as NumPy does (`getElem_searchsortedSorterBy?`, `searchsortedSorterBy?_eq_countP`).
 * `nonzero a` lists, for each axis, the coordinates of the nonzero entries of `a` in row-major order
   (`nonzeroIndices`, characterized by `mem_nonzeroIndices` and `pairwise_nonzeroIndices`).
 * `countNonzero` counts the nonzero entries along some axes; it is a reduction (`Reduce.lean`).
@@ -85,7 +88,8 @@ variable {α : Type u} [Storage α]
 `le`, to keep it sorted: before the first entry not below them (`right = false`, NumPy's
 `side='left'`) or after the last entry not above them (`right = true`). The entries of `x1` are
 taken in row-major order. When `x1` is not sorted, the result is that of the bisection, which need
-not be NumPy's (NumPy's bisection starts from the result for the previous entry of `x2`). -/
+not be NumPy's: NumPy 2.5.5 probes `x1` with a branchless search, which `numpySearch?` reproduces
+and `searchsortedSorterBy?` follows. -/
 @[specialize] def searchsortedBy (le : α → α → Bool) (x1 x2 : NDArray α) (right : Bool := false) :
     NDArray Nat :=
   x2.map fun v =>
@@ -108,6 +112,115 @@ def searchsorted? [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : 
 @[specialize]
 def searchsorted! [SortOrder α] (x1 x2 : NDArray α) (right : Bool := false) : NDArray Nat :=
   getOrPanic (searchsorted? x1 x2 right) "searchsorted: x1 must be 1-dimensional"
+
+end NDArray
+
+/-! ### NumPy's binary search, and `searchsorted` with a sorter
+
+NumPy 2.5.5 searches for each key by halving an interval of candidates `[base, base + len]` that
+contains its insertion position: it compares the key with the entry at `base + len / 2` (`base` moves
+there if that entry comes before the key), keeps `len - len / 2` candidates, and stops at
+`len = 1` with a last comparison with the entry at `base` (`argbinsearch` in
+`numpy/_core/src/npysort/binsearch.cpp`). With a sorter, the entry at position `i` is
+`x1[sorter[i]]`, and NumPy raises when the search reads an index of the sorter out of range, but
+only then. `numpySearch?` is this search, `none` when it reads an invalid position; on sorted
+entries it finds the number of entries before the key, as `bisect` does (`numpySearch?_eq_countP`).
+-/
+
+section NumPySearch
+
+variable {α : Type u}
+
+/-- The loop of NumPy's binary search, with the candidates `[base, base + len]` for the insertion
+position of a key, where `q e` says that the entry `e` comes before the key: the entry at position
+`i` is `get i`, and the search fails if it reads a position where `get` is `none`. -/
+@[expose] def searchLoop? (get : Nat → Option α) (q : α → Bool) (base len : Nat) : Option Nat :=
+  if len ≤ 1 then (get base).map fun e => if q e then base + 1 else base
+  else
+    match get (base + len / 2) with
+    | none => none
+    | some e => searchLoop? get q (if q e then base + len / 2 else base) (len - len / 2)
+termination_by len
+decreasing_by lia
+
+/-- NumPy's binary search for a key among `n` entries, where `q e` says that the entry `e` comes
+before the key: `0` without entries, otherwise `searchLoop?` from the candidates `[0, n]`. It
+fails if it reads a position where `get` is `none`. -/
+@[expose] def numpySearch? (n : Nat) (get : Nat → Option α) (q : α → Bool) : Option Nat :=
+  if n = 0 then some 0 else searchLoop? get q 0 n
+
+/-- `searchLoop?` when every position can be read: the loop of the code of
+`searchsortedSorterBy?` (`searchLoop?_eq_some`). -/
+@[specialize] def searchLoop (get : Nat → α) (q : α → Bool) (base len : Nat) : Nat :=
+  if len ≤ 1 then (if q (get base) then base + 1 else base)
+  else
+    let half := len / 2
+    searchLoop get q (if q (get (base + half)) then base + half else base) (len - half)
+termination_by len
+decreasing_by lia
+
+/-- The entry of `xs` at the position `sorter[i]`, or `none` if `i` or `sorter[i]` is out of range:
+the entries of `xs` in the order of a sorter. -/
+@[expose] def sortedEntry? (xs : Array α) (sorter : Array Nat) (i : Nat) : Option α :=
+  match sorter[i]? with
+  | some s => xs[s]?
+  | none => none
+
+end NumPySearch
+
+namespace NDArray
+
+variable {α : Type u} [Storage α]
+
+/-- The entry of `x1` at the position `sorter[i]`, for valid positions; `x0` otherwise. -/
+@[inline] def sortedEntryD (x1 : NDArray α) (sorter : NDArray Nat) (x0 : α) (i : Nat) : α :=
+  if h : i < Storage.size sorter.buf then
+    let s := Storage.get sorter.buf i h
+    if h' : s < Storage.size x1.buf then Storage.get x1.buf s h' else x0
+  else x0
+
+/-- NumPy's `searchsorted(x1, x2, side, sorter)`, for the comparison `le`: the positions at which
+the entries of `x2` would be inserted in the entries of `x1` taken in the order of `sorter` (the
+entry at position `i` is `x1[sorter[i]]`, the entries of `x1` being in row-major order). Each entry is
+found by NumPy's binary search (`numpySearch?`, `getElem_searchsortedSorterBy?`): before the first
+entry not below it (`right = false`, NumPy's `side='left'`) or after the last entry not above it
+(`right = true`). When the entries are sorted in this order, this is the number of entries before
+the key (`searchsortedSorterBy?_eq_countP`), as for `searchsortedBy`; otherwise it is NumPy's result.
+
+Returns `none` where NumPy raises: if `sorter` and `x1` have different numbers of entries, or if the
+search reads an index of `sorter` that is not a position of `x1`. NumPy reads the middle position
+of the sorter even when `x2` is empty. -/
+@[specialize] def searchsortedSorterBy? (le : α → α → Bool) (x1 x2 : NDArray α)
+    (sorter : NDArray Nat) (right : Bool := false) : Option (NDArray Nat) :=
+  let n := Storage.size x1.buf
+  if Storage.size sorter.buf ≠ n then none
+  else if h0 : n = 0 then some (x2.map fun _ => 0)
+  else if sorter.toArray.all (· < n) then
+    -- The fast path: every entry can be read.
+    let x0 := Storage.get x1.buf 0 (by lia)
+    if right then some (x2.map fun v => searchLoop (x1.sortedEntryD sorter x0) (fun e => le e v) 0 n)
+    else some (x2.map fun v => searchLoop (x1.sortedEntryD sorter x0) (fun e => !le v e) 0 n)
+  else
+    -- NumPy raises if a search reads an invalid index of the sorter.
+    let get := sortedEntry? x1.toArray sorter.toArray
+    let q := fun (v e : α) => if right then le e v else !le v e
+    if (get (n / 2)).isSome && x2.toArray.all fun v => (numpySearch? n get (q v)).isSome then
+      some (x2.map fun v => (numpySearch? n get (q v)).getD 0)
+    else none
+
+/-- NumPy's `searchsorted(x1, x2, side, sorter)` in NumPy's ascending order, in which NaNs come last
+(`searchsortedSorterBy?`). Returns `none` where NumPy raises: unless `x1` and `sorter` are
+1-dimensional with the same length, or if the search reads an index of `sorter` out of range. -/
+@[specialize] def searchsortedSorter? [SortOrder α] (x1 x2 : NDArray α) (sorter : NDArray Nat)
+    (right : Bool := false) : Option (NDArray Nat) :=
+  if x1.ndim = 1 ∧ sorter.ndim = 1 then searchsortedSorterBy? SortOrder.le x1 x2 sorter right
+  else none
+
+/-- NumPy's `searchsorted` with a sorter, as `searchsortedSorter?`. Panics where NumPy raises. -/
+@[specialize] def searchsortedSorter! [SortOrder α] (x1 x2 : NDArray α) (sorter : NDArray Nat)
+    (right : Bool := false) : NDArray Nat :=
+  getOrPanic (searchsortedSorter? x1 x2 sorter right)
+    "searchsorted: x1 and sorter must be 1-dimensional with the same length, and the indices of sorter in range"
 
 end NDArray
 

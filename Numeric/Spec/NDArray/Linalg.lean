@@ -893,6 +893,320 @@ theorem tensordot_eq_of_tensordot? [Add α] [Mul α] [Zero α] {a b c : NDArray 
   unfold tensordot
   rw [h]
 
+/-! ### `tensordot` with lists of axes -/
+
+/-- The shape of the free axes of a factor of `tensordot` with shape `s` and contracted axes `ax`. -/
+@[expose] def tdFreeShape (s : Shape) (ax : List Nat) : Shape := (freeAxes s.length ax).map (s.getD · 0)
+
+/-- The shape of the contracted axes `ax` of a factor of `tensordot` with shape `s`, in the order of
+`ax`. -/
+@[expose] def tdAxesShape (s : Shape) (ax : List Nat) : Shape := ax.map (s.getD · 0)
+
+theorem nodup_of_tdAxes? {n : Nat} {axes : List Int} {ax : List Nat} (h : tdAxes? n axes = some ax) :
+    ax.Nodup := by
+  unfold tdAxes? at h
+  split at h
+  · split at h
+    · cases h; assumption
+    · cases h
+  · cases h
+
+theorem lt_of_mapM_normalizeAxis {n : Nat} :
+    ∀ {axes : List Int} {ax : List Nat}, axes.mapM (normalizeAxis n) = some ax → ∀ x ∈ ax, x < n
+  | [], ax, h => by
+    simp only [List.mapM_nil] at h
+    cases h
+    simp
+  | y :: ys, ax, h => by
+    rw [List.mapM_cons] at h
+    cases hy : normalizeAxis n y with
+    | none => simp [hy] at h
+    | some b =>
+      cases hys : ys.mapM (normalizeAxis n) with
+      | none => simp [hy, hys] at h
+      | some bs =>
+        simp only [hy, hys, Option.bind_eq_bind, Option.bind_some, Option.pure_def,
+          Option.some.injEq] at h
+        subst h
+        intro x hx
+        rcases List.mem_cons.1 hx with rfl | hx
+        · exact normalizeAxis_lt hy
+        · exact lt_of_mapM_normalizeAxis hys x hx
+
+theorem lt_of_tdAxes? {n : Nat} {axes : List Int} {ax : List Nat} (h : tdAxes? n axes = some ax) :
+    ∀ x ∈ ax, x < n := by
+  unfold tdAxes? at h
+  split at h
+  · rename_i ax' hm
+    split at h
+    · cases h
+      exact lt_of_mapM_normalizeAxis hm
+    · cases h
+  · cases h
+
+theorem isPermutation_freeAxes_append {n : Nat} {ax : List Nat} (hnd : ax.Nodup)
+    (hlt : ∀ x ∈ ax, x < n) : IsPermutation (freeAxes n ax ++ ax) n := by
+  unfold IsPermutation freeAxes
+  have h1 := List.filter_append_perm (fun x => decide (x ∉ ax)) (List.range n)
+  have h2 : List.Perm ((List.range n).filter (fun x => !decide (x ∉ ax))) ax := by
+    rw [List.perm_ext_iff_of_nodup (List.nodup_range.filter _) hnd]
+    intro x
+    simp only [List.mem_filter, List.mem_range, decide_not, Bool.not_not, decide_eq_true_eq]
+    exact ⟨fun h => h.2, fun h => ⟨hlt x h, h⟩⟩
+  exact (List.Perm.append_left _ h2).symm.trans h1
+
+theorem isPermutation_append_freeAxes {n : Nat} {ax : List Nat} (hnd : ax.Nodup)
+    (hlt : ∀ x ∈ ax, x < n) : IsPermutation (ax ++ freeAxes n ax) n :=
+  List.perm_append_comm.trans (isPermutation_freeAxes_append hnd hlt)
+
+theorem length_freeAxes {n : Nat} {ax : List Nat} (hnd : ax.Nodup) (hlt : ∀ x ∈ ax, x < n) :
+    (freeAxes n ax).length = n - ax.length := by
+  have := (isPermutation_freeAxes_append hnd hlt).length_eq
+  rw [List.length_append] at this
+  lia
+
+theorem permuteShape_freeAxes_append (s : Shape) (ax : List Nat) :
+    permuteShape s (freeAxes s.length ax ++ ax) = tdFreeShape s ax ++ tdAxesShape s ax := by
+  simp [permuteShape, tdFreeShape, tdAxesShape]
+
+theorem permuteShape_append_freeAxes (s : Shape) (ax : List Nat) :
+    permuteShape s (ax ++ freeAxes s.length ax) = tdAxesShape s ax ++ tdFreeShape s ax := by
+  simp [permuteShape, tdFreeShape, tdAxesShape]
+
+@[simp] theorem length_tdAxesShape (s : Shape) (ax : List Nat) : (tdAxesShape s ax).length = ax.length := by
+  simp [tdAxesShape]
+
+theorem length_tdFreeShape {s : Shape} {ax : List Nat} (hnd : ax.Nodup) (hlt : ∀ x ∈ ax, x < s.length) :
+    (tdFreeShape s ax).length = s.length - ax.length := by
+  simp [tdFreeShape, length_freeAxes hnd hlt]
+
+theorem permuteSource_range {n : Nat} {j : List Nat} (hj : j.length = n) :
+    permuteSource (List.range n) n j = j := by
+  apply List.ext_getElem (by simp [permuteSource, hj])
+  intro m h1 h2
+  have hm : m < n := by simpa [permuteSource] using h1
+  have hidx : (List.range n).idxOf m = m := by
+    have := List.nodup_range.idxOf_getElem m (by simpa using hm)
+    simpa using this
+  simp [permuteSource, hidx, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2]
+
+/-- Permuting the axes by the identity gives the array itself. -/
+theorem permuteDims_range (a : NDArray α) (hp : IsPermutation (List.range a.ndim) a.ndim) :
+    a.permuteDims (List.range a.ndim) hp = a := by
+  have hs : permuteShape a.shape (List.range a.ndim) = a.shape := by
+    apply List.ext_getElem (by simp [permuteShape, ndim])
+    intro m h1 h2
+    simp [permuteShape, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2]
+  apply NDArray.ext (by rw [shape_permuteDims, hs])
+  intro j h1 h2
+  rw [getElem_permuteDims]
+  exact getElem_congr (permuteSource_range h2.length_eq) _
+
+theorem permuteDimsCopy?_eq (a : NDArray α) {p : List Nat} (hp : IsPermutation p a.ndim) :
+    a.permuteDimsCopy? p = some (a.permuteDims p hp) := by
+  unfold permuteDimsCopy?
+  split
+  · rename_i h
+    subst h
+    rw [permuteDims_range]
+  · simp [permuteDims?, hp]
+
+theorem inBounds_tdLeft {a : NDArray α} {axesA : List Int} {ax : List Nat}
+    (hax : tdAxes? a.ndim axesA = some ax) {i : List Nat} (hi : InBounds i (tdFreeShape a.shape ax))
+    {t : Nat} (ht : t < (tdAxesShape a.shape ax).size) :
+    InBounds (permuteSource (freeAxes a.ndim ax ++ ax) a.ndim
+      (i ++ unflattenIndex (tdAxesShape a.shape ax) t)) a.shape :=
+  inBounds_permuteSource (isPermutation_freeAxes_append (nodup_of_tdAxes? hax) (lt_of_tdAxes? hax))
+    (by simp only [permuteShape_freeAxes_append]; exact inBounds_append hi (inBounds_unflattenIndex ht))
+
+theorem inBounds_tdRight {b : NDArray α} {axesB : List Int} {bx : List Nat}
+    (hbx : tdAxes? b.ndim axesB = some bx) {C : Shape} (hC : C = tdAxesShape b.shape bx)
+    {j : List Nat} (hj : InBounds j (tdFreeShape b.shape bx)) {t : Nat} (ht : t < C.size) :
+    InBounds (permuteSource (bx ++ freeAxes b.ndim bx) b.ndim (unflattenIndex C t ++ j)) b.shape := by
+  subst hC
+  exact inBounds_permuteSource (isPermutation_append_freeAxes (nodup_of_tdAxes? hbx)
+    (lt_of_tdAxes? hbx))
+    (by simp only [permuteShape_append_freeAxes]; exact inBounds_append (inBounds_unflattenIndex ht) hj)
+
+/-- `tensordotAxes?` with valid axes is `tensordot?` of the arrays whose contracted axes are moved
+to the end of `a` and to the front of `b`. -/
+theorem tensordotAxes?_eq [Add α] [Mul α] [Zero α] (a b : NDArray α) {axesA axesB : List Int}
+    {ax bx : List Nat} (hax : tdAxes? a.ndim axesA = some ax) (hbx : tdAxes? b.ndim axesB = some bx)
+    (hlen : ax.length = bx.length) :
+    a.tensordotAxes? b axesA axesB =
+      (a.permuteDims (freeAxes a.ndim ax ++ ax) (isPermutation_freeAxes_append
+        (nodup_of_tdAxes? hax) (lt_of_tdAxes? hax))).tensordot?
+      (b.permuteDims (bx ++ freeAxes b.ndim bx) (isPermutation_append_freeAxes
+        (nodup_of_tdAxes? hbx) (lt_of_tdAxes? hbx))) ax.length := by
+  unfold tensordotAxes?
+  rw [hax, hbx]
+  simp only [hlen, ↓reduceIte]
+  rw [permuteDimsCopy?_eq a (isPermutation_freeAxes_append (nodup_of_tdAxes? hax)
+    (lt_of_tdAxes? hax)), permuteDimsCopy?_eq b (isPermutation_append_freeAxes
+    (nodup_of_tdAxes? hbx) (lt_of_tdAxes? hbx))]
+
+theorem tensordotAxes?_eq_none_of_length [Add α] [Mul α] [Zero α] (a b : NDArray α)
+    {axesA axesB : List Int} {ax bx : List Nat} (hax : tdAxes? a.ndim axesA = some ax)
+    (hbx : tdAxes? b.ndim axesB = some bx) (hlen : ax.length ≠ bx.length) :
+    a.tensordotAxes? b axesA axesB = none := by
+  unfold tensordotAxes?
+  rw [hax, hbx]
+  simp [hlen]
+
+/-- The shape check of `tensordot?` on the permuted arrays: the lengths of the paired axes agree. -/
+theorem tdCheck_iff (a b : NDArray α) {axesA axesB : List Int} {ax bx : List Nat}
+    (hax : tdAxes? a.ndim axesA = some ax) (hbx : tdAxes? b.ndim axesB = some bx)
+    (hlen : ax.length = bx.length) :
+    (a.permuteDims (freeAxes a.ndim ax ++ ax) (isPermutation_freeAxes_append
+        (nodup_of_tdAxes? hax) (lt_of_tdAxes? hax))).shape.drop
+      ((a.permuteDims (freeAxes a.ndim ax ++ ax) (isPermutation_freeAxes_append
+        (nodup_of_tdAxes? hax) (lt_of_tdAxes? hax))).ndim - ax.length) =
+      (b.permuteDims (bx ++ freeAxes b.ndim bx) (isPermutation_append_freeAxes
+        (nodup_of_tdAxes? hbx) (lt_of_tdAxes? hbx))).shape.take ax.length ↔
+      tdAxesShape a.shape ax = tdAxesShape b.shape bx := by
+  have hfa := length_tdFreeShape (s := a.shape) (nodup_of_tdAxes? hax) (lt_of_tdAxes? hax)
+  have hla : ax.length ≤ a.shape.length := by
+    have := (isPermutation_freeAxes_append (nodup_of_tdAxes? hax) (lt_of_tdAxes? hax)).length_eq
+    simp only [List.length_append] at this
+    simp only [ndim] at this
+    lia
+  simp only [ndim, shape_permuteDims, permuteShape_freeAxes_append, permuteShape_append_freeAxes,
+    List.length_append, length_tdAxesShape, hfa]
+  rw [show a.shape.length - ax.length + ax.length - ax.length = (tdFreeShape a.shape ax).length by
+    rw [hfa]; lia, List.drop_left, hlen,
+    List.take_left' (by rw [length_tdAxesShape])]
+
+/-- `tensordotAxes?` succeeds exactly when the axes are valid, as many in both lists, and the
+lengths of the paired axes agree. -/
+theorem isSome_tensordotAxes?_iff [Add α] [Mul α] [Zero α] (a b : NDArray α) (axesA axesB : List Int) :
+    (a.tensordotAxes? b axesA axesB).isSome ↔
+      ∃ ax bx, tdAxes? a.ndim axesA = some ax ∧ tdAxes? b.ndim axesB = some bx ∧
+        tdAxesShape a.shape ax = tdAxesShape b.shape bx := by
+  constructor
+  · intro h
+    cases hax : tdAxes? a.ndim axesA with
+    | none => simp [tensordotAxes?, hax] at h
+    | some ax =>
+      cases hbx : tdAxes? b.ndim axesB with
+      | none => simp [tensordotAxes?, hax, hbx] at h
+      | some bx =>
+        refine ⟨ax, bx, rfl, rfl, ?_⟩
+        by_cases hlen : ax.length = bx.length
+        · rw [tensordotAxes?_eq a b hax hbx hlen] at h
+          unfold tensordot? at h
+          split at h
+          · rename_i hc
+            exact (tdCheck_iff a b hax hbx hlen).1 hc
+          · simp at h
+        · rw [tensordotAxes?_eq_none_of_length a b hax hbx hlen] at h
+          simp at h
+  · rintro ⟨ax, bx, hax, hbx, hs⟩
+    have hlen : ax.length = bx.length := by
+      have := congrArg List.length hs
+      simpa using this
+    rw [tensordotAxes?_eq a b hax hbx hlen]
+    unfold tensordot?
+    simp only [(tdCheck_iff a b hax hbx hlen).2 hs, ↓reduceDIte, Option.isSome_some]
+
+/-- When `tensordotAxes?` succeeds, the lengths of the paired axes agree. -/
+theorem tdAxesShape_eq_of_tensordotAxes? [Add α] [Mul α] [Zero α] {a b c : NDArray α}
+    {axesA axesB : List Int} (h : a.tensordotAxes? b axesA axesB = some c) {ax bx : List Nat}
+    (hax : tdAxes? a.ndim axesA = some ax) (hbx : tdAxes? b.ndim axesB = some bx) :
+    tdAxesShape a.shape ax = tdAxesShape b.shape bx := by
+  obtain ⟨ax', bx', hax', hbx', hs⟩ := (isSome_tensordotAxes?_iff a b axesA axesB).1 (by simp [h])
+  rw [hax] at hax'
+  rw [hbx] at hbx'
+  cases hax'
+  cases hbx'
+  exact hs
+
+/-- The shape of `tensordotAxes?`: the free axes of `a`, then those of `b`, each in increasing
+order. -/
+theorem shape_tensordotAxes? [Add α] [Mul α] [Zero α] {a b c : NDArray α}
+    {axesA axesB : List Int} (h : a.tensordotAxes? b axesA axesB = some c) {ax bx : List Nat}
+    (hax : tdAxes? a.ndim axesA = some ax) (hbx : tdAxes? b.ndim axesB = some bx) :
+    c.shape = tdFreeShape a.shape ax ++ tdFreeShape b.shape bx := by
+  have hs := tdAxesShape_eq_of_tensordotAxes? h hax hbx
+  have hlen : ax.length = bx.length := by simpa using congrArg List.length hs
+  rw [tensordotAxes?_eq a b hax hbx hlen] at h
+  unfold tensordot? at h
+  split at h
+  · cases h
+    simp only [tensordotCore, shape_reshape, tdFree1, tdFree2, ndim, shape_permuteDims,
+      permuteShape_freeAxes_append, permuteShape_append_freeAxes, List.length_append,
+      length_tdAxesShape]
+    have hfa := length_tdFreeShape (s := a.shape) (nodup_of_tdAxes? hax) (lt_of_tdAxes? hax)
+    rw [show (tdFreeShape a.shape ax).length + ax.length - ax.length =
+      (tdFreeShape a.shape ax).length by lia, List.take_left, hlen,
+      List.drop_left' (by rw [length_tdAxesShape])]
+  · cases h
+
+/-- A fold over the multi-indices of a shape, in row-major order, does not depend on how the shape
+is written. -/
+theorem foldl_unflattenIndex_congr {γ : Type u} {T C : Shape} (e : T = C) (init : γ)
+    (f : γ → (k : List Nat) → InBounds k C → γ) :
+    Fin.foldl T.size (fun acc t => f acc (unflattenIndex T t) (e ▸ inBounds_unflattenIndex t.isLt))
+      init =
+      Fin.foldl C.size (fun acc t => f acc (unflattenIndex C t) (inBounds_unflattenIndex t.isLt))
+        init := by
+  subst e; rfl
+
+/-- The entry of `tensordotAxes?` at `i ++ j` (free coordinates of `a`, then of `b`) is the sum,
+in the row-major order of the multi-indices `k` of the contracted axes (in the order of `axesA`), of
+`a[…] * b[…]`, accumulated from `0`. The multi-index of `a` has the coordinates `i` at its free
+axes and `k` at the axes `ax` (`permuteSource`), and that of `b` has `k` at the axes `bx` and `j`
+at its free axes. -/
+theorem getElem_tensordotAxes? [Add α] [Mul α] [Zero α] {a b c : NDArray α}
+    {axesA axesB : List Int} (h : a.tensordotAxes? b axesA axesB = some c) {ax bx : List Nat}
+    (hax : tdAxes? a.ndim axesA = some ax) (hbx : tdAxes? b.ndim axesB = some bx) {i j : List Nat}
+    (hi : InBounds i (tdFreeShape a.shape ax)) (hj : InBounds j (tdFreeShape b.shape bx))
+    (hij : InBounds (i ++ j) c.shape) :
+    c[i ++ j] = Fin.foldl (tdAxesShape a.shape ax).size (fun acc t =>
+      acc + a[permuteSource (freeAxes a.ndim ax ++ ax) a.ndim
+          (i ++ unflattenIndex (tdAxesShape a.shape ax) t)]'(inBounds_tdLeft hax hi t.isLt) *
+        b[permuteSource (bx ++ freeAxes b.ndim bx) b.ndim
+          (unflattenIndex (tdAxesShape a.shape ax) t ++ j)]'(inBounds_tdRight hbx
+            (tdAxesShape_eq_of_tensordotAxes? h hax hbx) hj t.isLt)) 0 := by
+  have hs := tdAxesShape_eq_of_tensordotAxes? h hax hbx
+  have hlen : ax.length = bx.length := by simpa using congrArg List.length hs
+  rw [tensordotAxes?_eq a b hax hbx hlen] at h
+  unfold tensordot? at h
+  split at h
+  · rename_i hc
+    cases h
+    have hfa := length_tdFreeShape (s := a.shape) (nodup_of_tdAxes? hax) (lt_of_tdAxes? hax)
+    have e1 : tdFree1 (a.permuteDims (freeAxes a.ndim ax ++ ax) (isPermutation_freeAxes_append
+        (nodup_of_tdAxes? hax) (lt_of_tdAxes? hax))) ax.length = tdFreeShape a.shape ax := by
+      simp only [tdFree1, ndim, shape_permuteDims, permuteShape_freeAxes_append, List.length_append,
+        length_tdAxesShape]
+      rw [show (tdFreeShape a.shape ax).length + ax.length - ax.length =
+        (tdFreeShape a.shape ax).length by lia, List.take_left]
+    have e2 : tdFree2 (b.permuteDims (bx ++ freeAxes b.ndim bx) (isPermutation_append_freeAxes
+        (nodup_of_tdAxes? hbx) (lt_of_tdAxes? hbx))) ax.length = tdFreeShape b.shape bx := by
+      simp only [tdFree2, ndim, shape_permuteDims, permuteShape_append_freeAxes, hlen]
+      exact List.drop_left' (by rw [length_tdAxesShape])
+    have e3 : tdContracted (b.permuteDims (bx ++ freeAxes b.ndim bx) (isPermutation_append_freeAxes
+        (nodup_of_tdAxes? hbx) (lt_of_tdAxes? hbx))) ax.length = tdAxesShape a.shape ax := by
+      simp only [tdContracted, ndim, shape_permuteDims, permuteShape_append_freeAxes, hlen, hs]
+      exact List.take_left' (by rw [length_tdAxesShape])
+    rw [getElem_tensordotCore _ _ _ _ (e1 ▸ hi) (e2 ▸ hj)]
+    simp only [getElem_permuteDims]
+    exact foldl_unflattenIndex_congr e3 0 fun acc k hk =>
+      acc + a[permuteSource (freeAxes a.ndim ax ++ ax) a.ndim (i ++ k)]'(inBounds_permuteSource
+          (isPermutation_freeAxes_append (nodup_of_tdAxes? hax) (lt_of_tdAxes? hax))
+          (by simp only [permuteShape_freeAxes_append]; exact inBounds_append hi hk)) *
+        b[permuteSource (bx ++ freeAxes b.ndim bx) b.ndim (k ++ j)]'(inBounds_permuteSource
+          (isPermutation_append_freeAxes (nodup_of_tdAxes? hbx) (lt_of_tdAxes? hbx))
+          (by simp only [permuteShape_append_freeAxes, ← hs]; exact inBounds_append hk hj))
+  · cases h
+
+/-- `tensordotAxes!` is `tensordotAxes?` when the axes fit. -/
+theorem tensordotAxes!_eq_of_tensordotAxes? [Add α] [Mul α] [Zero α] {a b c : NDArray α}
+    {axesA axesB : List Int} (h : a.tensordotAxes? b axesA axesB = some c) :
+    a.tensordotAxes! b axesA axesB = c := by
+  unfold tensordotAxes!
+  rw [h]
+
 end NDArray
 
 end Numeric

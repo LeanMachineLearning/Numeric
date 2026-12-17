@@ -938,6 +938,171 @@ theorem prod_eq_reduceAxes [Mul α] [One α] (a : NDArray α) (axis : Option (Li
     (keepdims : Bool) : a.prod axis keepdims = a.reduceAxes (·.foldl (· * ·) 1) axis keepdims :=
   reduceAxesFold_eq ..
 
+/-! ### Sums and products in another type -/
+
+section Map
+
+variable {γ : Type w} [Storage γ]
+
+/-- The fibers of `a.map f` are the fibers of `a`, mapped by `f`. -/
+theorem fiber_map (f : α → β) (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (j : List Nat) (hj : InBounds j (keptShape m a.shape)) :
+    (a.map f).fiber m hm j hj = (a.fiber m hm j hj).map f := by
+  have hm' : m.length = (a.map f).ndim := hm
+  have hj' : InBounds j (keptShape m (a.map f).shape) := hj
+  show (a.map f).fiber m hm' j hj' = _
+  apply NDArray.ext (by simp)
+  intro k h1 h2
+  simp only [getElem_fiber, getElem_map]
+  exact congrArg f (getElem_fiber a m hm j hj k (by simpa using h2)).symm
+
+/-- A reduction of `a.map f` is a reduction of `a`, whose fibers are mapped by `f`. -/
+theorem reduce_map (φ : NDArray β → γ) (f : α → β) (a : NDArray α) (m : List Bool)
+    (hm : m.length = a.ndim) (keepdims : Bool) :
+    (a.map f).reduce φ m hm keepdims = a.reduce (fun x => φ (x.map f)) m hm keepdims := by
+  unfold reduce
+  split
+  · rfl
+  · congr 1
+    funext j hj
+    exact congrArg φ (fiber_map f a m hm _ _)
+
+theorem reduceAxes_map (φ : NDArray β → γ) (f : α → β) (a : NDArray α)
+    (axis : Option (List Int)) (keepdims : Bool) :
+    (a.map f).reduceAxes φ axis keepdims = a.reduceAxes (fun x => φ (x.map f)) axis keepdims := by
+  unfold reduceAxes
+  split
+  · rename_i m h
+    split
+    · rename_i m' h'
+      have : m = m' := Option.some.inj (h.symm.trans h')
+      subst this
+      exact reduce_map φ f a m _ keepdims
+    · rename_i h'
+      exact absurd (h.symm.trans h') (by simp)
+  · rename_i h
+    split
+    · rename_i m' h'
+      exact absurd (h.symm.trans h') (by simp)
+    · rfl
+
+theorem foldl_map {δ : Type w} (op : δ → β → δ) (init : δ) (f : α → β) (a : NDArray α) :
+    (a.map f).foldl op init = a.foldl (fun acc x => op acc (f x)) init := by
+  rw [foldl_eq, foldl_eq, toArray_map, Array.foldl_map]
+
+/-- `reduceAxesFoldMap?` succeeds when the axes are valid, with the reduction of `a.map f`. -/
+theorem reduceAxesFoldMap?_eq (op : β → β → β) (init : β) (f : α → β) (a : NDArray α)
+    {axis : Option (List Int)} {m : List Bool} (h : axisMask a.ndim axis = some m)
+    (keepdims : Bool) :
+    a.reduceAxesFoldMap? op init f axis keepdims =
+      some ((a.map f).reduceAxes (·.foldl op init) axis keepdims) := by
+  unfold reduceAxesFoldMap?
+  split
+  · rename_i m' h'
+    rw [reduceFold_eq, reduceAxes_map, reduceAxes_eq _ a h']
+    simp only [foldl_map]
+  · rename_i h'
+    exact absurd (h.symm.trans h') (by simp)
+
+/-- `reduceAxesFoldMap?` succeeds exactly when the axes are valid. -/
+theorem isSome_reduceAxesFoldMap? (op : β → β → β) (init : β) (f : α → β) (a : NDArray α)
+    (axis : Option (List Int)) (keepdims : Bool) :
+    (a.reduceAxesFoldMap? op init f axis keepdims).isSome = (axisMask a.ndim axis).isSome := by
+  unfold reduceAxesFoldMap?
+  split <;> simp_all
+
+theorem sumMap_eq_reduceAxes [Add β] [Zero β] (f : α → β) (a : NDArray α)
+    (axis : Option (List Int)) (keepdims : Bool) :
+    a.sumMap f axis keepdims = a.reduceAxes (·.foldl (fun acc x => acc + f x) 0) axis keepdims :=
+  reduceAxesFold_eq ..
+
+theorem prodMap_eq_reduceAxes [Mul β] [One β] (f : α → β) (a : NDArray α)
+    (axis : Option (List Int)) (keepdims : Bool) :
+    a.prodMap f axis keepdims = a.reduceAxes (·.foldl (fun acc x => acc * f x) 1) axis keepdims :=
+  reduceAxesFold_eq ..
+
+/-- `sumMap f` is the sum of the entries converted by `f`. -/
+theorem sumMap_eq_sum_map [Add β] [Zero β] (f : α → β) (a : NDArray α)
+    (axis : Option (List Int)) (keepdims : Bool) :
+    a.sumMap f axis keepdims = (a.map f).sum axis keepdims := by
+  rw [sumMap_eq_reduceAxes, sum_eq_reduceAxes, reduceAxes_map]
+  simp only [foldl_map]
+
+/-- `prodMap f` is the product of the entries converted by `f`. -/
+theorem prodMap_eq_prod_map [Mul β] [One β] (f : α → β) (a : NDArray α)
+    (axis : Option (List Int)) (keepdims : Bool) :
+    a.prodMap f axis keepdims = (a.map f).prod axis keepdims := by
+  rw [prodMap_eq_reduceAxes, prod_eq_reduceAxes, reduceAxes_map]
+  simp only [foldl_map]
+
+theorem sumMap?_eq [Add β] [Zero β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    a.sumMap? f axis keepdims = some (a.sumMap f axis keepdims) := by
+  unfold sumMap? sumMap reduceAxesFold reduceAxesFoldMap?
+  split
+  · rfl
+  · rename_i h'
+    exact absurd (h.symm.trans h') (by simp)
+
+theorem prodMap?_eq [Mul β] [One β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    a.prodMap? f axis keepdims = some (a.prodMap f axis keepdims) := by
+  unfold prodMap? prodMap reduceAxesFold reduceAxesFoldMap?
+  split
+  · rfl
+  · rename_i h'
+    exact absurd (h.symm.trans h') (by simp)
+
+/-- `sumMap?` succeeds exactly when the axes are valid. -/
+theorem isSome_sumMap? [Add β] [Zero β] (f : α → β) (a : NDArray α) (axis : Option (List Int))
+    (keepdims : Bool) : (a.sumMap? f axis keepdims).isSome = (axisMask a.ndim axis).isSome := by
+  unfold sumMap? reduceAxesFoldMap?
+  split <;> simp_all
+
+/-- `prodMap?` succeeds exactly when the axes are valid. -/
+theorem isSome_prodMap? [Mul β] [One β] (f : α → β) (a : NDArray α) (axis : Option (List Int))
+    (keepdims : Bool) : (a.prodMap? f axis keepdims).isSome = (axisMask a.ndim axis).isSome := by
+  unfold prodMap? reduceAxesFoldMap?
+  split <;> simp_all
+
+theorem shape_sumMap [Add β] [Zero β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    (a.sumMap f axis keepdims).shape = reduceShape m a.shape keepdims := by
+  rw [sumMap_eq_reduceAxes, reduceAxes_eq _ a h, shape_reduce]
+
+/-- The entry of `sumMap f` at `j`: the sum of the entries of the fiber of `j` converted by `f`,
+from `0` in row-major order. -/
+theorem getElem_sumMap [Add β] [Zero β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
+    (hj : InBounds j (a.sumMap f axis keepdims).shape) :
+    (a.sumMap f axis keepdims)[j] =
+      (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
+        (inBounds_reduceKept (shape_sumMap f a h keepdims ▸ hj))).toList.foldl
+        (fun acc x => acc + f x) 0 := by
+  rw [getElem_of_eq (sumMap_eq_reduceAxes f a axis keepdims),
+    getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
+  rfl
+
+theorem shape_prodMap [Mul β] [One β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) :
+    (a.prodMap f axis keepdims).shape = reduceShape m a.shape keepdims := by
+  rw [prodMap_eq_reduceAxes, reduceAxes_eq _ a h, shape_reduce]
+
+/-- The entry of `prodMap f` at `j`: the product of the entries of the fiber of `j` converted by
+`f`, from `1` in row-major order. -/
+theorem getElem_prodMap [Mul β] [One β] (f : α → β) (a : NDArray α) {axis : Option (List Int)}
+    {m : List Bool} (h : axisMask a.ndim axis = some m) (keepdims : Bool) (j : List Nat)
+    (hj : InBounds j (a.prodMap f axis keepdims).shape) :
+    (a.prodMap f axis keepdims)[j] =
+      (a.fiber m (length_axisMask h) (reduceKept m keepdims j)
+        (inBounds_reduceKept (shape_prodMap f a h keepdims ▸ hj))).toList.foldl
+        (fun acc x => acc * f x) 1 := by
+  rw [getElem_of_eq (prodMap_eq_reduceAxes f a axis keepdims),
+    getElem_of_eq (reduceAxes_eq _ a h keepdims), getElem_reduce, foldl_eq, ← Array.foldl_toList]
+  rfl
+
+end Map
+
 theorem all_eq_reduceAxes (a : NDArray Bool) (axis : Option (List Int)) (keepdims : Bool) :
     a.all axis keepdims = a.reduceAxes (·.foldl (· && ·) true) axis keepdims :=
   reduceAxesFold_eq ..

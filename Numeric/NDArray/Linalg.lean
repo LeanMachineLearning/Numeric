@@ -789,6 +789,54 @@ def tensordot [Add α] [Mul α] [Zero α] (a b : NDArray α) (n : Nat := 2) : ND
   | some c => c
   | none => panic! s!"tensordot: shapes {a.shape} and {b.shape} do not fit for {n} axes"
 
+/-! ### `tensordot` with lists of axes -/
+
+/-- The axes among `0, …, n - 1` that are not in `axes`, in increasing order: the free axes of a
+factor of `tensordot`. -/
+@[expose] def freeAxes (n : Nat) (axes : List Nat) : List Nat := (List.range n).filter (· ∉ axes)
+
+/-- The contracted axes of a factor of `tensordot` with `ndim` axes, given as in NumPy, possibly
+negative: `none` if an axis is out of range or if two of them are the same axis. -/
+@[expose] def tdAxes? (ndim : Nat) (axes : List Int) : Option (List Nat) :=
+  match axes.mapM (normalizeAxis ndim) with
+  | some ax => if ax.Nodup then some ax else none
+  | none => none
+
+/-- `a.permuteDims? p`, without copying `a` when `p` is the identity. -/
+def permuteDimsCopy? (a : NDArray α) (p : List Nat) : Option (NDArray α) :=
+  if p = List.range a.ndim then some a else a.permuteDims? p
+
+/-- NumPy's `tensordot(a, b, axes=(axesA, axesB))`: contracts the axes `axesA` of `a` with the axes
+`axesB` of `b`, pairwise, which must have the same lengths. The axes may be negative, counted from
+the end. The result has the free axes of `a`, then those of `b`, in their order. Its entry at
+`i ++ j` is the sum of the products `a[…] * b[…]` over the multi-indices `k` of the contracted axes,
+taken in the order of `axesA` (and `axesB`), in row-major order, accumulated from `0`
+(`getElem_tensordotAxes?`).
+
+As NumPy, it moves the contracted axes of `a` to the end and those of `b` to the front
+(`permuteDims`, skipped when the axes are already in place), then multiplies the matrices of the
+reshaped arrays (`tensordot?`, `matmulCore`). Returns `none`, where NumPy raises, if `axesA` and
+`axesB` have different lengths, if an axis is out of range, if an axis appears twice in a list (also
+as a negative and a nonnegative axis), or if the lengths of paired axes differ. -/
+def tensordotAxes? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axesA axesB : List Int) :
+    Option (NDArray α) :=
+  match tdAxes? a.ndim axesA, tdAxes? b.ndim axesB with
+  | some ax, some bx =>
+    if ax.length = bx.length then
+      match a.permuteDimsCopy? (freeAxes a.ndim ax ++ ax),
+        b.permuteDimsCopy? (bx ++ freeAxes b.ndim bx) with
+      | some a', some b' => a'.tensordot? b' ax.length
+      | _, _ => none
+    else none
+  | _, _ => none
+
+/-- NumPy's `tensordot` with lists of axes, as `tensordotAxes?`. Panics if the axes do not fit. -/
+def tensordotAxes! [Add α] [Mul α] [Zero α] (a b : NDArray α) (axesA axesB : List Int) :
+    NDArray α :=
+  match a.tensordotAxes? b axesA axesB with
+  | some c => c
+  | none => panic! s!"tensordot: axes {axesA} and {axesB} do not fit the shapes {a.shape} and {b.shape}"
+
 /-- Moves the axis `k` of `a` to the end, as `moveaxis?`, without copying `a` when `k` is already
 its last axis. -/
 def moveaxisLast? (a : NDArray α) (k : Nat) : Option (NDArray α) :=

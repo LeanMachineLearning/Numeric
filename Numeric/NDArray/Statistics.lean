@@ -626,6 +626,34 @@ is invalid (`cumulative?`). -/
     (includeInitial : Bool := false) : Option (NDArray α) :=
   a.cumulative? (· * ·) 1 axis includeInitial
 
+/-! ### Cumulative sums and products in another type -/
+
+/-- The cumulative sum along the axis `k` of the entries converted by `f`: the cumulative sum of
+`a.map f` (`getElem_cumulativeSumMap`). This is NumPy's `cumulative_sum` with `dtype`, where `f`
+is the cast to the `dtype`: NumPy converts each entry, then adds it to the running sum. -/
+@[specialize] def cumulativeSumMap [Add β] [Zero β] (f : α → β) (a : NDArray α) (k : Nat)
+    (hk : k < a.ndim) (includeInitial : Bool := false) : NDArray β :=
+  (a.map f).cumulativeSum k hk includeInitial
+
+/-- The cumulative product along the axis `k` of the entries converted by `f`: the cumulative
+product of `a.map f` (`getElem_cumulativeProdMap`). This is NumPy's `cumulative_prod` with
+`dtype`, where `f` is the cast to the `dtype`. -/
+@[specialize] def cumulativeProdMap [Mul β] [One β] (f : α → β) (a : NDArray α) (k : Nat)
+    (hk : k < a.ndim) (includeInitial : Bool := false) : NDArray β :=
+  (a.map f).cumulativeProd k hk includeInitial
+
+/-- `cumulativeSumMap` along the axis `axis`, given as in the array API, or `none` if the axis is
+invalid (`cumulative?`). -/
+@[specialize] def cumulativeSumMap? [Add β] [Zero β] (f : α → β) (a : NDArray α)
+    (axis : Option Int := none) (includeInitial : Bool := false) : Option (NDArray β) :=
+  (a.map f).cumulativeSum? axis includeInitial
+
+/-- `cumulativeProdMap` along the axis `axis`, given as in the array API, or `none` if the axis is
+invalid (`cumulative?`). -/
+@[specialize] def cumulativeProdMap? [Mul β] [One β] (f : α → β) (a : NDArray α)
+    (axis : Option Int := none) (includeInitial : Bool := false) : Option (NDArray β) :=
+  (a.map f).cumulativeProd? axis includeInitial
+
 end NDArray
 
 end Numeric
