@@ -439,7 +439,7 @@ theorem getElem_dot?_vector_right [Add α] [Mul α] [Zero α] {a b c : NDArray �
   have hn : a.shape.getD (a.ndim - 1) 0 = n := by
     have := getD_eq_of_dot? h ha hb0
     simpa [hb, ndim] using this
-  refine Eq.trans ?_ (foldl_fin_congr hn _ 0)
+  refine Eq.trans ?_ (Fin.foldl_cast hn _ 0)
   congr 1
   funext acc k
   congr 2
@@ -479,7 +479,7 @@ theorem getElem_dot?_matrix [Add α] [Mul α] [Zero α] {a b c : NDArray α} (h 
     (by simp [ndim, hb]; exact hil'.2.1) hil
   refine e.trans ?_
   have hn : a.shape.getD (a.ndim - 1) 0 = n := by simp [ndim, ha]
-  refine Eq.trans ?_ (foldl_fin_congr hn _ 0)
+  refine Eq.trans ?_ (Fin.foldl_cast hn _ 0)
   congr 1
   funext acc k
   congr 2
@@ -614,7 +614,7 @@ theorem getElem_vdotCore? [Add α] [Mul α] [Zero α] {a b c : NDArray α} (h : 
   have e := getElem_tensordotAxes?_singleton h' (normalizeAxis_zero (by simp [ndim]))
     (normalizeAxis_zero (by simp [ndim])) (i := []) (j := []) (by simp) (by simp) hc
   refine e.trans ?_
-  refine Eq.trans ?_ (foldl_fin_congr (n := a.ravel.shape.getD 0 0) (by simp) _ 0)
+  refine Eq.trans ?_ (Fin.foldl_cast (n := a.ravel.shape.getD 0 0) (by simp) _ 0)
   congr 1
   funext acc k
   congr 2

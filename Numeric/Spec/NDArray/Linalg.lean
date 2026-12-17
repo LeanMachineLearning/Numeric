@@ -1449,7 +1449,7 @@ theorem getElem_tensordotAxes?_singleton [Add α] [Mul α] [Zero α] {a b c : ND
     rw [hj.length_eq, List.length_eraseIdx_of_lt hql]; rfl
   rw [getElem_tensordotAxes? h (tdAxes?_singleton hp) (tdAxes?_singleton hq)
     ((tdFreeShape_singleton hpl).symm ▸ hi) ((tdFreeShape_singleton hql).symm ▸ hj) hij]
-  refine Eq.trans ?_ (foldl_fin_congr (n := (tdAxesShape a.shape [p]).size)
+  refine Eq.trans ?_ (Fin.foldl_cast (n := (tdAxesShape a.shape [p]).size)
     (by simp only [tdAxesShape_singleton, size_cons, size_nil, Nat.mul_one]) _ 0)
   congr 1
   funext acc k

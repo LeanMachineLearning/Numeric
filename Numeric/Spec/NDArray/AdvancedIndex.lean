@@ -312,7 +312,7 @@ theorem getElem_toArray_scatterBlocks_of_last (a : NDArray α) (C Q R : Nat)
     subst e e'
     exact ⟨rfl, rfl⟩
   have hk' := key _ _ (Nat.div_lt_of_lt_mul' hk) hq _ _ (Nat.mod_lt_of_lt_mul hk) hr e1 e2
-  refine (getElem_fold_setIfInBounds_of_last _ _ _ _ _ _ (q * R + r) hk ?_ ?_).trans hk'.2
+  refine (Nat.getElem_fold_setIfInBounds_of_last _ _ _ _ _ _ (q * R + r) hk ?_ ?_).trans hk'.2
   · rw [hk'.1, hblk]
   · intro k' hk' hkk' e
     have hm := Nat.mod_lt_of_lt_mul hk'
@@ -339,7 +339,7 @@ theorem getElem_toArray_scatterBlocks_of_forall_ne (a : NDArray α) (C Q R : Nat
     (a.scatterBlocks C Q R hC blk val).toArray[c * R + r] =
       a.toArray[c * R + r]'(by simpa using hx) := by
   rw [_root_.getElem_congr_coll (toArray_scatterBlocks ..)]
-  apply getElem_fold_setIfInBounds_of_forall_ne
+  apply Nat.getElem_fold_setIfInBounds_of_forall_ne
   intro k hk e
   exact hne _ _ (eq_of_mul_add_eq (Nat.mod_lt_of_lt_mul hk) hr e).1
 

@@ -586,7 +586,7 @@ theorem sortSegs_spec (le : Nat → α → α → Bool) (s sz cnt L : Nat) (hs :
       (seg (toArray b) (q * L) L).mergeSort (le (q * L)) := by
   unfold sortSegs
   rw [ufold_eq_fold]
-  refine (fold_induction (n := cnt) _ (⟨b, hb⟩ : {c : Buf α // size c = sz})
+  refine (Nat.fold_induction (n := cnt) _ (⟨b, hb⟩ : {c : Buf α // size c = sz})
     (fun k (c : {c : Buf α // size c = sz}) =>
       (∀ q, q < k →
         seg (toArray c.1) (q * L) L = (seg (toArray b) (q * L) L).mergeSort (le (q * L))) ∧

@@ -1715,7 +1715,7 @@ theorem getElem_meanBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.nd
   simp only [meanBlock, getElem_mapInPlace]
   rw [getElem_reduceBlockWith]
   unfold meanAll
-  rw [foldl_eq, foldl_eq_fold_of_size _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
+  rw [foldl_eq, Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
     ← size_toArray, size_toArray_fiber_block hm hb]
   simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
 
@@ -1751,7 +1751,7 @@ theorem varMask_eq (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim) (c 
       rw [getElem_mapInPlace, getElem_reduceBlockWith, getElem_reduce]
       unfold varAll
       simp only [← hμ]
-      rw [foldl_eq, foldl_eq_fold_of_size _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
+      rw [foldl_eq, Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _), size_eq_shape_size,
         ← size_toArray, size_toArray_fiber_block hm hb]
       simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
       rfl

@@ -665,7 +665,7 @@ theorem walkRuns_spec (le : α → α → Bool) (b : Buf α) (x0 : α) (perm : A
     exact this.symm
   unfold walkRuns
   rw [ufold_eq_fold]
-  have key := fold_induction (n := perm.size)
+  have key := Nat.fold_induction (n := perm.size)
     (fun j _ (st : {st : RunState α // st.inv.size = perm.size}) =>
       (⟨runStep b x0 perm (perm.size - 1 - j) st.1, by rw [size_inv_runStep, st.2]⟩ :
         {st : RunState α // st.inv.size = perm.size}))
@@ -842,7 +842,7 @@ theorem walkVals_spec (s : Buf α) (x0 : α) :
   have hs := size_eq s
   unfold walkVals
   rw [ufold_eq_fold]
-  have key := fold_induction (n := size s)
+  have key := Nat.fold_induction (n := size s)
     (fun j _ (st : ValState α) => valStep s x0 (size s - 1 - j) st)
     ⟨empty (size s), #[]⟩
     (fun j st => ValInv (runs (· == ·) ((toArray s).toList.drop (size s - j))) st) ?_ ?_

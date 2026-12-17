@@ -70,7 +70,7 @@ theorem wrapIndex_lt {n : Nat} {x : Int} (h1 : -(n : Int) ≤ x) (h2 : x < n) : 
 
 theorem allIn_iff (xs : Array Int) (lo hi : Int) :
     allIn xs lo hi = true ↔ ∀ x ∈ xs.toList, lo ≤ x ∧ x < hi := by
-  rw [allIn, ufold_eq_fold, fold_allIn xs lo hi xs.size (Nat.le_refl _)]
+  rw [allIn, ufold_eq_fold, Nat.fold_and_le_and_lt_eq_true_iff xs lo hi xs.size (Nat.le_refl _)]
   constructor
   · intro h x hx
     obtain ⟨i, hi', rfl⟩ := List.mem_iff_getElem.1 hx
@@ -459,7 +459,7 @@ def maskPositions (mask : NDArray Bool) : Array Nat :=
 
 theorem toList_maskPositions (mask : NDArray Bool) :
     (maskPositions mask).toList = ((mask.toList.zipIdx.filter (·.1)).map (·.2)) := by
-  have := fold_maskPositions mask.toArray mask.shape.size (by simp)
+  have := Nat.toList_fold_ite_push mask.toArray mask.shape.size (by simp)
   rw [List.take_of_length_le (by simp)] at this
   simp only [maskPositions, ufold_eq_fold, NDArray.toList, Array.emptyWithCapacity_eq]
   exact this

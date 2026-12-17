@@ -62,10 +62,10 @@ theorem toArray_scatterRows {β : Type v} (Q L : Nat) (row : (q : Nat) → q < Q
           (val (row (k / L) (Nat.div_lt_of_lt_mul' hk)) (k % L) (Nat.mod_lt_of_lt_mul hk))) (toArray b) := by
   unfold scatterRows scatterRowsAux
   simp only [ufold_eq_fold]
-  rw [fold_rows Q L (fun q hq l hl (c : {c : Buf α // size c = size b}) =>
+  rw [Nat.fold_fold_eq_fold_mul Q L (fun q hq l hl (c : {c : Buf α // size c = size b}) =>
     ⟨set c.1 (pos (row q hq) l hl) (val (row q hq) l hl) (by rw [c.2]; exact hpos q hq l hl),
       by rw [size_set, c.2]⟩)]
-  refine map_fold (fun c : {c : Buf α // size c = size b} => toArray c.1) _ _ _ ?_ _
+  refine Nat.apply_fold_eq_fold (fun c : {c : Buf α // size c = size b} => toArray c.1) _ _ _ ?_ _
   intro k hk c
   simp only [toArray_set, Array.setIfInBounds_def]
   split
@@ -473,7 +473,7 @@ theorem getElem_fold_source {a : NDArray α} {ops : List AxisSel} (h : AxisSel.V
         (flatIndex a.shape (AxisSel.source ops (unflattenIndex (AxisSel.outShape ops) k))) (V k hk))
       a.toArray)[flatIndex a.shape (AxisSel.source ops j)] =
       V (flatIndex (AxisSel.outShape ops) j) (flatIndex_lt hj) := by
-  apply getElem_fold_setIfInBounds_of_last
+  apply Nat.getElem_fold_setIfInBounds_of_last
   · rw [unflattenIndex_flatIndex hj]
   · intro k' hk' _ e
     have hu := inBounds_unflattenIndex hk'
@@ -495,7 +495,7 @@ theorem getElem_fold_source_of_not_mem {a : NDArray α} {ops : List AxisSel}
     (Nat.fold (Shape.size (AxisSel.outShape ops)) (fun k hk acc => acc.setIfInBounds
         (flatIndex a.shape (AxisSel.source ops (unflattenIndex (AxisSel.outShape ops) k))) (V k hk))
       a.toArray)[flatIndex a.shape i] = a.toArray[flatIndex a.shape i]'(flatIndex_lt_size_toArray hi) := by
-  apply getElem_fold_setIfInBounds_of_forall_ne
+  apply Nat.getElem_fold_setIfInBounds_of_forall_ne
   intro k hk e
   have hu := inBounds_unflattenIndex hk
   exact hns _ hu (flatIndex_injective (AxisSel.inBounds_source h hu) hi e)

@@ -615,7 +615,7 @@ theorem toList_positions (p : α → Bool) (b : Storage.Buf α) :
   unfold Storage.positions
   rw [ufold_eq_fold]
   have hs := Storage.size_eq b
-  refine fold_induction (n := Storage.size b) _ #[]
+  refine Nat.fold_induction (n := Storage.size b) _ #[]
     (fun k (acc : Array Nat) => acc.toList =
       (((Storage.toArray b).toList.zipIdx.take k).filter (p ·.1)).map (·.2)) (by simp) ?_
     |>.trans ?_

@@ -565,7 +565,7 @@ theorem repeatTable_eq : ∀ (rs : List Nat) (x : Nat) (acc : Array Nat),
     repeatTable rs x acc = acc ++ Array.ofFn (fun i : Fin rs.sum => x + (locate rs i).1)
   | [], x, acc => by simp [repeatTable]
   | r :: rs, x, acc => by
-    rw [repeatTable, repeatTable_eq rs (x + 1), ufold_eq_fold, fold_push_const, Array.append_assoc]
+    rw [repeatTable, repeatTable_eq rs (x + 1), ufold_eq_fold, Nat.fold_push_eq_append_replicate, Array.append_assoc]
     congr 1
     apply Array.ext (by simp)
     intro i h₁ h₂

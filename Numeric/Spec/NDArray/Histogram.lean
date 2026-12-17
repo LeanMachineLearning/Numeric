@@ -64,7 +64,7 @@ theorem getElem_weightedCounts (xs : List (Nat × Float)) (len v : Nat)
   have hv' : v < (Array.replicate len (0 : Float)).size := by
     rwa [weightedCounts, List.size_foldl_eq_size_of_size_eq _ _ (fun _ _ => Array.size_modify ..)] at hv
   simp only [weightedCounts]
-  rw [getElem_foldl_weighted xs v _ hv']
+  rw [List.getElem_foldl_modify_add xs v _ hv']
   simp
 
 /-- The counts of `counts xs len` sum to the number of entries of `xs` below `len`. -/

@@ -860,7 +860,7 @@ theorem reduceFold_eq (op : β → α → β) (init : β) (a : NDArray α) (m : 
       apply NDArray.ext (by simp)
       intro j h1 h2
       rw [getElem_reduceBlockWith, getElem_reduce, foldl_eq,
-        foldl_eq_fold_of_size _ _ (size_toArray_fiber_block hm hb _)]
+        Array.foldl_eq_fold_of_size_eq _ _ (size_toArray_fiber_block hm hb _)]
       simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Nat.zero_add]
     · unfold reduce
       simp only [h, Bool.false_eq_true, ↓reduceIte]
