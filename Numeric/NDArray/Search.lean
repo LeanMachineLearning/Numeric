@@ -95,11 +95,6 @@ theorem bisectFuel_eq_bisect (xs : Array α) (q : α → Bool) :
       · exact bisectFuel_eq_bisect xs q n lo _ _ (by lia)
     · rfl
 
-/-- `bisect` does not depend on the proof of its bound. -/
-theorem bisect_congr {xs : Array α} {q : α → Bool} {lo hi hi' : Nat} (h : hi = hi')
-    (hh : hi ≤ xs.size) (hh' : hi' ≤ xs.size) : bisect xs q lo hi hh = bisect xs q lo hi' hh' := by
-  subst h; rfl
-
 end Bisect
 
 /-- `bisect` on the entries of a buffer, read in place. -/
@@ -113,6 +108,17 @@ def Storage.bisectBuf {α : Type u} [Storage α] (b : Storage.Buf α) (q : α �
   else lo
 termination_by hi - lo
 
+/-! ### `searchsorted` -/
+
+namespace NDArray
+
+variable {α : Type u} [Storage α]
+
+/-- `bisect` does not depend on the proof of its bound. -/
+theorem bisect_congr {α : Type u} {xs : Array α} {q : α → Bool} {lo hi hi' : Nat} (h : hi = hi')
+    (hh : hi ≤ xs.size) (hh' : hi' ≤ xs.size) : bisect xs q lo hi hh = bisect xs q lo hi' hh' := by
+  subst h; rfl
+
 /-- `bisectBuf` is `bisect` on the entries of the buffer. -/
 theorem bisectBuf_eq {α : Type u} [Storage α] (b : Storage.Buf α) (q : α → Bool) (lo hi : Nat)
     (hhi : hi ≤ Storage.size b) :
@@ -122,12 +128,6 @@ theorem bisectBuf_eq {α : Type u} [Storage α] (b : Storage.Buf α) (q : α →
   | case1 lo hi hhi h hq ih => rw [bisect]; simp_all
   | case2 lo hi hhi h hq ih => rw [bisect]; simp_all
   | case3 lo hi hhi h => rw [bisect]; simp only [h, ↓reduceDIte]
-
-/-! ### `searchsorted` -/
-
-namespace NDArray
-
-variable {α : Type u} [Storage α]
 
 /-- The predicate of the entries before which `v` goes: those below it (`right = false`), or not
 above it (`right = true`). -/

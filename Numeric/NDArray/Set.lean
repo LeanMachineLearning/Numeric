@@ -271,23 +271,23 @@ variable {α : Type u} [Storage α]
   if h : i < size b then f (get b i h) || anyFrom b f (i + 1) else false
 termination_by size b - i
 
-/-- `anyFrom` tests the entries of the buffer from position `i` on. -/
-theorem anyFrom_eq (b : Buf α) (f : α → Bool) (i : Nat) :
-    anyFrom b f i = ((toArray b).toList.drop i).any f := by
-  fun_induction anyFrom b f i with
-  | case1 i h ih =>
-    have h' : i < (toArray b).toList.length := by simpa [← size_eq] using h
-    rw [ih, List.drop_eq_getElem_cons h', List.any_cons]
-    simp
-  | case2 i h =>
-    rw [List.drop_eq_nil_of_le (by simp [← size_eq]; lia)]
-    rfl
-
 end Storage
 
 namespace NDArray
 
 variable {α : Type u} [Storage α]
+
+/-- `anyFrom` tests the entries of the buffer from position `i` on. -/
+theorem anyFrom_eq (b : Storage.Buf α) (f : α → Bool) (i : Nat) :
+    Storage.anyFrom b f i = ((Storage.toArray b).toList.drop i).any f := by
+  fun_induction Storage.anyFrom b f i with
+  | case1 i h ih =>
+    have h' : i < (Storage.toArray b).toList.length := by simpa [← Storage.size_eq] using h
+    rw [ih, List.drop_eq_getElem_cons h', List.any_cons]
+    simp
+  | case2 i h =>
+    rw [List.drop_eq_nil_of_le (by simp [← Storage.size_eq]; lia)]
+    rfl
 
 /-- Whether each entry of `x1` is related by `eq` to some entry of `x2`, or, if `invert`, to none.
 This is the specification; the code is `isinByImpl`, which reads the buffer of `x2` in place
@@ -304,7 +304,7 @@ This is the specification; the code is `isinByImpl`, which reads the buffer of `
 /-- The code of `isinBy` computes `isinBy`. -/
 @[csimp] theorem isinBy_eq_isinByImpl : @isinBy = @isinByImpl := by
   funext α _ eq x1 x2 invert
-  simp only [isinBy, isinByImpl, Storage.anyFrom_eq, List.drop_zero]
+  simp only [isinBy, isinByImpl, anyFrom_eq, List.drop_zero]
   rfl
 
 /-- `isin` as in the array API, with `==`: for floats, NaN is in no array, and `0.0` is in an array
