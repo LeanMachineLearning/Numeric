@@ -62,6 +62,14 @@ def table(header, rows, align, markdown=False):
     ])
 
 
+def set_rows(m, v):
+    """`m[::2] = v` on a copy of `m`, then the sum: Numeric's arrays are values, so `setIndex!`
+    copies the buffer of `m`, which is shared, before writing into it."""
+    c = m.copy()
+    c[::2] = v
+    return c.sum()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("n", nargs="?", type=int, default=10**6,
@@ -94,6 +102,7 @@ def main():
         "concat along axis 0": lambda: np.concat([m, m], axis=0).sum(),
         "take 1000 rows": lambda: np.take(m, idx, axis=0).sum(),
         "sort along axis 1": lambda: np.sort(m, axis=1).sum(),
+        "set every other row": lambda: set_rows(m, v),
         "arange (float)": lambda: np.arange(0.0, r * r, 1.0).sum(),
         "linspace": lambda: np.linspace(0.0, 1.0, r * r).sum(),
         "meshgrid (two vectors)": lambda: sum(g.sum() for g in np.meshgrid(v, v)),

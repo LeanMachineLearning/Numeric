@@ -61,6 +61,8 @@ def main (args : List String) : IO Unit := do
   time "concat along axis 0" reps fun _ => (NDArray.concat! [m, m] (some 0)).foldl (· + ·) 0
   time "take 1000 rows" reps fun _ => (m.take! idx (some 0)).foldl (· + ·) 0
   time "sort along axis 1" reps fun _ => (m.sort! (some 1)).foldl (· + ·) 0
+  time "set every other row" reps fun _ =>
+    (m.setIndex! [.slice { step := some 2 }] v).foldl (· + ·) 0
   time "arange (float)" reps fun _ =>
     (NDArray.arangeFloat! 0 (r * r).toFloat 1 : NDArray Float).foldl (· + ·) 0
   time "linspace" reps fun _ => (NDArray.linspace (0 : Float) 1 (r * r)).foldl (· + ·) 0
