@@ -688,6 +688,63 @@ theorem mergeSort_triple {α : Type u} (le : α → α → Bool) (x y z : α) : 
     List.mergeSort_pair, List.mergeSort_singleton]
   cases hxy : le x y <;> cases hxz : le x z <;> cases hyz : le y z <;> simp [hxz, hyz]
 
+/-- `List.merge xs ys le`, by structural recursion on `n`, which must be at least
+`xs.length + ys.length` (`mergeFuel_eq_merge`). The kernel evaluates it, while core's `List.merge`
+recurses by well-founded recursion, which the kernel does not reduce. -/
+def mergeFuel (le : α → α → Bool) : Nat → List α → List α → List α
+  | 0, xs, ys => xs ++ ys
+  | _ + 1, [], ys => ys
+  | _ + 1, x :: xs, [] => x :: xs
+  | n + 1, x :: xs, y :: ys =>
+    if le x y then x :: mergeFuel le n xs (y :: ys) else y :: mergeFuel le n (x :: xs) ys
+
+theorem mergeFuel_eq_merge (le : α → α → Bool) : ∀ (n : Nat) (xs ys : List α),
+    xs.length + ys.length ≤ n → mergeFuel le n xs ys = xs.merge ys le
+  | 0, xs, ys, h => by
+    have hx : xs = [] := List.eq_nil_of_length_eq_zero (by lia)
+    have hy : ys = [] := List.eq_nil_of_length_eq_zero (by lia)
+    subst hx hy
+    simp [mergeFuel]
+  | _ + 1, [], ys, _ => by simp [mergeFuel]
+  | _ + 1, x :: xs, [], _ => by simp [mergeFuel]
+  | n + 1, x :: xs, y :: ys, h => by
+    simp only [List.length_cons] at h
+    rw [mergeFuel, List.cons_merge_cons]
+    split
+    · rw [mergeFuel_eq_merge le n xs (y :: ys) (by simp only [List.length_cons]; lia)]
+    · rw [mergeFuel_eq_merge le n (x :: xs) ys (by simp only [List.length_cons]; lia)]
+
+/-- `List.mergeSort l le`, by structural recursion on `n`, which must be at least `l.length`
+(`mergeSortFuel_eq_mergeSort`): the same splits, after the first `(l.length + 1) / 2` entries, and
+the same merges. The kernel evaluates it, while core's `List.mergeSort` recurses by well-founded
+recursion, which the kernel does not reduce. -/
+def mergeSortFuel (le : α → α → Bool) : Nat → List α → List α
+  | 0, l => l
+  | n + 1, l =>
+    if l.length < 2 then l
+    else
+      mergeFuel le l.length (mergeSortFuel le n (l.take ((l.length + 1) / 2)))
+        (mergeSortFuel le n (l.drop ((l.length + 1) / 2)))
+
+theorem mergeSortFuel_eq_mergeSort (le : α → α → Bool) : ∀ (n : Nat) (l : List α),
+    l.length ≤ n → mergeSortFuel le n l = l.mergeSort le
+  | 0, l, h => by
+    rw [List.eq_nil_of_length_eq_zero (by lia : l.length = 0)]
+    simp [mergeSortFuel]
+  | n + 1, l, h => by
+    rw [mergeSortFuel]
+    split
+    · rename_i hl
+      rcases l with _ | ⟨x, _ | ⟨y, l⟩⟩
+      · simp
+      · simp
+      · simp only [List.length_cons] at hl
+        lia
+    · rename_i hl
+      rw [mergeSortFuel_eq_mergeSort le n _ (by simp; lia),
+        mergeSortFuel_eq_mergeSort le n _ (by simp; lia),
+        mergeFuel_eq_merge le _ _ _ (by simp; lia), ← mergeSort_eq_merge_take_drop]
+
 /-- `List.filterMap` depends only on the values of the function on the entries of the list: the
 counterpart of core's `List.map_congr_left`. -/
 theorem filterMap_congr_left {α : Type u} {β : Type v} {f g : α → Option β} {l : List α}

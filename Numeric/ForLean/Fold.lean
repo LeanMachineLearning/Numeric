@@ -267,3 +267,19 @@ theorem fold_getElem_succ_eq_foldl_tail (xs : Array α) (n : Nat) (hn : n + 1 = 
   rw [← h, List.foldl_map]
 
 end Array
+
+namespace Vector
+
+/-- A left fold that writes `V b` at position `P b` of a vector with `Vector.set`, for each entry `b`
+of a list, computes on the underlying array the same writes with `Array.setIfInBounds`. -/
+theorem toArray_foldl_set {n : Nat} (P : β → Nat) (hP : ∀ b, P b < n) (V : β → α) :
+    ∀ (l : List β) (xs : Vector α n),
+      (l.foldl (fun xs b => xs.set (P b) (V b) (hP b)) xs).toArray =
+        l.foldl (fun acc b => acc.setIfInBounds (P b) (V b)) xs.toArray
+  | [], _ => rfl
+  | b :: l, xs => by
+    simp only [List.foldl_cons]
+    rw [toArray_foldl_set P hP V l]
+    simp [Array.setIfInBounds_def, hP]
+
+end Vector
