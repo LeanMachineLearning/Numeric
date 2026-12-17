@@ -29,6 +29,7 @@ public import Numeric.NDArray.Utility
 public import Numeric.NDArray.MultiIndex
 public import Numeric.NDArray.Split
 public import Numeric.NDArray.Dims
+public import Numeric.NDArray.Diagonal
 public import Numeric.DType
 public import Numeric.Promotion
 public import Numeric.Cast
@@ -46,6 +47,7 @@ public import Numeric.Spec.NDArray.AdvancedIndex
 public import Numeric.Spec.NDArray.MultiIndex
 public import Numeric.Spec.NDArray.Split
 public import Numeric.Spec.NDArray.Dims
+public import Numeric.Spec.NDArray.Diagonal
 public import Numeric.Spec.NDArray.Affine
 public import Numeric.Spec.NDArray.Basic
 public import Numeric.Spec.NDArray.Broadcast
