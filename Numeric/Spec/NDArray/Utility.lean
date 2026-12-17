@@ -42,77 +42,14 @@ variable {α : Type u} [Storage α]
 @[simp] theorem shape_diffStep (f : α → α → α) (a : NDArray α) (ax : Nat) (hax : ax < a.shape.length) :
     (diffStep f a ax hax).shape = a.shape.set ax (a.shape[ax]'hax - 1) := by rfl
 
-theorem diffStep_getD_lt {a : NDArray α} {ax : Nat} (hax : ax < a.shape.length) {j : List Nat}
-    (hj : InBounds j (a.shape.set ax (a.shape[ax]'hax - 1))) :
-    j.getD ax 0 + 1 < a.shape[ax]'hax := by
-  have := hj.getD_lt (k := ax) (by rw [List.length_set]; exact hax)
-  simp only [List.getElem_set_self] at this
-  lia
-
-theorem diffStep_inBounds_succ {a : NDArray α} {ax : Nat} (hax : ax < a.shape.length) {j : List Nat}
-    (hj : InBounds j (a.shape.set ax (a.shape[ax]'hax - 1))) :
-    InBounds (j.set ax (j.getD ax 0 + 1)) a.shape := by
-  have := hj.set_set (k := ax) (n := a.shape[ax]'hax) (diffStep_getD_lt hax hj)
-  simpa only [List.set_getElem_self] using this
-
-theorem diffStep_inBounds {a : NDArray α} {ax : Nat} (hax : ax < a.shape.length) {j : List Nat}
-    (hj : InBounds j (a.shape.set ax (a.shape[ax]'hax - 1))) : InBounds j a.shape := by
-  have hjl : j.length = a.shape.length := by rw [hj.length_eq, List.length_set]
-  have := hj.set_set (k := ax) (x := j.getD ax 0) (n := a.shape[ax]'hax)
-    (by have := diffStep_getD_lt hax hj; lia)
-  simpa only [List.set_getElem_self, ← List.getElem_eq_getD (h := show ax < j.length by rw [hjl]; exact hax) 0]
-    using this
-
 /-- The entry of `diffStep f a ax` at `j` is `f` of the entries of `a` at the positions `j[ax] + 1`
 and `j[ax]` along `ax`. -/
 theorem getElem_diffStep (f : α → α → α) (a : NDArray α) (ax : Nat) (hax : ax < a.shape.length)
     (j : List Nat) (hj : InBounds j (diffStep f a ax hax).shape) :
     (diffStep f a ax hax)[j] =
       f (a[j.set ax (j.getD ax 0 + 1)]'(diffStep_inBounds_succ hax (by simpa using hj)))
-        (a[j]'(diffStep_inBounds hax (by simpa using hj))) := by
-  have hj' : InBounds j (a.shape.set ax (a.shape[ax]'hax - 1)) := hj
-  have hax' : ax < a.shape.length := hax
-  have hjl : j.length = a.shape.length := by rw [hj'.length_eq, List.length_set]
-  have haxj : ax < j.length := by rw [hjl]; exact hax
-  obtain ⟨-, hb⟩ := hj'.take_drop_of_set hax'
-  have hx := diffStep_getD_lt hax hj'
-  have hr := flatIndex_lt hb
-  have hout : flatIndex (a.shape.set ax (a.shape[ax] - 1)) j =
-      flatIndex (a.shape.take ax) (j.take ax) * ((a.shape[ax] - 1) *
-        Shape.size (a.shape.drop (ax + 1))) + (j.getD ax 0 * Shape.size (a.shape.drop (ax + 1)) +
-        flatIndex (a.shape.drop (ax + 1)) (j.drop (ax + 1))) := by
-    conv => lhs; rw [← List.set_getElem_self haxj]
-    rw [flatIndex_set_set hax' hjl, ← List.getElem_eq_getD (h := haxj) 0, Nat.add_assoc]
-  have hsucc : flatIndex a.shape (j.set ax (j.getD ax 0 + 1)) =
-      flatIndex (a.shape.take ax) (j.take ax) * (a.shape[ax] * Shape.size (a.shape.drop (ax + 1))) +
-        Shape.size (a.shape.drop (ax + 1)) + (j.getD ax 0 * Shape.size (a.shape.drop (ax + 1)) +
-        flatIndex (a.shape.drop (ax + 1)) (j.drop (ax + 1))) := by
-    have := flatIndex_set_set hax' hjl (a.shape[ax]) (j.getD ax 0 + 1)
-    simp only [List.set_getElem_self] at this
-    rw [this, Nat.succ_mul]
-    lia
-  have hself : flatIndex a.shape j =
-      flatIndex (a.shape.take ax) (j.take ax) * (a.shape[ax] * Shape.size (a.shape.drop (ax + 1))) +
-        (j.getD ax 0 * Shape.size (a.shape.drop (ax + 1)) +
-        flatIndex (a.shape.drop (ax + 1)) (j.drop (ax + 1))) := by
-    have := flatIndex_set_set hax' hjl (a.shape[ax]) (j.getD ax 0)
-    simp only [List.set_getElem_self, ← List.getElem_eq_getD (h := haxj) 0] at this
-    rw [this, ← List.getElem_eq_getD (h := haxj) 0, Nat.add_assoc]
-  have hm : j.getD ax 0 * Shape.size (a.shape.drop (ax + 1)) +
-      flatIndex (a.shape.drop (ax + 1)) (j.drop (ax + 1)) <
-      (a.shape[ax] - 1) * Shape.size (a.shape.drop (ax + 1)) := by
-    have : (j.getD ax 0 + 1) * Shape.size (a.shape.drop (ax + 1)) ≤
-        (a.shape[ax] - 1) * Shape.size (a.shape.drop (ax + 1)) :=
-      Nat.mul_le_mul_right _ (by lia)
-    rw [Nat.succ_mul] at this
-    lia
-  rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := a)]
-  simp only [toArray, diffStep, Storage.toArray_ofFn2, Array.getElem_ofFn, Storage.get_eq']
-  congr 1
-  · apply getElem_congr_idx
-    rw [hsucc, hout, Nat.mul_add_div_of_lt hm, Nat.mul_add_mod_of_lt hm]
-  · apply getElem_congr_idx
-    rw [hself, hout, Nat.mul_add_div_of_lt hm, Nat.mul_add_mod_of_lt hm]
+        (a[j]'(diffStep_inBounds hax (by simpa using hj))) :=
+  getElem_ofFn ..
 
 theorem diffIter_zero (f : α → α → α) (a : NDArray α) (ax : Nat) (hax : ax < a.shape.length) :
     diffIter f 0 a ax hax = a := by rfl
@@ -156,7 +93,8 @@ normalized axis. -/
 theorem diffWith?_eq {f : α → α → α} {a : NDArray α} {n : Nat} {axis : Int} {ax : Nat}
     (hn : n ≠ 0) (h : normalizeAxis a.ndim axis = some ax) :
     diffWith? f a n axis none none = some (diffIter f n a ax (normalizeAxis_lt h)) := by
-  unfold diffWith?
+  rw [diffWith?_eq_diffWithImpl?]
+  unfold diffWithImpl?
   simp only [hn, ↓reduceIte]
   split
   · rename_i h'; rw [h] at h'; cases h'
@@ -173,7 +111,8 @@ theorem diffWith?_eq_concat {f : α → α → α} {a : NDArray α} {n : Nat} {a
     (hc : ConcatCompat (shapes (diffParts a ax prepend append)) ax) :
     diffWith? f a n axis prepend append =
       some (diffIter f n (concat _ ax hc) ax (lt_ndim_concat hc)) := by
-  unfold diffWith?
+  rw [diffWith?_eq_diffWithImpl?]
+  unfold diffWithImpl?
   simp only [hn, ↓reduceIte]
   split
   · rename_i h'; rw [h] at h'; cases h'
@@ -226,9 +165,7 @@ theorem isSome_diffWith? (f : α → α → α) (a : NDArray α) (n : Nat) (axis
             · rename_i ax' h'
               rw [h] at h'
               cases h'
-              have hp' : (prepend.isNone && append.isNone) = false := by
-                cases prepend <;> cases append <;> simp_all
-              simp only [hp', Bool.false_eq_true, ↓reduceIte, hc, ↓reduceDIte]
+              simp only [hc, ↓reduceDIte]
           simp [this, hn, hp, hc]
 
 /-- `diff!` is `diff?` where it succeeds. -/
