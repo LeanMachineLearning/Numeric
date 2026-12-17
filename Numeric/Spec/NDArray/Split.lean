@@ -21,8 +21,20 @@ import all Numeric.NDArray.AdvancedIndex
 /-!
 # Properties of `Numeric.NDArray.Split`
 
-The theorems about the definitions of `Numeric.NDArray.Split`: the shape and the entries of a piece
-(`getElem_sliceAxis`), the pieces of a split, and the lengths of NumPy's sections.
+* A piece: `shape_sliceAxis`, `getElem_sliceAxis` (the entries of `a` shifted along the axis).
+* NumPy's sections: `length_sectionPoints`, `sectionPoints_sub` (piece `i` has `n / s + 1` entries
+  for `i < n % s`, `n / s` after), `sectionPoints_of_dvd`.
+* When splits succeed: `isSome_arraySplit?_iff` (a valid axis and, for a number of sections, a
+  positive one), `isSome_split?_iff` (also dividing the length of the axis);
+  `arraySplit?_of_split?`: `split?` is `array_split?` when it succeeds; `arraySplit!_eq`, `split!_eq`.
+* The pieces of `array_split?` along the axis `k`, between the division points `splitPoints`:
+  `length_of_arraySplit?`, `shape_of_arraySplit?`, `getElem_of_arraySplit?` (piece `i` has the
+  entries of `a` from the division point `i` along `k`). For `split?` into `s` sections:
+  `length_of_split?_count` (`s` pieces), `shape_of_split?_count` (`n / s` entries along `k`),
+  `getElem_of_split?_count` (piece `i` starts at `i * (n / s)`).
+* `hsplit?`, `vsplit?`, `dsplit?`: `split?` along the axis NumPy chooses, and `none` for too few
+  axes (`hsplit?_of_ndim_eq_zero`, `hsplit?_of_ndim_eq_one`, `hsplit?_of_one_lt_ndim`,
+  `vsplit?_of_ndim_lt`, `vsplit?_of_le_ndim`, `dsplit?_of_ndim_lt`, `dsplit?_of_le_ndim`).
 -/
 
 public section
@@ -176,6 +188,272 @@ theorem split?_count (a : NDArray α) {s : Nat} {axis : Int} {k : Nat}
 theorem split?_points (a : NDArray α) (ps : List Int) (axis : Int) :
     a.split? (.points ps) axis = a.arraySplit? (.points ps) axis := by
   rfl
+
+/-! ### When splits succeed -/
+
+/-- `array_split` fails on an invalid axis. -/
+theorem arraySplit?_eq_none_of_axis (a : NDArray α) (sections : Sections) {axis : Int}
+    (h : normalizeAxis a.ndim axis = none) : a.arraySplit? sections axis = none := by
+  unfold arraySplit?
+  split
+  · rfl
+  · rename_i k h'; rw [h] at h'; cases h'
+
+/-- `array_split` into `0` sections fails. -/
+theorem arraySplit?_count_zero (a : NDArray α) (axis : Int) : a.arraySplit? (.count 0) axis = none := by
+  unfold arraySplit?
+  split
+  · rfl
+  · simp
+
+/-- `array_split` succeeds exactly when the axis is valid and the number of sections, if given, is
+positive. -/
+theorem isSome_arraySplit?_iff (a : NDArray α) (sections : Sections) (axis : Int) :
+    (a.arraySplit? sections axis).isSome ↔
+      (normalizeAxis a.ndim axis).isSome ∧ ∀ s, sections = .count s → 0 < s := by
+  cases hk : normalizeAxis a.ndim axis with
+  | none => simp [arraySplit?_eq_none_of_axis a sections hk]
+  | some k =>
+    cases sections with
+    | count s =>
+      by_cases hs : s = 0
+      · subst hs; simp [arraySplit?_count_zero]
+      · simp [arraySplit?_count a hk (Nat.pos_of_ne_zero hs), Nat.pos_of_ne_zero hs]
+    | points ps => simp [arraySplit?_points a hk]
+
+/-- `split` fails on an invalid axis. -/
+theorem split?_eq_none_of_axis (a : NDArray α) (sections : Sections) {axis : Int}
+    (h : normalizeAxis a.ndim axis = none) : a.split? sections axis = none := by
+  cases sections with
+  | count s => unfold split?; rw [h]
+  | points ps => rw [split?_points, arraySplit?_eq_none_of_axis a _ h]
+
+/-- `split` succeeds exactly when the axis is valid and the number of sections, if given, is positive
+and divides the length of the axis, as NumPy requires. -/
+theorem isSome_split?_iff (a : NDArray α) (sections : Sections) (axis : Int) :
+    (a.split? sections axis).isSome ↔ ∃ k, normalizeAxis a.ndim axis = some k ∧
+      ∀ s, sections = .count s → 0 < s ∧ a.shape.getD k 0 % s = 0 := by
+  cases hk : normalizeAxis a.ndim axis with
+  | none => simp [split?_eq_none_of_axis a sections hk]
+  | some k =>
+    cases sections with
+    | count s =>
+      rw [split?_count a hk]
+      split
+      · rename_i hs
+        simp only [arraySplit?_count a hk hs.1, Option.isSome_some, true_iff]
+        exact ⟨k, rfl, fun s' hs' => by cases hs'; exact hs⟩
+      · rename_i hs
+        simp only [Option.isSome_none, Bool.false_eq_true, Option.some.injEq, Sections.count.injEq,
+          forall_eq', exists_eq_left', false_iff]
+        exact hs
+    | points ps => simp [split?_points, arraySplit?_points a hk]
+
+/-- `split` is `array_split` when it succeeds. -/
+theorem arraySplit?_of_split? {a : NDArray α} {sections : Sections} {axis : Int}
+    {ps : List (NDArray α)} (h : a.split? sections axis = some ps) :
+    a.arraySplit? sections axis = some ps := by
+  cases sections with
+  | points _ => rwa [split?_points] at h
+  | count s =>
+    cases hk : normalizeAxis a.ndim axis with
+    | none => rw [split?_eq_none_of_axis a _ hk] at h; cases h
+    | some k =>
+      rw [split?_count a hk] at h
+      split at h
+      · exact h
+      · cases h
+
+/-- `array_split!` is `array_split?` when it succeeds. -/
+theorem arraySplit!_eq {a : NDArray α} {sections : Sections} {axis : Int} {ps : List (NDArray α)}
+    (h : a.arraySplit? sections axis = some ps) : a.arraySplit! sections axis = ps := by
+  unfold arraySplit!; rw [h]; rfl
+
+/-- `split!` is `split?` when it succeeds. -/
+theorem split!_eq {a : NDArray α} {sections : Sections} {axis : Int} {ps : List (NDArray α)}
+    (h : a.split? sections axis = some ps) : a.split! sections axis = ps := by
+  unfold split!; rw [h]; rfl
+
+/-! ### The pieces of a split -/
+
+/-- The division points of a split of `n` entries: NumPy's sections, or `0`, the clamped points and
+`n`. -/
+@[expose] def splitPoints (n : Nat) : Sections → List Nat
+  | .count s => sectionPoints n s
+  | .points ps => splitBounds n ps
+
+theorem splitPoints_le {n : Nat} : (sections : Sections) → ∀ p ∈ splitPoints n sections, p ≤ n
+  | .count _ => sectionPoints_le
+  | .points _ => splitBounds_le
+
+theorem arraySplit?_eq_piecesBetween {a : NDArray α} {sections : Sections} {axis : Int} {k : Nat}
+    {ps : List (NDArray α)} (hk : normalizeAxis a.ndim axis = some k)
+    (h : a.arraySplit? sections axis = some ps) :
+    ps = a.piecesBetween k (normalizeAxis_lt hk) (splitPoints (a.shape.getD k 0) sections)
+      (splitPoints_le sections) := by
+  cases sections with
+  | count s =>
+    by_cases hs : s = 0
+    · subst hs; rw [arraySplit?_count_zero] at h; cases h
+    · rw [arraySplit?_count a hk (Nat.pos_of_ne_zero hs), Option.some.injEq] at h
+      exact h.symm
+  | points q =>
+    rw [arraySplit?_points a hk, Option.some.injEq] at h
+    exact h.symm
+
+/-- The number of pieces of `array_split`: one less than the number of division points (`s` pieces
+for `s` sections, one more than the number of points). -/
+theorem length_of_arraySplit? {a : NDArray α} {sections : Sections} {axis : Int} {k : Nat}
+    {ps : List (NDArray α)} (hk : normalizeAxis a.ndim axis = some k)
+    (h : a.arraySplit? sections axis = some ps) :
+    ps.length = (splitPoints (a.shape.getD k 0) sections).length - 1 := by
+  rw [arraySplit?_eq_piecesBetween hk h, length_piecesBetween]
+
+/-- The shape of piece `i` of `array_split` along the axis `k`: the shape of `a`, with the distance
+between the division points `i` and `i + 1` along `k`. -/
+theorem shape_of_arraySplit? {a : NDArray α} {sections : Sections} {axis : Int} {k : Nat}
+    {ps : List (NDArray α)} (hk : normalizeAxis a.ndim axis = some k)
+    (h : a.arraySplit? sections axis = some ps) (i : Nat) (hi : i < ps.length) :
+    ps[i].shape = a.shape.set k ((splitPoints (a.shape.getD k 0) sections)[i + 1]'(by
+        rw [length_of_arraySplit? hk h] at hi; lia) -
+      (splitPoints (a.shape.getD k 0) sections)[i]'(by
+        rw [length_of_arraySplit? hk h] at hi; lia)) := by
+  have e := arraySplit?_eq_piecesBetween hk h
+  subst e
+  rw [getElem_piecesBetween, shape_sliceAxis, List.set_eq_take_append_cons_drop]
+  simp [show k < a.shape.length from normalizeAxis_lt hk]
+
+/-- A valid multi-index of `s.set k L`, shifted by `start` along `k`, is a valid multi-index of `s`
+when `start + L` is at most the length of the axis `k`. -/
+theorem inBounds_set_add {s : Shape} {k L start : Nat} (hk : k < s.length) (hL : start + L ≤ s.getD k 0)
+    {j : List Nat} (hj : InBounds j (s.set k L)) : InBounds (j.set k (start + j.getD k 0)) s := by
+  have hjl : k < j.length := by rw [hj.length_eq, List.length_set]; exact hk
+  rw [List.set_eq_take_append_cons_drop] at hj ⊢
+  simp only [hk, hjl, ↓reduceIte] at hj ⊢
+  exact inBounds_slice_source hk hL hj
+
+theorem splitPoints_add_le {n : Nat} {sections : Sections} {i : Nat}
+    (hi : i + 1 < (splitPoints n sections).length) :
+    (splitPoints n sections)[i] + ((splitPoints n sections)[i + 1] - (splitPoints n sections)[i]) ≤ n := by
+  have h1 := splitPoints_le sections _ (List.getElem_mem hi)
+  have h0 := splitPoints_le sections _ (List.getElem_mem (show i < (splitPoints n sections).length by lia))
+  lia
+
+theorem inBounds_of_getElem_arraySplit? {a : NDArray α} {sections : Sections} {axis : Int} {k : Nat}
+    {ps : List (NDArray α)} (hk : normalizeAxis a.ndim axis = some k)
+    (h : a.arraySplit? sections axis = some ps) (i : Nat) (hi : i < ps.length) (j : List Nat)
+    (hj : InBounds j ps[i].shape) :
+    InBounds (j.set k ((splitPoints (a.shape.getD k 0) sections)[i]'(by
+        rw [length_of_arraySplit? hk h] at hi; lia) + j.getD k 0)) a.shape := by
+  rw [shape_of_arraySplit? hk h] at hj
+  exact inBounds_set_add (normalizeAxis_lt hk) (splitPoints_add_le (by
+    rw [length_of_arraySplit? hk h] at hi; lia)) hj
+
+/-- The entries of piece `i` of `array_split` along the axis `k`: the entry at `j` is the entry of
+`a` at `j` shifted along `k` by the division point `i`. -/
+theorem getElem_of_arraySplit? {a : NDArray α} {sections : Sections} {axis : Int} {k : Nat}
+    {ps : List (NDArray α)} (hk : normalizeAxis a.ndim axis = some k)
+    (h : a.arraySplit? sections axis = some ps) (i : Nat) (hi : i < ps.length) (j : List Nat)
+    (hj : InBounds j ps[i].shape) :
+    ps[i][j] = a[j.set k ((splitPoints (a.shape.getD k 0) sections)[i]'(by
+        rw [length_of_arraySplit? hk h] at hi; lia) + j.getD k 0)]'(
+      inBounds_of_getElem_arraySplit? hk h i hi j hj) := by
+  have e := arraySplit?_eq_piecesBetween hk h
+  subst e
+  rw [getElem_of_eq (getElem_piecesBetween a k _ _ _ i hi), getElem_sliceAxis]
+  apply getElem_congr
+  have hj' := hj
+  rw [shape_of_arraySplit? hk h] at hj'
+  have hk' : k < a.shape.length := normalizeAxis_lt hk
+  have hjl : k < j.length := by rw [hj'.length_eq, List.length_set]; exact hk'
+  rw [List.set_eq_take_append_cons_drop]
+  simp only [hjl, ↓reduceIte]
+
+/-- With `s` sections that divide the length `n` of the axis, as `split` requires, piece `i` has
+`n / s` entries along the axis, starting at `i * (n / s)`. -/
+theorem sectionPoints_of_dvd {n s : Nat} (hs : n % s = 0) (i : Nat) (hi : i < (sectionPoints n s).length) :
+    (sectionPoints n s)[i] = i * (n / s) := by
+  rw [getElem_sectionPoints, hs]
+  simp
+
+theorem split?_count_ok {a : NDArray α} {s : Nat} {axis : Int} {k : Nat}
+    {ps : List (NDArray α)} (hk : normalizeAxis a.ndim axis = some k)
+    (h : a.split? (.count s) axis = some ps) : 0 < s ∧ a.shape.getD k 0 % s = 0 := by
+  obtain ⟨k', hk', hs⟩ := (isSome_split?_iff a (.count s) axis).1 (by rw [h]; rfl)
+  rw [hk] at hk'
+  cases hk'
+  exact hs s rfl
+
+/-- `split` into `s` sections gives `s` pieces. -/
+theorem length_of_split?_count {a : NDArray α} {s : Nat} {axis : Int} {k : Nat}
+    {ps : List (NDArray α)} (hk : normalizeAxis a.ndim axis = some k)
+    (h : a.split? (.count s) axis = some ps) : ps.length = s := by
+  rw [length_of_arraySplit? hk (arraySplit?_of_split? h)]
+  simp [splitPoints]
+
+/-- The shape of piece `i` of `split` into `s` sections along the axis `k` of length `n`: the shape
+of `a` with `n / s` entries along `k`. -/
+theorem shape_of_split?_count {a : NDArray α} {s : Nat} {axis : Int} {k : Nat}
+    {ps : List (NDArray α)} (hk : normalizeAxis a.ndim axis = some k)
+    (h : a.split? (.count s) axis = some ps) (i : Nat) (hi : i < ps.length) :
+    ps[i].shape = a.shape.set k (a.shape.getD k 0 / s) := by
+  rw [shape_of_arraySplit? hk (arraySplit?_of_split? h)]
+  have hs := split?_count_ok hk h
+  simp only [splitPoints]
+  rw [sectionPoints_sub]
+  simp only [hs.2, Nat.not_lt_zero, ↓reduceIte, Nat.add_zero]
+
+/-- The entries of piece `i` of `split` into `s` sections along the axis `k` of length `n`: the
+entry at `j` is the entry of `a` at `j` shifted by `i * (n / s)` along `k`. -/
+theorem getElem_of_split?_count {a : NDArray α} {s : Nat} {axis : Int} {k : Nat}
+    {ps : List (NDArray α)} (hk : normalizeAxis a.ndim axis = some k)
+    (h : a.split? (.count s) axis = some ps) (i : Nat) (hi : i < ps.length) (j : List Nat)
+    (hj : InBounds j ps[i].shape) :
+    ps[i][j] = a[j.set k (i * (a.shape.getD k 0 / s) + j.getD k 0)]'(by
+      have := inBounds_of_getElem_arraySplit? hk (arraySplit?_of_split? h) i hi j hj
+      simp only [splitPoints] at this
+      rwa [sectionPoints_of_dvd (split?_count_ok hk h).2] at this) := by
+  rw [getElem_of_arraySplit? hk (arraySplit?_of_split? h)]
+  apply getElem_congr
+  simp only [splitPoints]
+  rw [sectionPoints_of_dvd (split?_count_ok hk h).2]
+
+/-! ### `hsplit`, `vsplit` and `dsplit` -/
+
+/-- `hsplit` fails on a 0-dimensional array. -/
+theorem hsplit?_of_ndim_eq_zero {a : NDArray α} (h : a.ndim = 0) (sections : Sections) :
+    a.hsplit? sections = none := by
+  simp [hsplit?, h]
+
+/-- `hsplit` of a 1-dimensional array splits along its only axis. -/
+theorem hsplit?_of_ndim_eq_one {a : NDArray α} (h : a.ndim = 1) (sections : Sections) :
+    a.hsplit? sections = a.split? sections 0 := by
+  simp [hsplit?, h]
+
+/-- `hsplit` of an array with at least two axes splits along the second axis. -/
+theorem hsplit?_of_one_lt_ndim {a : NDArray α} (h : 1 < a.ndim) (sections : Sections) :
+    a.hsplit? sections = a.split? sections 1 := by
+  simp [hsplit?, h, show a.ndim ≠ 0 by lia]
+
+/-- `vsplit` fails on an array with fewer than two axes. -/
+theorem vsplit?_of_ndim_lt {a : NDArray α} (h : a.ndim < 2) (sections : Sections) :
+    a.vsplit? sections = none := by
+  simp [vsplit?, h]
+
+/-- `vsplit` of an array with at least two axes splits along the first axis. -/
+theorem vsplit?_of_le_ndim {a : NDArray α} (h : 2 ≤ a.ndim) (sections : Sections) :
+    a.vsplit? sections = a.split? sections 0 := by
+  simp [vsplit?, show ¬ a.ndim < 2 by lia]
+
+/-- `dsplit` fails on an array with fewer than three axes. -/
+theorem dsplit?_of_ndim_lt {a : NDArray α} (h : a.ndim < 3) (sections : Sections) :
+    a.dsplit? sections = none := by
+  simp [dsplit?, h]
+
+/-- `dsplit` of an array with at least three axes splits along the third axis. -/
+theorem dsplit?_of_le_ndim {a : NDArray α} (h : 3 ≤ a.ndim) (sections : Sections) :
+    a.dsplit? sections = a.split? sections 2 := by
+  simp [dsplit?, show ¬ a.ndim < 3 by lia]
 
 end NDArray
 
