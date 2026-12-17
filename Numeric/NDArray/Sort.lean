@@ -51,7 +51,11 @@ work buffer, runs on each of them the merge sort of `List.mergeSort` (the same s
 in place, with scratch space after the lanes: `Storage.sortSeg`), and scatters them back. Since
 it makes the same comparisons as `List.mergeSort`, it gives the same result for every comparison,
 transitive or not (`Storage.laneA_sortLanes`); `Storage.argsortLanes` sorts the positions of each
-lane in the same way (`Storage.laneA_argsortLanes`). -/
+lane in the same way (`Storage.laneA_argsortLanes`).
+
+`mapLanes`, `sortBy` and `argsortBy` are specifications, which the kernel evaluates: each entry is
+read from the lane through it, sorted with `List.mergeSortFuel` (`argsortListFuel` for `argsortBy`).
+Their code is in the twins `mapLanesImpl`, `sortByImpl` and `argsortByImpl`. -/
 
 public section
 
