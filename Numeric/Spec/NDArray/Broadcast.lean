@@ -21,7 +21,8 @@ their code needs, are in `Numeric.NDArray.Broadcast`.
 * `isSome_broadcastShapes_iff`: two shapes broadcast together exactly when some shape is a broadcast
   of both.
 * `getElem_broadcastIndex`: the source multi-index of a broadcast, coordinate by coordinate.
-* `getElem_broadcastTo`, `isSome_broadcastTo?`, `getElem_of_broadcastTo?_eq_some`.
+* `isSome_broadcastTo?`, `getElem_of_broadcastTo?_eq_some`; `getElem_broadcastTo` is in
+  `Numeric.NDArray.Broadcast`, with the `@[csimp]` theorems of the broadcasting operations.
 * `getElem_zipWith`, `isSome_zipWith?`, `zipWith?_eq`, `zipWith!_eq`: entrywise operations after
   broadcasting; `zipWithSame_eq`: the in-place version computes the same array.
 * `getElem_add`, `getElem_mul`, …: the arithmetic operators.
@@ -86,22 +87,6 @@ theorem isSome_broadcastShapes_iff {s t : Shape} :
     rw [← hsplit] at hs' ht'
     exact broadcastCombine_isSome (hs'.append_right hlk) (ht'.append_right hlk)
 
-theorem broadcastShapes_of_eq {s t : Shape} (h : s = t) : broadcastShapes s t = some t := by
-  rw [h, broadcastShapes_self]
-
-theorem broadcastIndexAux_self : {s : Shape} → {j : List Nat} → InBounds j s →
-    broadcastIndexAux s j = j
-  | [], [], _ => rfl
-  | a :: s, j :: js, hj => by
-    simp only [broadcastIndexAux, broadcastIndexAux_self hj.2, List.cons.injEq, and_true]
-    split
-    · have := hj.1; lia
-    · rfl
-
-theorem broadcastIndex_self {s : Shape} {j : List Nat} (hj : InBounds j s) :
-    broadcastIndex s j = j := by
-  simp [broadcastIndex, hj.length_eq, broadcastIndexAux_self hj]
-
 /-- `broadcastIndexAux s j` has one entry per axis of `s` and coordinate of `j`. -/
 theorem length_broadcastIndexAux : ∀ (s : Shape) (j : List Nat),
     (broadcastIndexAux s j).length = min s.length j.length
@@ -152,24 +137,6 @@ namespace NDArray
 
 variable {α : Type u} {β : Type v} {γ : Type w} [Storage α] [Storage β] [Storage γ]
 
-@[simp] theorem getElem_broadcastTo (a : NDArray α) (r : Shape) (h : BroadcastsTo a.shape r)
-    (j : List Nat) (hj : InBounds j (a.broadcastTo r h).shape) :
-    (a.broadcastTo r h)[j] =
-      a[broadcastIndex a.shape j]'(inBounds_broadcastIndex h (by simpa using hj)) :=
-  getElem_gatherCert ..
-
-@[simp] theorem getElem_broadcastIfNeeded (a : NDArray α) (r : Shape) (h : BroadcastsTo a.shape r)
-    (j : List Nat) (hj : InBounds j (a.broadcastIfNeeded r h).shape) :
-    (a.broadcastIfNeeded r h)[j] =
-      a[broadcastIndex a.shape j]'(inBounds_broadcastIndex h (by simpa using hj)) := by
-  have hj' : InBounds j r := by simpa using hj
-  by_cases hr : a.shape = r
-  · have e : a.broadcastIfNeeded r h = a := by unfold broadcastIfNeeded; simp [hr]
-    rw [getElem_of_eq e]
-    exact getElem_congr (broadcastIndex_self (hr ▸ hj')).symm _
-  · have e : a.broadcastIfNeeded r h = a.broadcastTo r h := by unfold broadcastIfNeeded; simp [hr]
-    rw [getElem_of_eq e, getElem_broadcastTo]
-
 /-- `broadcastTo?` on a shape to which `a` broadcasts is `broadcastTo`. -/
 theorem broadcastTo?_eq {a : NDArray α} {r : Shape} (h : BroadcastsTo a.shape r) :
     a.broadcastTo? r = some (a.broadcastTo r h) := by
@@ -200,61 +167,9 @@ theorem getElem_of_broadcastTo?_eq_some {a b : NDArray α} {r : Shape} (h : a.br
   · cases h; exact getElem_broadcastTo ..
   · cases h
 
-@[simp] theorem shape_zipWithRows (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
-    (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) :
-    (zipWithRows f a b r ha hb hr).shape = r := by
-  rfl
-
-/-- The row-major position in `r ≠ []` of `j` splits into the position of its row and its last
-entry. -/
-theorem flatIndex_div_mod_getLast {r : Shape} (hr : r ≠ []) {j : List Nat} (hj : InBounds j r) :
-    flatIndex r j / r.getLast hr = flatIndex r.dropLast j.dropLast ∧
-      flatIndex r j % r.getLast hr = j.getLast?.getD 0 := by
-  obtain ⟨hj1, hj2, hj3⟩ := inBounds_dropLast_append hr hj
-  have hlen : j.dropLast.length = r.dropLast.length := hj1.length_eq
-  have hflat : flatIndex r j =
-      flatIndex r.dropLast j.dropLast * r.getLast hr + j.getLast?.getD 0 := by
-    conv => lhs; rw [eq_dropLast_append_getLast hr, hj3]
-    exact flatIndex_append_singleton hlen
-  have hpos : 0 < r.getLast hr := by lia
-  constructor
-  · rw [hflat, Nat.add_comm, Nat.add_mul_div_right _ _ hpos, Nat.div_eq_of_lt hj2, Nat.zero_add]
-  · rw [hflat, Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hj2]
-
-/-- The source entry in an array of shape `s` broadcast to `r ≠ []` of the entry at `j`. -/
-theorem bcastPos_flatIndex {s r : Shape} (h : s.length ≤ r.length) (hr : r ≠ []) {j : List Nat}
-    (hj : InBounds j r) :
-    bcastPos (bcastRowBase s r (flatIndex r j / r.getLast hr)) (bcastStep s r)
-        (flatIndex r j % r.getLast hr) = flatIndex s (broadcastIndex s j) := by
-  obtain ⟨hq, hl⟩ := flatIndex_div_mod_getLast hr hj
-  obtain ⟨hj1, -, hj3⟩ := inBounds_dropLast_append hr hj
-  rw [hq, hl, bcastPos_bcastRowBase h hr, unflattenIndex_flatIndex hj1, ← hj3]
-
-theorem getElem_zipWithRows (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
-    (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) (j : List Nat)
-    (hj : InBounds j (zipWithRows f a b r ha hb hr).shape) :
-    (zipWithRows f a b r ha hb hr)[j] =
-      f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex ha (by simpa using hj)))
-        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex hb (by simpa using hj))) := by
-  have hj' : InBounds j r := by simpa using hj
-  rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b)]
-  simp only [toArray, zipWithRows, Storage.toArray_ofFn2, Array.getElem_ofFn, Storage.get_eq']
-  congr 1
-  · exact getElem_congr_idx (bcastPos_flatIndex ha.1 hr hj')
-  · exact getElem_congr_idx (bcastPos_flatIndex hb.1 hr hj')
-
 theorem shape_zipWith (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
     (h : broadcastShapes a.shape b.shape = some r) : (zipWith f a b r h).shape = r := by
-  unfold zipWith
-  split
-  · rename_i hs
-    rw [shape_zipWithSameShape]
-    rw [broadcastShapes_of_eq hs] at h
-    rw [hs]
-    exact Option.some.inj h
-  · split
-    · simp
-    · rfl
+  rfl
 
 @[simp] theorem getElem_zipWith (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
     (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
@@ -263,33 +178,8 @@ theorem shape_zipWith (f : α → β → γ) (a : NDArray α) (b : NDArray β) (
       f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).1
           (shape_zipWith f a b r h ▸ hj)))
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
-          (shape_zipWith f a b r h ▸ hj))) := by
-  have hj' : InBounds j r := shape_zipWith f a b r h ▸ hj
-  by_cases hs : a.shape = b.shape
-  · have e : zipWith f a b r h = zipWithSameShape f a b hs := by
-      unfold zipWith; simp only [hs, ↓reduceDIte]
-    have hja : InBounds j a.shape := by
-      rw [broadcastShapes_of_eq hs] at h; cases h; rwa [hs]
-    have hjb : InBounds j b.shape := hs ▸ hja
-    rw [getElem_of_eq e, getElem_congr (a := a) (broadcastIndex_self hja),
-      getElem_congr (a := b) (broadcastIndex_self hjb)]
-    exact getElem_zipWithSameShape f a b hs j hja
-  by_cases hr : r = []
-  · have e : zipWith f a b r h = zipWithSameShape f
-        (a.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes h).1)
-        (b.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes h).2) (by simp) := by
-      unfold zipWith; simp only [hs, hr, ↓reduceDIte]
-    rw [getElem_of_eq e, getElem_zipWithSameShape]
-    have hja : InBounds j (a.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes h).1).shape := by
-      simpa using hj'
-    have hjb : InBounds j (b.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes h).2).shape := by
-      simpa using hj'
-    rw [← getElem_broadcastIfNeeded a r _ j hja, ← getElem_broadcastIfNeeded b r _ j hjb]
-    rfl
-  · have e : zipWith f a b r h = zipWithRows f a b r (broadcastsTo_of_broadcastShapes h).1
-        (broadcastsTo_of_broadcastShapes h).2 hr := by
-      unfold zipWith; simp only [hs, hr, ↓reduceDIte]
-    rw [getElem_of_eq e, getElem_zipWithRows]
+          (shape_zipWith f a b r h ▸ hj))) :=
+  getElem_ofFn ..
 
 theorem zipWith!_eq (f : α → β → γ) (a : NDArray α) (b : NDArray β) {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : zipWith! f a b = zipWith f a b r h := by
@@ -340,98 +230,9 @@ theorem zipWith!_eq_of_zipWith?_eq_some {f : α → β → γ} {a : NDArray α} 
     rw [zipWith?_eq f a b hr, Option.some.injEq] at h
     rw [zipWith!_eq f a b hr, h]
 
-@[simp] theorem shape_zipWithIntoLeft (f : α → β → α) (a : NDArray α) (b : NDArray β) (r : Shape)
-    (har : a.shape = r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) :
-    (zipWithIntoLeft f a b r har hb hr).shape = r := by
-  unfold zipWithIntoLeft
-  dsimp only
-  split <;> rfl
-
-theorem getElem_zipWithIntoLeft (f : α → β → α) (a : NDArray α) (b : NDArray β) (r : Shape)
-    (har : a.shape = r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) (j : List Nat)
-    (hj : InBounds j (zipWithIntoLeft f a b r har hb hr).shape) :
-    (zipWithIntoLeft f a b r har hb hr)[j] =
-      f (a[j]'(by rw [har]; simpa using hj))
-        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex hb (by simpa using hj))) := by
-  have hj' : InBounds j r := by simpa using hj
-  rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b)]
-  have hpos := bcastPos_flatIndex hb.1 hr hj'
-  by_cases h0 : bcastStep b.shape r = 0 ∧ 0 < r.getLast hr
-  · simp only [toArray, zipWithIntoLeft, h0, and_self, ↓reduceDIte, Storage.toArray_mapRowsSame,
-      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
-    rw [h0.1, bcastPos_eq_add, Nat.mul_zero, Nat.add_zero] at hpos
-    congr 1
-    · exact getElem_congr_idx (by rw [har])
-    · exact getElem_congr_idx hpos
-  · simp only [toArray, zipWithIntoLeft, h0, ↓reduceDIte, Storage.toArray_mapRowsSame,
-      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
-    congr 1
-    · exact getElem_congr_idx (by rw [har])
-    · exact getElem_congr_idx hpos
-
-@[simp] theorem shape_zipWithIntoRight (f : α → β → β) (a : NDArray α) (b : NDArray β) (r : Shape)
-    (ha : BroadcastsTo a.shape r) (hbr : b.shape = r) (hr : r ≠ []) :
-    (zipWithIntoRight f a b r ha hbr hr).shape = r := by
-  unfold zipWithIntoRight
-  dsimp only
-  split <;> rfl
-
-theorem getElem_zipWithIntoRight (f : α → β → β) (a : NDArray α) (b : NDArray β) (r : Shape)
-    (ha : BroadcastsTo a.shape r) (hbr : b.shape = r) (hr : r ≠ []) (j : List Nat)
-    (hj : InBounds j (zipWithIntoRight f a b r ha hbr hr).shape) :
-    (zipWithIntoRight f a b r ha hbr hr)[j] =
-      f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex ha (by simpa using hj)))
-        (b[j]'(by rw [hbr]; simpa using hj)) := by
-  have hj' : InBounds j r := by simpa using hj
-  rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b)]
-  have hpos := bcastPos_flatIndex ha.1 hr hj'
-  by_cases h0 : bcastStep a.shape r = 0 ∧ 0 < r.getLast hr
-  · simp only [toArray, zipWithIntoRight, h0, and_self, ↓reduceDIte, Storage.toArray_mapRowsSame,
-      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
-    rw [h0.1, bcastPos_eq_add, Nat.mul_zero, Nat.add_zero] at hpos
-    congr 1
-    · exact getElem_congr_idx hpos
-    · exact getElem_congr_idx (by rw [hbr])
-  · simp only [toArray, zipWithIntoRight, h0, ↓reduceDIte, Storage.toArray_mapRowsSame,
-      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
-    congr 1
-    · exact getElem_congr_idx hpos
-    · exact getElem_congr_idx (by rw [hbr])
-
 theorem zipWithSame_eq (f : α → α → α) (a b : NDArray α) (r : Shape)
     (h : broadcastShapes a.shape b.shape = some r) : zipWithSame f a b r h = zipWith f a b r h := by
-  unfold zipWithSame
-  split
-  · rename_i hs
-    rw [zipWithSameShapeSame_eq]
-    unfold zipWith
-    simp only [hs, ↓reduceDIte]
-  · rename_i hs
-    split
-    · rfl
-    · rename_i hr
-      have hz : zipWith f a b r h = zipWithRows f a b r (broadcastsTo_of_broadcastShapes h).1
-          (broadcastsTo_of_broadcastShapes h).2 hr := by
-        unfold zipWith
-        simp only [hs, hr, ↓reduceDIte]
-      rw [hz]
-      split
-      · rename_i har
-        apply ext (by simp)
-        intro j h₁ h₂
-        rw [getElem_zipWithIntoLeft, getElem_zipWithRows]
-        congr 1
-        have hj : InBounds j a.shape := by rw [har]; simpa using h₁
-        exact getElem_congr (broadcastIndex_self hj).symm _
-      · split
-        · rename_i hbr
-          apply ext (by simp)
-          intro j h₁ h₂
-          rw [getElem_zipWithIntoRight, getElem_zipWithRows]
-          congr 1
-          have hj : InBounds j b.shape := by rw [hbr]; simpa using h₁
-          exact getElem_congr (broadcastIndex_self hj).symm _
-        · rfl
+  rfl
 
 theorem zipWithSame!_eq (f : α → α → α) (a b : NDArray α) {r : Shape}
     (h : broadcastShapes a.shape b.shape = some r) : zipWithSame! f a b = zipWithSame f a b r h := by

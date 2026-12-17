@@ -22,6 +22,11 @@ count as axes of length `1`.
   places at the multi-index `j` of the larger shape.
 * `NDArray.broadcastTo` and `NDArray.zipWith` broadcast arrays, and the arithmetic operators on
   arrays (`+`, `-`, `*`, `/`, …) are built on `zipWith`.
+
+`broadcastTo`, `broadcastIfNeeded`, `zipWith` and `zipWithSame` are specifications, built with
+`ofFn` from `broadcastIndex`. Their code is in `*Impl` twins, substituted by `@[csimp]` theorems:
+an affine gather for `broadcastTo`, and for the zips the kernels `zipWithRows`, `zipWithIntoLeft`
+and `zipWithIntoRight`, which read the broadcast arguments row by row without materializing them.
 -/
 
 public section
@@ -229,6 +234,22 @@ theorem inBounds_broadcastIndex {s r : Shape} {j : List Nat} (h : BroadcastsTo s
   rw [hj.length_eq]
   exact inBounds_broadcastIndexAux h.2 (hj.drop _)
 
+theorem broadcastShapes_of_eq {s t : Shape} (h : s = t) : broadcastShapes s t = some t := by
+  rw [h, broadcastShapes_self]
+
+theorem broadcastIndexAux_self : {s : Shape} → {j : List Nat} → InBounds j s →
+    broadcastIndexAux s j = j
+  | [], [], _ => rfl
+  | a :: s, j :: js, hj => by
+    simp only [broadcastIndexAux, broadcastIndexAux_self hj.2, List.cons.injEq, and_true]
+    split
+    · have := hj.1; lia
+    · rfl
+
+theorem broadcastIndex_self {s : Shape} {j : List Nat} (hj : InBounds j s) :
+    broadcastIndex s j = j := by
+  simp [broadcastIndex, hj.length_eq, broadcastIndexAux_self hj]
+
 /-! ### Strides -/
 
 open Shape
@@ -381,27 +402,72 @@ namespace NDArray
 
 variable {α : Type u} {β : Type v} {γ : Type w} [Storage α] [Storage β] [Storage γ]
 
-/-- Broadcasts `a` to the shape `r`. This is an affine gather, computed row by row. -/
-@[specialize] def broadcastTo (a : NDArray α) (r : Shape) (h : BroadcastsTo a.shape r) : NDArray α :=
+/-- Broadcasts `a` to the shape `r`: the entry at `j` is the entry of `a` at
+`broadcastIndex a.shape j`. This is the specification; the code is `broadcastToImpl`
+(`broadcastTo_eq_broadcastToImpl`). -/
+@[expose] noncomputable def broadcastTo (a : NDArray α) (r : Shape) (h : BroadcastsTo a.shape r) :
+    NDArray α :=
+  ofFn r fun j hj => a[broadcastIndex a.shape j]'(inBounds_broadcastIndex h hj)
+
+/-- `broadcastTo` as an affine gather, computed row by row. -/
+@[specialize] def broadcastToImpl (a : NDArray α) (r : Shape) (h : BroadcastsTo a.shape r) :
+    NDArray α :=
   a.gatherCert r (broadcastIndex a.shape) (fun _ hj => inBounds_broadcastIndex h hj) 0
     (broadcastStrides a.shape r.length) (length_broadcastStrides h.1) fun j hj => by
       rw [flatIndex_broadcastIndex (by rw [hj.length_eq]; exact h.1), hj.length_eq]
 
+/-- The code of `broadcastTo` computes `broadcastTo`. -/
+@[csimp] theorem broadcastTo_eq_broadcastToImpl : @broadcastTo = @broadcastToImpl := by
+  funext α _ a r h
+  apply NDArray.ext (by simp only [broadcastTo, broadcastToImpl, shape_ofFn, shape_gatherCert])
+  intro j _ _
+  simp only [broadcastTo, broadcastToImpl, getElem_ofFn]
+  exact (getElem_gatherCert ..).symm
+
 @[simp] theorem shape_broadcastTo (a : NDArray α) (r : Shape) (h : BroadcastsTo a.shape r) :
     (a.broadcastTo r h).shape = r := by
-  simp [broadcastTo]
+  rfl
 
-/-- Broadcasts `a` to the shape `r`, or returns `a` itself if it already has that shape. -/
-@[specialize] def broadcastIfNeeded (a : NDArray α) (r : Shape) (h : BroadcastsTo a.shape r) :
+@[simp] theorem getElem_broadcastTo (a : NDArray α) (r : Shape) (h : BroadcastsTo a.shape r)
+    (j : List Nat) (hj : InBounds j (a.broadcastTo r h).shape) :
+    (a.broadcastTo r h)[j] =
+      a[broadcastIndex a.shape j]'(inBounds_broadcastIndex h (by simpa using hj)) :=
+  getElem_ofFn ..
+
+/-- Broadcasts `a` to the shape `r`: `broadcastTo`. This is the specification; the code is
+`broadcastIfNeededImpl` (`broadcastIfNeeded_eq_broadcastIfNeededImpl`), which returns `a` itself if
+it already has the shape `r`. -/
+@[expose] noncomputable def broadcastIfNeeded (a : NDArray α) (r : Shape)
+    (h : BroadcastsTo a.shape r) : NDArray α :=
+  a.broadcastTo r h
+
+/-- `broadcastIfNeeded`, returning `a` itself if it already has the shape `r`. -/
+@[specialize] def broadcastIfNeededImpl (a : NDArray α) (r : Shape) (h : BroadcastsTo a.shape r) :
     NDArray α :=
   if a.shape = r then a else a.broadcastTo r h
 
+/-- The code of `broadcastIfNeeded` computes `broadcastIfNeeded`. -/
+@[csimp] theorem broadcastIfNeeded_eq_broadcastIfNeededImpl :
+    @broadcastIfNeeded = @broadcastIfNeededImpl := by
+  funext α _ a r h
+  unfold broadcastIfNeeded broadcastIfNeededImpl
+  split
+  · rename_i hr
+    apply NDArray.ext (by simp [hr])
+    intro j hj _
+    rw [getElem_broadcastTo]
+    exact getElem_congr (broadcastIndex_self (by simpa [hr] using hj)) _
+  · rfl
+
 @[simp] theorem shape_broadcastIfNeeded (a : NDArray α) (r : Shape) (h : BroadcastsTo a.shape r) :
     (a.broadcastIfNeeded r h).shape = r := by
-  unfold broadcastIfNeeded
-  split
-  · assumption
-  · simp
+  rfl
+
+@[simp] theorem getElem_broadcastIfNeeded (a : NDArray α) (r : Shape) (h : BroadcastsTo a.shape r)
+    (j : List Nat) (hj : InBounds j (a.broadcastIfNeeded r h).shape) :
+    (a.broadcastIfNeeded r h)[j] =
+      a[broadcastIndex a.shape j]'(inBounds_broadcastIndex h (by simpa using hj)) :=
+  getElem_ofFn ..
 
 /-- Broadcasts `a` to the shape `r`, if its shape allows it. -/
 def broadcastTo? (a : NDArray α) (r : Shape) : Option (NDArray α) :=
@@ -434,6 +500,49 @@ without materializing the broadcast arrays. -/
       conv => rhs; rw [eq_dropLast_append_getLast hr]
       rw [size_append]
       simp }
+
+@[simp] theorem shape_zipWithRows (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
+    (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) :
+    (zipWithRows f a b r ha hb hr).shape = r := by
+  rfl
+
+/-- The row-major position in `r ≠ []` of `j` splits into the position of its row and its last
+entry. -/
+theorem flatIndex_div_mod_getLast {r : Shape} (hr : r ≠ []) {j : List Nat} (hj : InBounds j r) :
+    flatIndex r j / r.getLast hr = flatIndex r.dropLast j.dropLast ∧
+      flatIndex r j % r.getLast hr = j.getLast?.getD 0 := by
+  obtain ⟨hj1, hj2, hj3⟩ := inBounds_dropLast_append hr hj
+  have hlen : j.dropLast.length = r.dropLast.length := hj1.length_eq
+  have hflat : flatIndex r j =
+      flatIndex r.dropLast j.dropLast * r.getLast hr + j.getLast?.getD 0 := by
+    conv => lhs; rw [eq_dropLast_append_getLast hr, hj3]
+    exact flatIndex_append_singleton hlen
+  have hpos : 0 < r.getLast hr := by lia
+  constructor
+  · rw [hflat, Nat.add_comm, Nat.add_mul_div_right _ _ hpos, Nat.div_eq_of_lt hj2, Nat.zero_add]
+  · rw [hflat, Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hj2]
+
+/-- The source entry in an array of shape `s` broadcast to `r ≠ []` of the entry at `j`. -/
+theorem bcastPos_flatIndex {s r : Shape} (h : s.length ≤ r.length) (hr : r ≠ []) {j : List Nat}
+    (hj : InBounds j r) :
+    bcastPos (bcastRowBase s r (flatIndex r j / r.getLast hr)) (bcastStep s r)
+        (flatIndex r j % r.getLast hr) = flatIndex s (broadcastIndex s j) := by
+  obtain ⟨hq, hl⟩ := flatIndex_div_mod_getLast hr hj
+  obtain ⟨hj1, -, hj3⟩ := inBounds_dropLast_append hr hj
+  rw [hq, hl, bcastPos_bcastRowBase h hr, unflattenIndex_flatIndex hj1, ← hj3]
+
+theorem getElem_zipWithRows (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
+    (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) (j : List Nat)
+    (hj : InBounds j (zipWithRows f a b r ha hb hr).shape) :
+    (zipWithRows f a b r ha hb hr)[j] =
+      f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex ha (by simpa using hj)))
+        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex hb (by simpa using hj))) := by
+  have hj' : InBounds j r := by simpa using hj
+  rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b)]
+  simp only [toArray, zipWithRows, Storage.toArray_ofFn2, Array.getElem_ofFn, Storage.get_eq']
+  congr 1
+  · exact getElem_congr_idx (bcastPos_flatIndex ha.1 hr hj')
+  · exact getElem_congr_idx (bcastPos_flatIndex hb.1 hr hj')
 
 theorem size_eq_size_dropLast_mul {r : Shape} (hr : r ≠ []) :
     Shape.size r = Shape.size r.dropLast * r.getLast hr := by
@@ -500,8 +609,76 @@ in the buffer of `b` when it is not shared. -/
       b.buf (by rw [b.size_buf, hbr, size_eq_size_dropLast_mul hr])
     size_buf := by rw [Storage.size_mapRowsSame, b.size_buf, hbr] }
 
-/-- Combines `a` and `b` entry by entry, after broadcasting them to their common shape `r`. -/
-@[specialize] def zipWith (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
+@[simp] theorem shape_zipWithIntoLeft (f : α → β → α) (a : NDArray α) (b : NDArray β) (r : Shape)
+    (har : a.shape = r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) :
+    (zipWithIntoLeft f a b r har hb hr).shape = r := by
+  unfold zipWithIntoLeft
+  dsimp only
+  split <;> rfl
+
+theorem getElem_zipWithIntoLeft (f : α → β → α) (a : NDArray α) (b : NDArray β) (r : Shape)
+    (har : a.shape = r) (hb : BroadcastsTo b.shape r) (hr : r ≠ []) (j : List Nat)
+    (hj : InBounds j (zipWithIntoLeft f a b r har hb hr).shape) :
+    (zipWithIntoLeft f a b r har hb hr)[j] =
+      f (a[j]'(by rw [har]; simpa using hj))
+        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex hb (by simpa using hj))) := by
+  have hj' : InBounds j r := by simpa using hj
+  rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b)]
+  have hpos := bcastPos_flatIndex hb.1 hr hj'
+  by_cases h0 : bcastStep b.shape r = 0 ∧ 0 < r.getLast hr
+  · simp only [toArray, zipWithIntoLeft, h0, and_self, ↓reduceDIte, Storage.toArray_mapRowsSame,
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+    rw [h0.1, bcastPos_eq_add, Nat.mul_zero, Nat.add_zero] at hpos
+    congr 1
+    · exact getElem_congr_idx (by rw [har])
+    · exact getElem_congr_idx hpos
+  · simp only [toArray, zipWithIntoLeft, h0, ↓reduceDIte, Storage.toArray_mapRowsSame,
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+    congr 1
+    · exact getElem_congr_idx (by rw [har])
+    · exact getElem_congr_idx hpos
+
+@[simp] theorem shape_zipWithIntoRight (f : α → β → β) (a : NDArray α) (b : NDArray β) (r : Shape)
+    (ha : BroadcastsTo a.shape r) (hbr : b.shape = r) (hr : r ≠ []) :
+    (zipWithIntoRight f a b r ha hbr hr).shape = r := by
+  unfold zipWithIntoRight
+  dsimp only
+  split <;> rfl
+
+theorem getElem_zipWithIntoRight (f : α → β → β) (a : NDArray α) (b : NDArray β) (r : Shape)
+    (ha : BroadcastsTo a.shape r) (hbr : b.shape = r) (hr : r ≠ []) (j : List Nat)
+    (hj : InBounds j (zipWithIntoRight f a b r ha hbr hr).shape) :
+    (zipWithIntoRight f a b r ha hbr hr)[j] =
+      f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex ha (by simpa using hj)))
+        (b[j]'(by rw [hbr]; simpa using hj)) := by
+  have hj' : InBounds j r := by simpa using hj
+  rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b)]
+  have hpos := bcastPos_flatIndex ha.1 hr hj'
+  by_cases h0 : bcastStep a.shape r = 0 ∧ 0 < r.getLast hr
+  · simp only [toArray, zipWithIntoRight, h0, and_self, ↓reduceDIte, Storage.toArray_mapRowsSame,
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+    rw [h0.1, bcastPos_eq_add, Nat.mul_zero, Nat.add_zero] at hpos
+    congr 1
+    · exact getElem_congr_idx hpos
+    · exact getElem_congr_idx (by rw [hbr])
+  · simp only [toArray, zipWithIntoRight, h0, ↓reduceDIte, Storage.toArray_mapRowsSame,
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+    congr 1
+    · exact getElem_congr_idx hpos
+    · exact getElem_congr_idx (by rw [hbr])
+
+/-- Combines `a` and `b` entry by entry, after broadcasting them to their common shape `r`: the entry
+at `j` is `f` of the entries of `a` and `b` at `broadcastIndex a.shape j` and
+`broadcastIndex b.shape j`. This is the specification; the code is `zipWithImpl`
+(`zipWith_eq_zipWithImpl`). -/
+@[expose] noncomputable def zipWith (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
+    (h : broadcastShapes a.shape b.shape = some r) : NDArray γ :=
+  ofFn r fun j hj =>
+    f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).1 hj))
+      (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2 hj))
+
+/-- `zipWith`, without index computations when the shapes are equal, and row by row otherwise. -/
+@[specialize] def zipWithImpl (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
     (h : broadcastShapes a.shape b.shape = some r) : NDArray γ :=
   if hs : a.shape = b.shape then
     -- Fast path: no index computation.
@@ -513,6 +690,62 @@ in the buffer of `b` when it is not shared. -/
   else
     -- Read the broadcast arguments row by row.
     zipWithRows f a b r (broadcastsTo_of_broadcastShapes h).1 (broadcastsTo_of_broadcastShapes h).2 hr
+
+theorem shape_zipWithImpl (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
+    (h : broadcastShapes a.shape b.shape = some r) : (zipWithImpl f a b r h).shape = r := by
+  unfold zipWithImpl
+  split
+  · rename_i hs
+    rw [shape_zipWithSameShape]
+    rw [broadcastShapes_of_eq hs] at h
+    rw [hs]
+    exact Option.some.inj h
+  · split
+    · simp
+    · rfl
+
+theorem getElem_zipWithImpl (f : α → β → γ) (a : NDArray α) (b : NDArray β) (r : Shape)
+    (h : broadcastShapes a.shape b.shape = some r) (j : List Nat)
+    (hj : InBounds j (zipWithImpl f a b r h).shape) :
+    (zipWithImpl f a b r h)[j] =
+      f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).1
+          (shape_zipWithImpl f a b r h ▸ hj)))
+        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes h).2
+          (shape_zipWithImpl f a b r h ▸ hj))) := by
+  have hj' : InBounds j r := shape_zipWithImpl f a b r h ▸ hj
+  by_cases hs : a.shape = b.shape
+  · have e : zipWithImpl f a b r h = zipWithSameShape f a b hs := by
+      unfold zipWithImpl; simp only [hs, ↓reduceDIte]
+    have hja : InBounds j a.shape := by
+      rw [broadcastShapes_of_eq hs] at h; cases h; rwa [hs]
+    have hjb : InBounds j b.shape := hs ▸ hja
+    rw [getElem_of_eq e, getElem_congr (a := a) (broadcastIndex_self hja),
+      getElem_congr (a := b) (broadcastIndex_self hjb)]
+    exact getElem_zipWithSameShape f a b hs j hja
+  by_cases hr : r = []
+  · have e : zipWithImpl f a b r h = zipWithSameShape f
+        (a.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes h).1)
+        (b.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes h).2) (by simp) := by
+      unfold zipWithImpl; simp only [hs, hr, ↓reduceDIte]
+    rw [getElem_of_eq e, getElem_zipWithSameShape]
+    have hja : InBounds j (a.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes h).1).shape := by
+      simpa using hj'
+    have hjb : InBounds j (b.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes h).2).shape := by
+      simpa using hj'
+    rw [← getElem_broadcastIfNeeded a r _ j hja, ← getElem_broadcastIfNeeded b r _ j hjb]
+    rfl
+  · have e : zipWithImpl f a b r h = zipWithRows f a b r (broadcastsTo_of_broadcastShapes h).1
+        (broadcastsTo_of_broadcastShapes h).2 hr := by
+      unfold zipWithImpl; simp only [hs, hr, ↓reduceDIte]
+    rw [getElem_of_eq e, getElem_zipWithRows]
+
+/-- The code of `zipWith` computes `zipWith`. -/
+@[csimp] theorem zipWith_eq_zipWithImpl : @zipWith = @zipWithImpl := by
+  funext α β γ _ _ _ f a b r h
+  apply NDArray.ext (by rw [shape_zipWithImpl]; rfl)
+  intro j _ _
+  rw [getElem_zipWithImpl]
+  exact getElem_ofFn ..
 
 /-- Combines `a` and `b` entry by entry, after broadcasting them to their common shape, or returns
 `none` if their shapes do not broadcast together. -/
@@ -528,10 +761,16 @@ their shapes do not broadcast together. -/
   | some r => zipWith f a b r h
   | none => panic! s!"shapes {a.shape} and {b.shape} do not broadcast together"
 
-/-- `zipWith` for functions whose result has the type of their arguments (`zipWithSame_eq`): the
-result is written in place in the buffer of an argument that has the shape of the result, when that
-buffer is not shared. -/
-@[specialize] def zipWithSame (f : α → α → α) (a b : NDArray α) (r : Shape)
+/-- `zipWith` for functions whose result has the type of their arguments: `zipWith` itself
+(`zipWithSame_eq`). This is the specification; the code is `zipWithSameImpl`
+(`zipWithSame_eq_zipWithSameImpl`). -/
+@[expose] noncomputable def zipWithSame (f : α → α → α) (a b : NDArray α) (r : Shape)
+    (h : broadcastShapes a.shape b.shape = some r) : NDArray α :=
+  zipWith f a b r h
+
+/-- `zipWithSame`, writing the result in place in the buffer of an argument that has the shape of
+the result, when that buffer is not shared. -/
+@[specialize] def zipWithSameImpl (f : α → α → α) (a b : NDArray α) (r : Shape)
     (h : broadcastShapes a.shape b.shape = some r) : NDArray α :=
   if hs : a.shape = b.shape then zipWithSameShapeSame f a b hs
   else if hr : r = [] then zipWith f a b r h
@@ -540,6 +779,42 @@ buffer is not shared. -/
   else if hbr : b.shape = r then
     zipWithIntoRight f a b r (broadcastsTo_of_broadcastShapes h).1 hbr hr
   else zipWithRows f a b r (broadcastsTo_of_broadcastShapes h).1 (broadcastsTo_of_broadcastShapes h).2 hr
+
+/-- The code of `zipWithSame` computes `zipWithSame`. -/
+@[csimp] theorem zipWithSame_eq_zipWithSameImpl : @zipWithSame = @zipWithSameImpl := by
+  funext α _ f a b r h
+  unfold zipWithSame zipWithSameImpl
+  split
+  · rename_i hs
+    rw [zipWith_eq_zipWithImpl]
+    unfold zipWithImpl
+    simp only [hs, ↓reduceDIte]
+    rfl
+  · split
+    · rfl
+    · rename_i hs hr
+      split
+      · rename_i har
+        apply NDArray.ext (by simp [zipWith])
+        intro j h₁ h₂
+        rw [getElem_zipWithIntoLeft]
+        simp only [zipWith, getElem_ofFn]
+        congr 1
+        have hj : InBounds j a.shape := by rw [har]; simpa [zipWith] using h₁
+        exact getElem_congr (broadcastIndex_self hj) _
+      · split
+        · rename_i hbr
+          apply NDArray.ext (by simp [zipWith])
+          intro j h₁ h₂
+          rw [getElem_zipWithIntoRight]
+          simp only [zipWith, getElem_ofFn]
+          congr 1
+          have hj : InBounds j b.shape := by rw [hbr]; simpa [zipWith] using h₁
+          exact getElem_congr (broadcastIndex_self hj) _
+        · apply NDArray.ext (by simp [zipWith])
+          intro j h₁ h₂
+          rw [getElem_zipWithRows]
+          simp only [zipWith, getElem_ofFn]
 
 /-- `zipWith?` for functions whose result has the type of their arguments (`zipWithSame?_eq`), in
 place when it can. -/
