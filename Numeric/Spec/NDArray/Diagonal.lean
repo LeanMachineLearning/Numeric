@@ -28,8 +28,8 @@ import Numeric.Spec.NDArray.Linalg
   a matrix). It is the sum along the last axis of the diagonal (`getElem_sum_last`).
 * `isSome_diag?_iff`, `getElem_diagMatrix`, `getElem_diag?_matrix`: `diag` of a vector and of a
   matrix.
-* `getElem_outerWith`, `getElem_outer` and `getElem_argwhereBy` give the entries of `outer` and
-  `argwhere`.
+* `getElem_outerWith`, `getElem_outer`, `getElem_argwhereBy` and `getElem_argwhere` give the
+  entries of `outer` and `argwhere`.
 -/
 
 public section
@@ -664,6 +664,24 @@ theorem getElem_argwhereBy (p : α → Bool) (a : NDArray α) (r d : Nat)
   congr 1
   · simp [ndim, List.getElem?_range hd]
   · simp [Array.getD_eq_getD_getElem?, List.getElem?_eq_getElem hd]
+
+/-- NumPy's `argwhere` lists the multi-indices of the nonzero entries. -/
+theorem argwhere_eq [Truthy α] (a : NDArray α) : argwhere a = argwhereBy Truthy.isNonzero a := by
+  rfl
+
+/-- The shape of NumPy's `argwhere`: one row per nonzero entry, one column per axis. -/
+@[simp] theorem shape_argwhere [Truthy α] (a : NDArray α) :
+    (argwhere a).shape = [(nonzeroIndicesBy Truthy.isNonzero a).length, a.ndim] := by
+  rw [argwhere_eq, shape_argwhereBy]
+
+/-- Row `r` of NumPy's `argwhere` is the `r`-th multi-index, in row-major order, of a nonzero
+entry. -/
+theorem getElem_argwhere [Truthy α] (a : NDArray α) (r d : Nat)
+    (h : InBounds [r, d] (argwhere a).shape) :
+    (argwhere a)[[r, d]] =
+      ((nonzeroIndicesBy Truthy.isNonzero a)[r]'(by
+        exact (inBounds_pair_iff.1 (by simpa only [shape_argwhere] using h)).1)).getD d 0 := by
+  rw [getElem_of_eq (argwhere_eq a), getElem_argwhereBy]
 
 end NDArray
 

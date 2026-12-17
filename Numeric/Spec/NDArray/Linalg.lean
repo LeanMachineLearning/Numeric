@@ -2369,42 +2369,55 @@ theorem isSome_matmul?_vector_iff [Add α] [Mul α] [Zero α] {a b : NDArray α}
   · rename_i _ _ hne _ _
     exact (hne n ha).elim
 
-/-- `matmul?` of two vectors of the same length `n`: the 0-dimensional array of
-`a[[0]] * b[[0]] + ⋯ + a[[n-1]] * b[[n-1]]`, accumulated from `0` from left to right. -/
-theorem getElem_matmul?_vector [Add α] [Mul α] [Zero α] {a b c : NDArray α} {n : Nat}
-    (h : a.matmul? b = some c) (ha : a.shape = [n]) (hb : b.shape = [n]) :
-    ∃ hc : c.shape = [], c[([] : List Nat)]'(by rw [hc]; trivial) =
-      Fin.foldl n (fun acc k => acc + a[[k.val]]'(by rw [ha]; exact ⟨k.isLt, trivial⟩) *
-        b[[k.val]]'(by rw [hb]; exact ⟨k.isLt, trivial⟩)) 0 := by
+/-- `matmul?` of two vectors of the same length `n`: the product of the row vector by the column
+vector, reshaped to a 0-dimensional array. -/
+theorem matmul?_vector_eq [Add α] [Mul α] [Zero α] {a b : NDArray α} {n : Nat}
+    (ha : a.shape = [n]) (hb : b.shape = [n]) :
+    a.matmul? b = some ((matmulCore (a.reshape [1, n] (by rw [ha]; simp))
+      (b.reshape [n, 1] (by rw [hb]; simp)) [] [] [] 1 n 1 (by simp) (by simp)
+      (broadcastShapes_self [])).reshape [] (by simp)) := by
   have hra : a.reshape? [1, (n : Int)] = some (a.reshape [1, n] (by rw [ha]; simp)) :=
     reshape?_pair a 1 n (by rw [ha]; simp)
   have hrb : b.reshape? [(n : Int), 1] = some (b.reshape [n, 1] (by rw [hb]; simp)) :=
     reshape?_pair b n 1 (by rw [hb]; simp)
-  have e : a.matmul? b = some ((matmulCore (a.reshape [1, n] (by rw [ha]; simp))
-      (b.reshape [n, 1] (by rw [hb]; simp)) [] [] [] 1 n 1 (by simp) (by simp)
-      (broadcastShapes_self [])).reshape [] (by simp)) := by
-    unfold matmul?
-    split
-    · rename_i n0 n0' ha0 hb0
-      rw [ha] at ha0
-      rw [hb] at hb0
-      cases ha0; cases hb0
-      simp only [hra, hrb, Option.bind_eq_bind, Option.bind_some]
-      rw [matmulND?_eq (A := []) (B := []) (batch := []) (p := 1) (n := n) (q := 1) (by simp)
-        (by simp) (broadcastShapes_self [])]
-      simp only [Option.bind_some]
-      exact reshape?_map_ofNat _ [] (by simp)
-    · rename_i _ _ _ _ hne
-      exact (hne n hb).elim
-    · rename_i _ _ _ _ hne
-      exact (hne n ha).elim
-    · rename_i _ _ hne _ _
-      exact (hne n ha).elim
-  rw [e] at h
+  unfold matmul?
+  split
+  · rename_i n0 n0' ha0 hb0
+    rw [ha] at ha0
+    rw [hb] at hb0
+    cases ha0; cases hb0
+    simp only [hra, hrb, Option.bind_eq_bind, Option.bind_some]
+    rw [matmulND?_eq (A := []) (B := []) (batch := []) (p := 1) (n := n) (q := 1) (by simp)
+      (by simp) (broadcastShapes_self [])]
+    simp only [Option.bind_some]
+    exact reshape?_map_ofNat _ [] (by simp)
+  · rename_i _ _ _ _ hne
+    exact (hne n hb).elim
+  · rename_i _ _ _ _ hne
+    exact (hne n ha).elim
+  · rename_i _ _ hne _ _
+    exact (hne n ha).elim
+
+/-- The shape of `matmul?` of two vectors: a 0-dimensional array. -/
+theorem shape_matmul?_vector [Add α] [Mul α] [Zero α] {a b c : NDArray α} {n : Nat}
+    (h : a.matmul? b = some c) (ha : a.shape = [n]) (hb : b.shape = [n]) : c.shape = [] := by
+  rw [matmul?_vector_eq ha hb] at h
+  rw [← Option.some.inj h]
+  rfl
+
+/-- `matmul?` of two vectors of the same length `n`: the 0-dimensional array of
+`a[[0]] * b[[0]] + ⋯ + a[[n-1]] * b[[n-1]]`, accumulated from `0` from left to right. -/
+theorem getElem_matmul?_vector [Add α] [Mul α] [Zero α] {a b c : NDArray α} {n : Nat}
+    (h : a.matmul? b = some c) (ha : a.shape = [n]) (hb : b.shape = [n])
+    (hc : InBounds [] c.shape) :
+    c[([] : List Nat)] = Fin.foldl n (fun acc k =>
+      acc + a[[k.val]]'(by rw [ha]; exact ⟨k.isLt, trivial⟩) *
+        b[[k.val]]'(by rw [hb]; exact ⟨k.isLt, trivial⟩)) 0 := by
+  rw [matmul?_vector_eq ha hb] at h
   have e' := Option.some.inj h
   subst e'
-  refine ⟨rfl, (getElem_reshape _ _ _ [] _).trans ?_⟩
-  rw [getElem_congr (j := [0, 0]) (by rw [shape_matmulCore]; rfl), getElem_matmulCore]
+  rw [getElem_reshape, getElem_congr (j := [0, 0]) (by rw [shape_matmulCore]; rfl),
+    getElem_matmulCore]
   congr 1
   funext acc k
   congr 2
