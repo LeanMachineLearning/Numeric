@@ -426,14 +426,6 @@ theorem flatIndex_replicate_append : (m : Nat) → (s : Shape) → (i : List Nat
       Nat.zero_add]
     exact flatIndex_replicate_append m s i
 
-/-- An entry of a reshaped array is the entry of the array with the same row-major position. -/
-theorem getElem_reshape_of_flatIndex_eq (v : NDArray α) (t : Shape) (h : t.size = v.shape.size)
-    {x y : List Nat} (hx : InBounds x (v.reshape t h).shape) (hy : InBounds y v.shape)
-    (e : Shape.flatIndex t x = Shape.flatIndex v.shape y) : (v.reshape t h)[x] = v[y] := by
-  rw [getElem_reshape]
-  apply getElem_congr
-  rw [e, unflattenIndex_flatIndex hy]
-
 
 @[simp] theorem shape_setFlat (a : NDArray α) (k : Nat) (x : α) (hk : k < a.shape.size) :
     (a.setFlat k x hk).shape = a.shape := by rfl
