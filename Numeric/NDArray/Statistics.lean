@@ -472,22 +472,24 @@ theorem size_buf_meanRunsBlock (a : NDArray α) (m : List Bool) (hm : m.length =
 
 /-- The variances along the block of axes `p ≤ k < p + c` followed by axes of length `1` only, with
 the correction `corr`: each fiber is a contiguous range of the buffer of `a`; the means are
-computed by `meanRunsBlock`, then the sums of the squared deviations by `Storage.sumRunsRange`. -/
+computed once by `meanRunsBlock`, then the sums of the squared deviations by
+`Storage.sumRunsRange`. -/
 @[specialize] def varRunsBlock (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
     (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
-    (h1 : blockInner a.shape p c = 1) (corr : α) : NDArray α where
-  shape := reduceShape m a.shape keepdims
-  buf := Storage.ofFn (blockOuter a.shape p) fun o =>
-    let y := Storage.get (a.meanRunsBlock m hm keepdims p c hb h1).buf o (by
-      rw [size_buf_meanRunsBlock]; exact o.2)
-    Storage.sumRunsRange (blockMid a.shape p c) (blockMid a.shape p c) (fun x => (x - y) * (x - y))
-        a.buf (o * blockMid a.shape p c) (blockMid a.shape p c) (by
-          have := Nat.mul_add_le_mul_of_lt (n := blockMid a.shape p c) o.2
-          rw [a.size_buf, size_eq_block a.shape p c, h1, Nat.mul_one]
-          exact this) /
-      Scalar.maximum (FloatOps.ofNat (blockMid a.shape p c) - corr) 0
-  size_buf := by
-    rw [Storage.size_ofFn, size_reduceShape_block hm hb keepdims, h1, Nat.mul_one]
+    (h1 : blockInner a.shape p c = 1) (corr : α) : NDArray α :=
+  let μ := a.meanRunsBlock m hm keepdims p c hb h1
+  have hμ : Storage.size μ.buf = blockOuter a.shape p := size_buf_meanRunsBlock a m hm keepdims p c hb h1
+  { shape := reduceShape m a.shape keepdims
+    buf := Storage.ofFn (blockOuter a.shape p) fun o =>
+      let y := Storage.get μ.buf o (by rw [hμ]; exact o.2)
+      Storage.sumRunsRange (blockMid a.shape p c) (blockMid a.shape p c)
+          (fun x => (x - y) * (x - y)) a.buf (o * blockMid a.shape p c) (blockMid a.shape p c) (by
+            have := Nat.mul_add_le_mul_of_lt (n := blockMid a.shape p c) o.2
+            rw [a.size_buf, size_eq_block a.shape p c, h1, Nat.mul_one]
+            exact this) /
+        Scalar.maximum (FloatOps.ofNat (blockMid a.shape p c) - corr) 0
+    size_buf := by
+      rw [Storage.size_ofFn, size_reduceShape_block hm hb keepdims, h1, Nat.mul_one] }
 
 omit [Sub α] [Mul α] [LT α] [DecidableLT α] [BEq α] in
 /-- The entry of `meanBlock` at `j` is the mean of the fiber of `j`, its entries added one by one
