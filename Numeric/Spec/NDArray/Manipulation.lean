@@ -53,6 +53,10 @@ theorem map_getD_range (p : List Nat) : (List.range p.length).map (fun k => p.ge
   intro i h₁ h₂
   simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h₂]
 
+/-- A natural number below `n` is an axis of an array with `n` axes. -/
+theorem normalizeAxis_of_lt {n k : Nat} (h : k < n) : normalizeAxis n (k : Int) = some k := by
+  simp [normalizeAxis, h]
+
 private theorem getD_eq_getElem_of_lt {l : List Nat} {k : Nat} (h : k < l.length) :
     l.getD k 0 = l[k] := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h, Option.getD_some]
@@ -198,6 +202,14 @@ theorem getElem_reshape (a : NDArray α) (s : Shape) (h : s.size = a.shape.size)
   have hk : flatIndex s j < a.shape.size := h ▸ flatIndex_lt hj'
   rw [getElem_eq_toArray, getElem_eq_toArray]
   simp only [toArray_reshape, shape_reshape, flatIndex_unflattenIndex hk]
+
+/-- The entry of a reshape at `j` is the entry of `a` at any multi-index `i` with the same row-major
+position. -/
+theorem getElem_reshape_of_flatIndex_eq (a : NDArray α) (s : Shape) (h : s.size = a.shape.size)
+    (j : List Nat) (hj : InBounds j (a.reshape s h).shape) {i : List Nat} (hi : InBounds i a.shape)
+    (he : flatIndex s j = flatIndex a.shape i) : (a.reshape s h)[j] = a[i] := by
+  rw [getElem_reshape]
+  exact getElem_congr (by rw [he, unflattenIndex_flatIndex hi]) _
 
 /-! ### `reshape?` -/
 

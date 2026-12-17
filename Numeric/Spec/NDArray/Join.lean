@@ -20,6 +20,21 @@ import all Numeric.NDArray.Reduce
 The theorems about the definitions of `Numeric.NDArray.Join`: the shapes and the entries of their
 results, when they succeed, and their other properties. The definitions, and the lemmas
 their code needs, are in `Numeric.NDArray.Join`.
+
+## Main theorems
+
+* `getElem_concat`: the entry of the concatenation at `j` is an entry of the array
+  `(locate ns j[axis]).1` (`locate_spec`); `isSome_concat?_some`, `shape_of_concat?_eq_some` and
+  `getElem_of_concat?_eq_some` state when `concat?` succeeds and what it gives;
+  `getElem_concatFlat` gives the concatenation of the flattened arrays (`axis = none`).
+* `getElem_stack`, `isSome_stack?`, `getElem_of_stack?_eq_some`: stacking along a new axis;
+  `stack_unstack`: stacking the subarrays of `unstack` gives the array back.
+* `getElem_select`, `getElem_unstack`, `isSome_unstack?`.
+* `getElem_tile`, `tile?_eq`; `getElem_repeat`, `repeat?_eq`; `getElem_squeeze`, `squeeze?_eq`;
+  `getElem_flip`, `flip_flip`, `flip?_eq`; `getElem_roll`, `getElem_rollFlat`, `roll?_eq`;
+  `moveaxes?_eq`.
+* `concat!_eq`, `stack!_eq`, `unstack!_eq`, … : each `!` version is its `?` version where that
+  succeeds.
 -/
 
 public section
@@ -97,6 +112,12 @@ theorem flatIndex_take_one_drop {j : List Nat} {k n : Nat} (h : k < j.length) :
 
 theorem getD_eq_getElem' {j : List Nat} {k : Nat} (h : k < j.length) : j.getD k 0 = j[k] := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h, Option.getD_some]
+
+/-- `getOrPanic` of a value is that value: the `!` versions agree with the `?` versions where these
+succeed. -/
+@[simp] theorem getOrPanic_some {β : Type u} [Inhabited β] (b : β) (msg : String) :
+    getOrPanic (some b) msg = b := by
+  rfl
 
 namespace NDArray
 
@@ -250,6 +271,139 @@ theorem concat?_none_eq {as : List (NDArray α)} (h : as ≠ []) :
   | nil => exact absurd rfl h
   | cons a rest => rfl
 
+/-- On a list whose first array has the axis `ax`, normalized to `k`, `concat?` concatenates along
+`k` when the shapes agree outside `k`, and fails otherwise. -/
+theorem concat?_cons_some {a : NDArray α} {rest : List (NDArray α)} {ax : Int} {k : Nat}
+    (hk : normalizeAxis a.ndim ax = some k) :
+    concat? (a :: rest) (some ax) =
+      if h : ConcatCompat (shapes (a :: rest)) k then some (concat _ k h) else none := by
+  simp only [concat?, hk]
+
+/-- `concat?` along an axis succeeds exactly when the axis is an axis of the first array and the
+shapes agree outside it (`ConcatCompat`, which also asks for at least one array). -/
+theorem isSome_concat?_some (as : List (NDArray α)) (ax : Int) :
+    (concat? as (some ax)).isSome ↔
+      ∃ k, normalizeAxis (as.headD default).ndim ax = some k ∧ ConcatCompat (shapes as) k := by
+  cases as with
+  | nil => simp [concat?, ConcatCompat]
+  | cons a rest =>
+    simp only [List.headD_cons]
+    cases hk : normalizeAxis a.ndim ax with
+    | none => simp [concat?, hk]
+    | some k =>
+      rw [concat?_cons_some hk]
+      split
+      · rename_i h
+        simp only [Option.isSome_some, true_iff]
+        exact ⟨k, rfl, h⟩
+      · rename_i h
+        simp only [Option.isSome_none, Bool.false_eq_true, false_iff, not_exists, not_and]
+        intro k' hk'
+        cases hk'
+        exact h
+
+/-- `concat?` without an axis succeeds exactly on a nonempty list. -/
+theorem isSome_concat?_none (as : List (NDArray α)) : (concat? as none).isSome ↔ as ≠ [] := by
+  cases as with
+  | nil => simp [concat?]
+  | cons a rest => simp [concat?]
+
+/-- The shapes of a successful `concat?` along the axis `ax`, normalized to `k`, are compatible. -/
+theorem concatCompat_of_concat?_eq_some {as : List (NDArray α)} {ax : Int} {k : Nat}
+    {b : NDArray α} (h : concat? as (some ax) = some b)
+    (hk : normalizeAxis (as.headD default).ndim ax = some k) : ConcatCompat (shapes as) k := by
+  obtain ⟨k', hk', hc⟩ := (isSome_concat?_some as ax).1 (by rw [h]; rfl)
+  rw [hk] at hk'
+  cases hk'
+  exact hc
+
+/-- A successful `concat?` along the axis `ax`, normalized to `k`, is `concat` along `k`. -/
+theorem eq_concat_of_concat?_eq_some {as : List (NDArray α)} {ax : Int} {k : Nat}
+    {b : NDArray α} (h : concat? as (some ax) = some b)
+    (hk : normalizeAxis (as.headD default).ndim ax = some k) :
+    b = concat as k (concatCompat_of_concat?_eq_some h hk) := by
+  rw [concat?_some_eq hk (concatCompat_of_concat?_eq_some h hk), Option.some.injEq] at h
+  exact h.symm
+
+/-- The shape of a successful `concat?` along the axis `ax`, normalized to `k`: the shape of the
+arrays, with the sum of their lengths along `k`. -/
+theorem shape_of_concat?_eq_some {as : List (NDArray α)} {ax : Int} {k : Nat} {b : NDArray α}
+    (h : concat? as (some ax) = some b) (hk : normalizeAxis (as.headD default).ndim ax = some k) :
+    b.shape = concatShape (shapes as) k := by
+  rw [eq_concat_of_concat?_eq_some h hk, shape_concat]
+
+/-- The entry at `j` of a successful `concat?` along the axis `ax`, normalized to `k`: the position
+`j[k]` along `k` is the position `x` of the array number `c` of `as`, where
+`(c, x) = locate ns j[k]` for the lengths `ns` of the arrays along `k`. -/
+theorem getElem_of_concat?_eq_some {as : List (NDArray α)} {ax : Int} {k : Nat} {b : NDArray α}
+    (h : concat? as (some ax) = some b) (hk : normalizeAxis (as.headD default).ndim ax = some k)
+    (j : List Nat) (hj : InBounds j b.shape) :
+    b[j] = (as[(locate (concatLengths (shapes as) k) (j.getD k 0)).1]'(concat_locate_lt
+        (concatCompat_of_concat?_eq_some h hk) (shape_of_concat?_eq_some h hk ▸ hj)))[
+      j.set k (locate (concatLengths (shapes as) k) (j.getD k 0)).2]'(concat_inBounds
+        (concatCompat_of_concat?_eq_some h hk) (shape_of_concat?_eq_some h hk ▸ hj)) := by
+  rw [getElem_of_eq (eq_concat_of_concat?_eq_some h hk), getElem_concat]
+
+/-- `concat!` is `concat?` where it succeeds. -/
+theorem concat!_eq {as : List (NDArray α)} {axis : Option Int} {b : NDArray α}
+    (h : concat? as axis = some b) : concat! as axis = b := by
+  simp [concat!, h]
+
+/-! ### Concatenation of the flattened arrays -/
+
+/-- The concatenation of the flattened arrays has one axis, of length the total number of entries. -/
+@[simp] theorem shape_concatFlat (as : List (NDArray α)) (h : as ≠ []) :
+    (concatFlat as h).shape = [(as.map (·.shape.size)).sum] := by
+  cases as with
+  | nil => exact absurd rfl h
+  | cons a rest =>
+    simp only [concatFlat, shape_concat, concatShape, concatLengths, List.map_map]
+    simp [flatten, Function.comp_def]
+
+/-- The position of a valid multi-index of `concatFlat` is below the total number of entries. -/
+theorem headD_lt_sum_of_inBounds {as : List (NDArray α)} (h : as ≠ []) {j : List Nat}
+    (hj : InBounds j (concatFlat as h).shape) : j.headD 0 < (as.map (·.shape.size)).sum := by
+  rw [shape_concatFlat] at hj
+  match j, hj with
+  | [i], hj => exact hj.1
+
+/-- The array of the entry at `j` of `concatFlat` is one of the arrays. -/
+theorem concatFlat_locate_lt {as : List (NDArray α)} (h : as ≠ []) {j : List Nat}
+    (hj : InBounds j (concatFlat as h).shape) :
+    (locate (as.map (·.shape.size)) (j.headD 0)).1 < as.length := by
+  have := locate_fst_lt (headD_lt_sum_of_inBounds h hj)
+  simpa using this
+
+/-- The position of the entry at `j` of `concatFlat` in its array is a position of that array. -/
+theorem concatFlat_locate_snd_lt {as : List (NDArray α)} (h : as ≠ []) {j : List Nat}
+    (hj : InBounds j (concatFlat as h).shape) :
+    (locate (as.map (·.shape.size)) (j.headD 0)).2 <
+      (as[(locate (as.map (·.shape.size)) (j.headD 0)).1]'(concatFlat_locate_lt h hj)).toArray.size := by
+  have := locate_snd_lt (headD_lt_sum_of_inBounds h hj)
+  simpa using this
+
+/-- The lengths of the flattened arrays are their numbers of entries. -/
+theorem concatLengths_shapes_flatten (as : List (NDArray α)) :
+    concatLengths (shapes (as.map flatten)) 0 = as.map (·.shape.size) := by
+  simp [concatLengths, flatten, shape_reshape, Function.comp_def]
+
+/-- The entry of `concatFlat` at position `i` is the entry at the row-major position `x` of the
+array number `c`, where `(c, x) = locate ns i` for the numbers of entries `ns` of the arrays. -/
+theorem getElem_concatFlat (as : List (NDArray α)) (h : as ≠ []) (j : List Nat)
+    (hj : InBounds j (concatFlat as h).shape) :
+    (concatFlat as h)[j] = (as[(locate (as.map (·.shape.size)) (j.headD 0)).1]'(
+      concatFlat_locate_lt h hj)).toArray[(locate (as.map (·.shape.size)) (j.headD 0)).2]'(
+      concatFlat_locate_snd_lt h hj) := by
+  have hj' := hj
+  rw [shape_concatFlat] at hj'
+  obtain ⟨i, rfl⟩ : ∃ i, j = [i] := by
+    match j, hj' with
+    | [i], _ => exact ⟨i, rfl⟩
+  rw [getElem_of_eq (show concatFlat as h = concat (as.map flatten) 0 (concatCompat_flatten h) from rfl),
+    getElem_concat]
+  simp only [List.getElem_map, getElem_toArray, concatLengths_shapes_flatten, List.getD_cons_zero,
+    List.headD_cons, List.set_cons_zero, getElem_flatten]
+
 @[simp] theorem shape_stack (as : List (NDArray α)) (s : Shape) (hs : ∀ a ∈ as, a.shape = s)
     (axis : Nat) (hax : axis ≤ s.length) :
     (stack as s hs axis hax).shape = s.insertIdx axis as.length := by rfl
@@ -307,6 +461,87 @@ theorem stack?_eq {a : NDArray α} {rest : List (NDArray α)} {axis : Int} {k : 
     · rename_i k' h; rw [hk] at h; cases h; rfl
   · contradiction
 
+/-- `stack?` succeeds exactly on a nonempty list of arrays of the same shape, with an axis of the
+result (in `-(ndim + 1), …, ndim`). -/
+theorem isSome_stack? (as : List (NDArray α)) (axis : Int) :
+    (stack? as axis).isSome ↔ as ≠ [] ∧ (∀ b ∈ as, b.shape = (as.headD default).shape) ∧
+      (normalizeAxis ((as.headD default).ndim + 1) axis).isSome := by
+  cases as with
+  | nil => simp [stack?]
+  | cons a rest =>
+    simp only [List.headD_cons, ne_eq, reduceCtorEq, not_false_eq_true, true_and]
+    by_cases hs : ∀ b ∈ a :: rest, b.shape = a.shape
+    · cases hk : normalizeAxis (a.ndim + 1) axis with
+      | none =>
+        have : stack? (a :: rest) axis = none := by
+          simp only [stack?]
+          split
+          · split
+            · rfl
+            · rename_i h; rw [hk] at h; cases h
+          · rename_i h; exact absurd hs h
+        rw [this]
+        exact ⟨fun h => absurd h (by simp), fun h => absurd h.2 (by simp)⟩
+      | some k =>
+        rw [stack?_eq hs hk]
+        exact ⟨fun _ => ⟨hs, rfl⟩, fun _ => rfl⟩
+    · have : stack? (a :: rest) axis = none := by simp only [stack?, hs, ↓reduceDIte]
+      rw [this]
+      exact ⟨fun h => absurd h (by simp), fun h => absurd h.1 hs⟩
+
+/-- A successful `stack?`, with the axis `axis` normalized to `k`, is `stack` along `k`. -/
+theorem eq_stack_of_stack?_eq_some {as : List (NDArray α)} {axis : Int} {k : Nat} {b : NDArray α}
+    (h : stack? as axis = some b) (hk : normalizeAxis ((as.headD default).ndim + 1) axis = some k) :
+    ∃ (hs : ∀ c ∈ as, c.shape = (as.headD default).shape) (hax : k ≤ (as.headD default).shape.length),
+      b = stack as (as.headD default).shape hs k hax := by
+  cases as with
+  | nil => simp [stack?] at h
+  | cons a rest =>
+    simp only [List.headD_cons] at hk ⊢
+    have hs : ∀ c ∈ a :: rest, c.shape = a.shape := by
+      have := ((isSome_stack? (a :: rest) axis).1 (by rw [h]; rfl)).2.1
+      simpa using this
+    rw [stack?_eq hs hk, Option.some.injEq] at h
+    exact ⟨hs, stack_axis_le hk, h.symm⟩
+
+/-- The shape of a successful `stack?`, with the axis `axis` normalized to `k`: the common shape of
+the arrays, with an axis of length the number of arrays inserted at position `k`. -/
+theorem shape_of_stack?_eq_some {as : List (NDArray α)} {axis : Int} {k : Nat} {b : NDArray α}
+    (h : stack? as axis = some b) (hk : normalizeAxis ((as.headD default).ndim + 1) axis = some k) :
+    b.shape = (as.headD default).shape.insertIdx k as.length := by
+  obtain ⟨hs, hax, rfl⟩ := eq_stack_of_stack?_eq_some h hk
+  rfl
+
+/-- The array of the entry at `j` of a successful `stack?` is one of the arrays. -/
+theorem stack?_getD_lt {as : List (NDArray α)} {axis : Int} {k : Nat} {b : NDArray α}
+    (h : stack? as axis = some b) (hk : normalizeAxis ((as.headD default).ndim + 1) axis = some k)
+    {j : List Nat} (hj : InBounds j b.shape) : j.getD k 0 < as.length := by
+  obtain ⟨hs, hax, rfl⟩ := eq_stack_of_stack?_eq_some h hk
+  exact stack_getD_lt hax hj
+
+/-- The multi-index of the entry at `j` of a successful `stack?` is valid in its array. -/
+theorem stack?_inBounds {as : List (NDArray α)} {axis : Int} {k : Nat} {b : NDArray α}
+    (h : stack? as axis = some b) (hk : normalizeAxis ((as.headD default).ndim + 1) axis = some k)
+    {j : List Nat} (hj : InBounds j b.shape) :
+    InBounds (j.eraseIdx k) (as[j.getD k 0]'(stack?_getD_lt h hk hj)).shape := by
+  obtain ⟨hs, hax, rfl⟩ := eq_stack_of_stack?_eq_some h hk
+  rw [hs _ (List.getElem_mem _)]
+  exact stack_inBounds hj
+
+/-- The entry at `j` of a successful `stack?`, with the axis `axis` normalized to `k`: the entry of
+the array number `j[k]` at `j` without its coordinate `k`. -/
+theorem getElem_of_stack?_eq_some {as : List (NDArray α)} {axis : Int} {k : Nat} {b : NDArray α}
+    (h : stack? as axis = some b) (hk : normalizeAxis ((as.headD default).ndim + 1) axis = some k)
+    (j : List Nat) (hj : InBounds j b.shape) :
+    b[j] = (as[j.getD k 0]'(stack?_getD_lt h hk hj))[j.eraseIdx k]'(stack?_inBounds h hk hj) := by
+  obtain ⟨hs, hax, e⟩ := eq_stack_of_stack?_eq_some h hk
+  rw [getElem_of_eq e, getElem_stack]
+
+/-- `stack!` is `stack?` where it succeeds. -/
+theorem stack!_eq {as : List (NDArray α)} {axis : Int} {b : NDArray α} (h : stack? as axis = some b) :
+    stack! as axis = b := by
+  simp [stack!, h]
+
 @[simp] theorem shape_select (a : NDArray α) (axis k : Nat) (hk : k < a.shape.getD axis 0) :
     (a.select axis k hk).shape = a.shape.eraseIdx axis := by
   unfold select
@@ -328,6 +563,16 @@ theorem stack?_eq {a : NDArray α} {rest : List (NDArray α)} {axis : Int} {k : 
 theorem unstack?_eq {a : NDArray α} {axis : Int} {k : Nat} (hk : normalizeAxis a.ndim axis = some k) :
     a.unstack? axis = some (a.unstack k) := by
   simp [unstack?, hk]
+
+/-- `unstack?` succeeds exactly on an axis of `a`. -/
+theorem isSome_unstack? (a : NDArray α) (axis : Int) :
+    (a.unstack? axis).isSome ↔ (normalizeAxis a.ndim axis).isSome := by
+  simp [unstack?]
+
+/-- `unstack!` is `unstack?` where it succeeds. -/
+theorem unstack!_eq {a : NDArray α} {axis : Int} {bs : List (NDArray α)}
+    (h : a.unstack? axis = some bs) : a.unstack! axis = bs := by
+  simp [unstack!, h]
 
 theorem shape_of_mem_unstack {a : NDArray α} {axis : Nat} :
     ∀ b ∈ a.unstack axis, b.shape = a.shape.eraseIdx axis := by
@@ -452,6 +697,11 @@ theorem tile?_eq {a : NDArray α} {reps : List Int} (h : ∀ r ∈ reps, 0 ≤ r
       intro; lia
   simp only [tile?, hany, Bool.false_eq_true, ↓reduceIte]
 
+/-- `tile!` is `tile?` where it succeeds. -/
+theorem tile!_eq {a b : NDArray α} {reps : List Int} (h : a.tile? reps = some b) :
+    a.tile! reps = b := by
+  simp [tile!, h]
+
 end NDArray
 
 namespace NDArray
@@ -516,6 +766,11 @@ theorem repeat?_eq {a : NDArray α} {repeats : List Int} {ax : Int} {k : Nat} (h
   simp only [repeat?, hnd, ↓reduceIte, hk, Option.map_some, hreps, hany, Bool.false_eq_true, hlen,
     ↓reduceDIte]
 
+/-- `repeat!` is `repeat?` where it succeeds. -/
+theorem repeat!_eq {a b : NDArray α} {repeats : List Int} {axis : Option Int}
+    (h : a.repeat? repeats axis = some b) : a.repeat! repeats axis = b := by
+  simp [repeat!, h]
+
 end NDArray
 
 /-- Inserting `0`s at axes of length `1` keeps the row-major position. -/
@@ -570,6 +825,11 @@ theorem squeeze?_eq {a : NDArray α} {axes : List Int} {m : List Bool}
     · rfl
     · contradiction
 
+/-- `squeeze!` is `squeeze?` where it succeeds. -/
+theorem squeeze!_eq {a b : NDArray α} {axis : Option (List Int)} (h : a.squeeze? axis = some b) :
+    a.squeeze! axis = b := by
+  simp [squeeze!, h]
+
 end NDArray
 
 theorem flipIndex_flipIndex : {m : List Bool} → {s : Shape} → {i : List Nat} → InBounds i s →
@@ -607,6 +867,11 @@ variable {α : Type u} [Storage α]
 theorem flip?_eq {a : NDArray α} {axis : Option (List Int)} {m : List Bool}
     (hm : axisMask a.ndim axis = some m) : a.flip? axis = some (a.flip m) := by
   simp [flip?, hm]
+
+/-- `flip!` is `flip?` where it succeeds. -/
+theorem flip!_eq {a b : NDArray α} {axis : Option (List Int)} (h : a.flip? axis = some b) :
+    a.flip! axis = b := by
+  simp [flip!, h]
 
 end NDArray
 
@@ -836,6 +1101,11 @@ theorem roll?_eq {a : NDArray α} {shift axes : List Int} {ks : List Nat} (hnd :
     a.roll? shift (some axes) = some (a.roll (rollShifts a.ndim (shift.zip ks))) := by
   simp only [roll?, hks, hlen, ↓reduceIte, hnd]
 
+/-- `roll!` is `roll?` where it succeeds. -/
+theorem roll!_eq {a b : NDArray α} {shift : List Int} {axis : Option (List Int)}
+    (h : a.roll? shift axis = some b) : a.roll! shift axis = b := by
+  simp [roll!, h]
+
 /-- On valid axes, `moveaxes?` is `permuteDims?` with the permutation of NumPy's `moveaxis`. -/
 theorem moveaxes?_eq {a : NDArray α} {source destination : List Int} {src dst : List Nat}
     (hs : source.mapM (normalizeAxis a.ndim) = some src)
@@ -843,6 +1113,11 @@ theorem moveaxes?_eq {a : NDArray α} {source destination : List Int} {src dst :
     (h : src.Nodup ∧ dst.Nodup ∧ src.length = dst.length) :
     a.moveaxes? source destination = a.permuteDims? (moveaxesPerm a.ndim src dst) := by
   simp only [moveaxes?, hs, hd, h, and_self, ↓reduceIte]
+
+/-- `moveaxes!` is `moveaxes?` where it succeeds. -/
+theorem moveaxes!_eq {a b : NDArray α} {source destination : List Int}
+    (h : a.moveaxes? source destination = some b) : a.moveaxes! source destination = b := by
+  simp [moveaxes!, h]
 
 end NDArray
 
