@@ -194,7 +194,7 @@ theorem unflattenIndex_eq_dropLast_append {t : Shape} (ht : t ≠ []) {k : Nat} 
 
 /-- The selected positions are distinct: every range with more than one position has a nonzero
 step. `resolveIndex` only produces such indices (`resolveIndex_injective`). -/
-def AxisSel.Injective : List AxisSel → Prop
+@[expose] def AxisSel.Injective : List AxisSel → Prop
   | [] => True
   | .range _ step len :: ops => (step ≠ 0 ∨ len ≤ 1) ∧ Injective ops
   | _ :: ops => Injective ops

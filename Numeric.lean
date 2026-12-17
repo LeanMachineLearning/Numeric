@@ -31,6 +31,7 @@ public import Numeric.NDArray.Split
 public import Numeric.NDArray.Dims
 public import Numeric.NDArray.Diagonal
 public import Numeric.NDArray.Quantile
+public import Numeric.NDArray.Pad
 public import Numeric.DType
 public import Numeric.Promotion
 public import Numeric.Cast
@@ -50,6 +51,7 @@ public import Numeric.Spec.NDArray.Split
 public import Numeric.Spec.NDArray.Dims
 public import Numeric.Spec.NDArray.Diagonal
 public import Numeric.Spec.NDArray.Quantile
+public import Numeric.Spec.NDArray.Pad
 public import Numeric.Spec.NDArray.Affine
 public import Numeric.Spec.NDArray.Basic
 public import Numeric.Spec.NDArray.Broadcast
