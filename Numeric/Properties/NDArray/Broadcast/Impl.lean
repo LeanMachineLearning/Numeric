@@ -69,7 +69,16 @@ theorem getElem_zipWithRows (f : α → β → γ) (a : NDArray α) (b : NDArray
         (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex hb (by simpa using hj))) := by
   have hj' : InBounds j r := by simpa using hj
   rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b)]
-  simp only [toArray, zipWithRows, Storage.toArray_ofFn2, Array.getElem_ofFn, Storage.get_eq']
+  simp only [toArray, zipWithRows]
+  simp only [Storage.toArray_zipOdo _ _
+    (fun pa pb (hok : RowOk a b (r.getLast hr) (bcastStep a.shape r) (bcastStep b.shape r) pa pb) l hl =>
+      f (Storage.get a.buf (bcastPos pa.toNat (bcastStep a.shape r) l) (hok l hl).1)
+        (Storage.get b.buf (bcastPos pb.toNat (bcastStep b.shape r) l) (hok l hl).2))
+    (toArray_zipRow f a b _ _ _), Storage.toArray_empty, Array.empty_append, Array.getElem_ofFn,
+    Storage.get_eq', Int.zero_add]
+  have e : ∀ (st : List Int) (q : Nat), (dot (unflattenIndex r.dropLast q) st).toNat =
+      rowBase r.dropLast st q := fun _ _ => rfl
+  simp only [e]
   congr 1
   · exact getElem_congr_idx (bcastPos_flatIndex ha.1 hr hj')
   · exact getElem_congr_idx (bcastPos_flatIndex hb.1 hr hj')
@@ -92,13 +101,15 @@ theorem getElem_zipWithIntoLeft (f : α → β → α) (a : NDArray α) (b : NDA
   have hpos := bcastPos_flatIndex hb.1 hr hj'
   by_cases h0 : bcastStep b.shape r = 0 ∧ 0 < r.getLast hr
   · simp only [toArray, zipWithIntoLeft, h0, and_self, ↓reduceDIte, Storage.toArray_mapRowsSame,
-      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq',
+      getElem_rowBases (length_bcastRowStrides hb.1)]
     rw [h0.1, bcastPos_eq_add, Nat.mul_zero, Nat.add_zero] at hpos
     congr 1
     · exact getElem_congr_idx (by rw [har])
     · exact getElem_congr_idx hpos
   · simp only [toArray, zipWithIntoLeft, h0, ↓reduceDIte, Storage.toArray_mapRowsSame,
-      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq',
+      getElem_rowBases (length_bcastRowStrides hb.1)]
     congr 1
     · exact getElem_congr_idx (by rw [har])
     · exact getElem_congr_idx hpos
@@ -121,13 +132,15 @@ theorem getElem_zipWithIntoRight (f : α → β → β) (a : NDArray α) (b : ND
   have hpos := bcastPos_flatIndex ha.1 hr hj'
   by_cases h0 : bcastStep a.shape r = 0 ∧ 0 < r.getLast hr
   · simp only [toArray, zipWithIntoRight, h0, and_self, ↓reduceDIte, Storage.toArray_mapRowsSame,
-      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq',
+      getElem_rowBases (length_bcastRowStrides ha.1)]
     rw [h0.1, bcastPos_eq_add, Nat.mul_zero, Nat.add_zero] at hpos
     congr 1
     · exact getElem_congr_idx hpos
     · exact getElem_congr_idx (by rw [hbr])
   · simp only [toArray, zipWithIntoRight, h0, ↓reduceDIte, Storage.toArray_mapRowsSame,
-      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq']
+      Array.getElem_mapFinIdx, Storage.mapRowsEntry, Storage.get_eq',
+      getElem_rowBases (length_bcastRowStrides ha.1)]
     congr 1
     · exact getElem_congr_idx hpos
     · exact getElem_congr_idx (by rw [hbr])
