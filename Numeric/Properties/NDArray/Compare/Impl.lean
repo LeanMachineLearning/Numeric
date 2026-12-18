@@ -108,6 +108,47 @@ theorem allTrue_zipWith_of_shape_eq {β : Type} [Storage β] (f : α → β → 
     simp only [broadcastIndex_self hu, broadcastIndex_self hub]
     exact H _ hu
 
+/-- `allTrue` is `allEntries2` of the array with itself, reading its entries. -/
+theorem allTrue_eq_allEntries2 (r : NDArray Bool) :
+    allTrue r = allEntries2 (fun x (_ : Bool) => x) r r rfl := by
+  rfl
+
+/-- `allTrue` of `zipWith`: the entries of the arrays broadcast to the common shape satisfy `f`. -/
+theorem allTrue_zipWith {β : Type} [Storage β] (f : α → β → Bool) (a : NDArray α) (b : NDArray β)
+    (r : Shape) (hr : broadcastShapes a.shape b.shape = some r) :
+    allTrue (zipWith f a b r hr) =
+      allEntries2 f (a.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes hr).1)
+        (b.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes hr).2)
+        (by rw [shape_broadcastIfNeeded, shape_broadcastIfNeeded]) := by
+  apply Bool.eq_iff_iff.2
+  rw [allTrue_eq_allEntries2, allEntries2_eq_true_iff, allEntries2_eq_true_iff]
+  constructor
+  · intro H j hj
+    have hj' : InBounds j (zipWith f a b r hr).shape := by
+      rw [shape_zipWith]; simpa using hj
+    have := H j hj'
+    rw [getElem_zipWith] at this
+    rw [getElem_broadcastIfNeeded, getElem_broadcastIfNeeded]
+    exact this
+  · intro H j hj
+    have hj' : InBounds j (a.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes hr).1).shape := by
+      rw [shape_broadcastIfNeeded]; rwa [shape_zipWith] at hj
+    have := H j hj'
+    rw [getElem_broadcastIfNeeded, getElem_broadcastIfNeeded] at this
+    rw [getElem_zipWith]
+    exact this
+
+/-- `allEntriesBroadcast?` is `allTrue` of `zipWith?`. -/
+theorem allEntriesBroadcast?_eq {β : Type} [Storage β] (f : α → β → Bool) (a : NDArray α)
+    (b : NDArray β) : allEntriesBroadcast? f a b = (zipWith? f a b).map allTrue := by
+  unfold allEntriesBroadcast?
+  split
+  · rename_i r hr
+    rw [zipWith?_eq _ a b hr, Option.map_some, allTrue_zipWith]
+  · rename_i hr
+    rw [zipWith?_eq_none _ a b hr]
+    rfl
+
 end NDArray
 
 end Numeric

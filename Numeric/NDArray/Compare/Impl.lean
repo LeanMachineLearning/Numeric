@@ -8,6 +8,7 @@ module
 public import Numeric.NDArray.Compare.Defs
 public import Numeric.Storage.All
 public import Numeric.NDArray.Broadcast
+public import Numeric.Properties.NDArray.Broadcast
 
 /-!
 # The code of the comparisons of arrays
@@ -20,7 +21,7 @@ substitute in compiled code. They read the buffers in place and stop at the firs
   Boolean array;
 * `arrayEqualImpl` is `allEntries2` of `equalEntry`;
 * `arrayEquivImpl` and `allcloseImpl?` are `allEntries2` when the shapes are equal, and otherwise
-  `allTrue` of the broadcast comparison (`zipWith?`).
+  `allEntries2` of the arrays broadcast to their common shape (`allEntriesBroadcast?`).
 -/
 
 public section
@@ -49,17 +50,25 @@ false entry. -/
     Bool :=
   if h : a.shape = b.shape then allEntries2 (equalEntry equalNan) a b h else false
 
-/-- `arrayEquiv`, reading the buffers in place up to the first difference when the shapes are equal,
-and the broadcast comparison otherwise. -/
+/-- `allEntries2` of `a` and `b` broadcast to their common shape (`broadcastIfNeeded`, which
+copies only an array whose shape is not the common one), or `none` if the shapes do not broadcast
+together. -/
+@[specialize] def allEntriesBroadcast? (f : α → γ → Bool) (a : NDArray α) (b : NDArray γ) :
+    Option Bool :=
+  match hr : broadcastShapes a.shape b.shape with
+  | some r => some (allEntries2 f (a.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes hr).1)
+    (b.broadcastIfNeeded r (broadcastsTo_of_broadcastShapes hr).2)
+    (by rw [shape_broadcastIfNeeded, shape_broadcastIfNeeded]))
+  | none => none
+
+/-- `arrayEquiv`, reading the buffers in place up to the first difference, after broadcasting the
+arrays to their common shape when the shapes differ. -/
 @[specialize] def arrayEquivImpl [BEq α] (a b : NDArray α) : Bool :=
   if h : a.shape = b.shape then allEntries2 (fun x y => x == y) a b h
-  else
-    match zipWith? (fun x y => x == y) a b with
-    | some r => allTrue r
-    | none => false
+  else (allEntriesBroadcast? (fun x y => x == y) a b).getD false
 
-/-- `allclose?`, reading the buffers in place up to the first entries that are not close when the
-shapes are equal, and `allTrue` of the broadcast comparison otherwise. -/
+/-- `allclose?`, reading the buffers in place up to the first entries that are not close, after
+broadcasting the arrays to their common shape when the shapes differ. -/
 @[specialize] def allcloseImpl? [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β]
     [LE β] [DecidableLE β] [BEq β] (a b : NDArray α) (rtol : Float := 1e-5) (atol : Float := 1e-8)
     (equalNan : Bool := false) : Option Bool :=
@@ -67,8 +76,8 @@ shapes are equal, and `allTrue` of the broadcast comparison otherwise. -/
     some (allEntries2 (fun x y => closeEntry rtol atol equalNan (IscloseType.toClose x : β)
       (IscloseType.toClose y)) a b h)
   else
-    (zipWith? (fun x y => closeEntry rtol atol equalNan (IscloseType.toClose x : β)
-      (IscloseType.toClose y)) a b).map allTrue
+    allEntriesBroadcast? (fun x y => closeEntry rtol atol equalNan (IscloseType.toClose x : β)
+      (IscloseType.toClose y)) a b
 
 end NDArray
 

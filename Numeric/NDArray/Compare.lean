@@ -118,8 +118,10 @@ theorem toList_all_zipWith_of_shape_eq {β : Type} [Storage β] (f : α → β �
     simp only [h, ↓reduceDIte]
     revert this
     cases zipWith? (fun x y => x == y) a b <;> simp
-  · simp only [h, ↓reduceDIte, allTrue_eq]
-    cases zipWith? (fun x y => x == y) a b <;> rfl
+  · simp only [h, ↓reduceDIte, allEntriesBroadcast?_eq]
+    cases zipWith? (fun x y => x == y) a b with
+    | none => rfl
+    | some r => simp only [Option.map_some, Option.getD_some, allTrue_eq]
 
 /-- The code of `allclose?` computes `allclose?`. -/
 @[csimp] theorem allclose?_eq_allcloseImpl? : @allclose? = @allcloseImpl? := by
@@ -128,7 +130,7 @@ theorem toList_all_zipWith_of_shape_eq {β : Type} [Storage β] (f : α → β �
   by_cases h : a.shape = b.shape
   · simp only [h, ↓reduceDIte]
     exact toList_all_zipWith_of_shape_eq _ a b h
-  · simp only [h, ↓reduceDIte]
+  · simp only [h, ↓reduceDIte, allEntriesBroadcast?_eq]
     congr 1
     funext r
     exact (allTrue_eq r).symm
