@@ -98,6 +98,10 @@ def kernels : List Lean.Name := [
   ``Numeric.NDArray.zipWithIntoLeft, ``Numeric.NDArray.zipWithIntoRight,
   -- Row by row, in `zipWith3Impl`.
   ``Numeric.NDArray.zipWith3Rows,
+  -- Entry by entry, in `zipWith3Impl`: three arrays of the same shape, or an array and two arrays
+  -- of one entry.
+  ``Numeric.NDArray.zipWith3SameShape,
+  ``Numeric.NDArray.zipWith3Scalars,
   -- The `ofFn` of `zipWith3`, which `zipWith3Impl` uses for a 0-dimensional result: a
   -- computable copy of the specification, which the twin cannot call.
   ``Numeric.NDArray.zipWith3Gen,

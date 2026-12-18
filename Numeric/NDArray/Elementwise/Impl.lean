@@ -13,9 +13,11 @@ public import Numeric.NDArray.Broadcast.Impl
 
 `zipWith3Impl` computes `NDArray.zipWith3` (`Numeric.NDArray.Elementwise`, where the `@[csimp]`
 
-theorem `zipWith3_eq_zipWith3Impl` substitutes it): row by row with the kernel `zipWith3Rows`,
-which reads the three broadcast arguments without materializing them, and through `zipWith3Gen`, an
-`ofFn`, for a 0-dimensional result. Their theorems are in
+theorem `zipWith3_eq_zipWith3Impl` substitutes it): entry by entry when the three shapes are equal
+(`zipWith3SameShape`) or when the last two arguments have one entry each, as the bounds of `clip`
+often have (`zipWith3Scalars`); otherwise row by row with the kernel `zipWith3Rows`, which reads the
+three broadcast arguments without materializing them, and through `zipWith3Gen`, an `ofFn`, for a
+0-dimensional result. Their theorems are in
 `Numeric.Properties.NDArray.Elementwise.Impl`.
 -/
 
@@ -70,11 +72,39 @@ row, without materializing the broadcast arrays. -/
       (c[broadcastIndex c.shape j]'(inBounds_broadcastIndex
         (broadcastsTo_of_broadcastShapes3 h).2.2 hj))
 
-/-- `zipWith3`, row by row (`zipWith3Rows`), or through `ofFn` for a 0-dimensional result. -/
+/-- `zipWith3` of three arrays of the shape `r`: entry by entry, at the same positions of the three
+buffers, without index computations. -/
+@[inline] def zipWith3SameShape (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
+    (c : NDArray γ) (r : Shape) (hs : a.shape = r ∧ b.shape = r ∧ c.shape = r) : NDArray δ where
+  shape := r
+  buf := Storage.ofFn (Storage.size a.buf) fun i =>
+    f (Storage.get a.buf i i.2)
+      (Storage.get b.buf i (by rw [b.size_buf, hs.2.1, ← hs.1, ← a.size_buf]; exact i.2))
+      (Storage.get c.buf i (by rw [c.size_buf, hs.2.2, ← hs.1, ← a.size_buf]; exact i.2))
+  size_buf := by rw [Storage.size_ofFn, a.size_buf, hs.1]
+
+/-- `zipWith3` of an array of the shape `r` with two arrays of one entry each, such as the bounds
+of `clip`: their entries are read once, then combined with each entry of `a`. -/
+@[inline] def zipWith3Scalars (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
+    (c : NDArray γ) (r : Shape) (hs : a.shape = r ∧ b.shape.size = 1 ∧ c.shape.size = 1) :
+    NDArray δ where
+  shape := r
+  buf :=
+    let y := Storage.get b.buf 0 (by rw [b.size_buf, hs.2.1]; exact Nat.one_pos)
+    let z := Storage.get c.buf 0 (by rw [c.size_buf, hs.2.2]; exact Nat.one_pos)
+    Storage.ofFn (Storage.size a.buf) fun i => f (Storage.get a.buf i i.2) y z
+  size_buf := by rw [Storage.size_ofFn, a.size_buf, hs.1]
+
+/-- `zipWith3`: without index computations when the three shapes are equal
+(`zipWith3SameShape`), or when the last two arrays have one entry each (`zipWith3Scalars`);
+otherwise row by row (`zipWith3Rows`), or through `ofFn` for a 0-dimensional result. -/
 @[specialize] def zipWith3Impl (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
     (c : NDArray γ) (r : Shape) (h : broadcastShapes3 a.shape b.shape c.shape = some r) :
     NDArray δ :=
   if hr : r = [] then zipWith3Gen f a b c r h
+  else if hs : a.shape = r ∧ b.shape = r ∧ c.shape = r then zipWith3SameShape f a b c r hs
+  else if hs : a.shape = r ∧ b.shape.size = 1 ∧ c.shape.size = 1 then
+    zipWith3Scalars f a b c r hs
   else zipWith3Rows f a b c r (broadcastsTo_of_broadcastShapes3 h).1
     (broadcastsTo_of_broadcastShapes3 h).2.1 (broadcastsTo_of_broadcastShapes3 h).2.2 hr
 

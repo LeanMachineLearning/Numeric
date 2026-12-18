@@ -90,10 +90,32 @@ the entry at `j` is `f` of the entries of `a`, `b` and `c` at their broadcast in
   unfold zipWith3Impl
   split
   · rfl
-  · apply NDArray.ext (by simp [zipWith3])
-    intro j _ _
-    rw [getElem_zipWith3Rows]
-    simp only [zipWith3, getElem_ofFn]
+  · split
+    · rename_i hs
+      apply NDArray.ext (by simp [zipWith3, zipWith3SameShape])
+      intro j hj₁ hj₂
+      have hj : InBounds j r := by simpa [zipWith3] using hj₁
+      rw [getElem_zipWith3SameShape]
+      simp only [zipWith3, getElem_ofFn]
+      congr 1
+      · exact getElem_congr (by rw [hs.1, broadcastIndex_self hj]) _
+      · exact getElem_congr (by rw [hs.2.1, broadcastIndex_self hj]) _
+      · exact getElem_congr (by rw [hs.2.2, broadcastIndex_self hj]) _
+    · split
+      · rename_i hs
+        apply NDArray.ext (by simp [zipWith3, zipWith3Scalars])
+        intro j hj₁ hj₂
+        have hj : InBounds j r := by simpa [zipWith3] using hj₁
+        simp only [zipWith3, getElem_ofFn]
+        rw [getElem_zipWith3Scalars f a b c r hs j hj₂ _ _
+          (inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes3 h).2.1 hj)
+          (inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes3 h).2.2 hj)]
+        congr 1
+        exact getElem_congr (by rw [hs.1, broadcastIndex_self hj]) _
+      · apply NDArray.ext (by simp [zipWith3])
+        intro j _ _
+        rw [getElem_zipWith3Rows]
+        simp only [zipWith3, getElem_ofFn]
 
 /-- Combines `a`, `b` and `c` entry by entry, after broadcasting them to their common shape, or
 returns `none` if their shapes do not broadcast together. -/
