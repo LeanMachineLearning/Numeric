@@ -12,8 +12,8 @@ public import Numeric.Storage
 
 `uall n p` is `Nat.all n p` (`uall_eq_all`): whether `p i` holds for every `i < n`. It tests
 `p 0, p 1, …` in order and stops at the first `i` where `p i` fails, counting with a `UInt32` (or a
-`USize`) as `ufold` does. The comparisons of whole arrays (`array_equal`, `allclose`) use it to read
-their buffers in place.
+`USize`) as `ufold` does. The comparisons of whole arrays (`array_equal`, `allclose`), the check of
+`bincount` and the empty selections of `place` use it to read buffers in place.
 -/
 
 @[expose] public section

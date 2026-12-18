@@ -32,16 +32,16 @@ import all Numeric.NDArray.Histogram.Impl
   and integer entries: the edges are `linspace` of the range (by default the minimum and maximum
   entries, widened by `0.5` on each side when they are equal), and each entry in the range goes to
   the bin NumPy computes (`histBin`: the index `(x - first) / width * n` rounded down, then corrected
-  by comparing `x` with the edges). With weights, the counts are sums in `float64`, by blocks of
-  `65536` entries as in NumPy.
+  by comparing `x` with the edges). With weights (`histogramWeighted?`, for `float64` entries), the
+  counts are sums in `float64`, by blocks of `65536` entries as in NumPy.
 
 These operations are compositions of specified operations (`ofArray`, `searchsorted`, `linspace`,
 `min?`, `max?`) with folds of lists, exposed so that the kernel evaluates them where their
 arithmetic reduces: on integers, `bincount?`, and `digitize?` with a conversion to `float64` that
-the kernel evaluates. `bincount?`, `bincountWeights?`, `histogram?` and `histogramInt?` are
-specifications with `@[csimp]` twins (`Numeric.NDArray.Histogram.Impl`), which read the buffers in
-place instead of lists of entries. The edges and the bins of `histogram` are in
-`Numeric.NDArray.Histogram.Defs`.
+the kernel evaluates. `bincount?`, `bincountWeights?`, `histogram?`, `histogramInt?` and
+`histogramWeighted?` are specifications with `@[csimp]` twins (`Numeric.NDArray.Histogram.Impl`),
+which read the buffers in place instead of lists of entries. The edges and the bins of `histogram`
+are in `Numeric.NDArray.Histogram.Defs`.
 -/
 
 public section
@@ -98,7 +98,8 @@ NumPy's conversion to `int64`). -/
 /-- NumPy's `bincount(x, minlength)`. `none` where NumPy raises: `x` not 1-dimensional, or a
 negative entry. This is the specification; the code is `bincountImpl?`
 (`bincount?_eq_bincountImpl?`). -/
-@[expose] noncomputable def bincount? [AsType α Int64] (x : NDArray α) (minlength : Nat := 0) : Option (NDArray Nat) := do
+@[expose] noncomputable def bincount? [AsType α Int64] (x : NDArray α) (minlength : Nat := 0) :
+    Option (NDArray Nat) := do
   let vs ← x.binValues?
   let len := bincountLength vs minlength
   return ofArray [len] (counts vs len) (by
@@ -108,8 +109,8 @@ negative entry. This is the specification; the code is `bincountImpl?`
 NumPy raises, or if the weights do not have the length of `x`. NumPy ignores the weights of an empty
 `x` and then returns `bincount? x minlength`, in `int64`. This is the specification; the code is
 `bincountWeightsImpl?` (`bincountWeights?_eq_bincountWeightsImpl?`). -/
-@[expose] noncomputable def bincountWeights? {β : Type} [Storage β] [AsType α Int64] [AsType β Float] (x : NDArray α)
-    (w : NDArray β) (minlength : Nat := 0) : Option (NDArray Float) := do
+@[expose] noncomputable def bincountWeights? {β : Type} [Storage β] [AsType α Int64]
+    [AsType β Float] (x : NDArray α) (w : NDArray β) (minlength : Nat := 0) : Option (NDArray Float) := do
   let vs ← x.binValues?
   if w.ndim ≠ 1 ∨ w.toList.length ≠ vs.length then none
   else
@@ -213,16 +214,16 @@ and the edges. -/
 invalid range, a range that is not finite (also when an entry is NaN or infinite without a range),
 or too many bins. This is the specification; the code is `histogramImpl?`
 (`histogram?_eq_histogramImpl?`). -/
-@[expose] noncomputable def histogram? (a : NDArray Float) (n : Nat) (range : Option (Float × Float) := none) :
-    Option (NDArray Nat × NDArray Float) := do
+@[expose] noncomputable def histogram? (a : NDArray Float) (n : Nat)
+    (range : Option (Float × Float) := none) : Option (NDArray Nat × NDArray Float) := do
   if n = 0 then none
   let outer ← histOuterFloat a range
   histogramOf a.toList outer n
 
 /-- NumPy's `histogram(a, n, range)` on integer entries. This is the specification; the code is
 `histogramIntImpl?` (`histogramInt?_eq_histogramIntImpl?`). -/
-@[expose] noncomputable def histogramInt? [AsType α Float] (a : NDArray α) (toInt : α → Int) (n : Nat)
-    (range : Option (Float × Float) := none) : Option (NDArray Nat × NDArray Float) := do
+@[expose] noncomputable def histogramInt? [AsType α Float] (a : NDArray α) (toInt : α → Int)
+    (n : Nat) (range : Option (Float × Float) := none) : Option (NDArray Nat × NDArray Float) := do
   if n = 0 then none
   let outer ← histOuterInt (a.toList.map toInt) range
   histogramOf (a.toList.map AsType.cast) outer n

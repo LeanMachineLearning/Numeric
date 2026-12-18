@@ -30,7 +30,8 @@ def parseIntsFrom (b : ByteArray) (i : Nat) (acc : Array Int) (cur : Nat) (neg d
   if h : i < b.size then
     let c := b[i]
     if c == 44 then -- `,`
-      if digits then parseIntsFrom b (i + 1) (acc.push (if neg then -(cur : Int) else cur)) 0 false false
+      if digits then
+        parseIntsFrom b (i + 1) (acc.push (if neg then -(cur : Int) else cur)) 0 false false
       else none
     else if c == 45 then -- `-`
       if digits || neg then none else parseIntsFrom b (i + 1) acc cur true false

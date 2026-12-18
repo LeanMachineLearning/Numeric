@@ -345,7 +345,8 @@ theorem index_of_isIdentity (a : NDArray α) {ops : List AxisSel} (h : AxisSel.V
 theorem index_eq_reshape_dropNew (a : NDArray α) {ops : List AxisSel}
     (h : AxisSel.Valid ops a.shape) :
     a.index ops h = (a.index (AxisSel.dropNew ops) (AxisSel.valid_dropNew h)).reshape
-      (AxisSel.outShape ops) (by simp only [index, gather, shape_ofFn, AxisSel.size_outShape_dropNew]) := by
+      (AxisSel.outShape ops)
+      (by simp only [index, gather, shape_ofFn, AxisSel.size_outShape_dropNew]) := by
   apply NDArray.ext (by simp only [index, gather, shape_ofFn, shape_reshape])
   intro j hj hj'
   have hjo : InBounds j (AxisSel.outShape ops) := hj

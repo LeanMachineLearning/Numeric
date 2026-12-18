@@ -52,14 +52,15 @@ shapes do not broadcast together. -/
 
 /-- NumPy's `allclose`: whether all the entries of `isclose?` are true. This is the specification;
 the code is `allcloseImpl?` (`allclose?_eq_allcloseImpl?`). -/
-@[expose] noncomputable def allclose? [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β] [LE β]
-    [DecidableLE β] [BEq β] (a b : NDArray α) (rtol : Float := 1e-5) (atol : Float := 1e-8)
-    (equalNan : Bool := false) : Option Bool :=
+@[expose] noncomputable def allclose? [IscloseType α β] [NumOps β] [CloseFloat β] [Sub β] [Add β]
+    [Mul β] [LE β] [DecidableLE β] [BEq β] (a b : NDArray α) (rtol : Float := 1e-5)
+    (atol : Float := 1e-8) (equalNan : Bool := false) : Option Bool :=
   (isclose? a b rtol atol equalNan).map fun r => r.toList.all id
 
 /-- NumPy's `array_equal(a, b, equal_nan)`: the same shape and equal entries (`arrayEqual_iff`).
 This is the specification; the code is `arrayEqualImpl` (`arrayEqual_eq_arrayEqualImpl`). -/
-@[expose] noncomputable def arrayEqual [BEq α] [HasNaN α] (a b : NDArray α) (equalNan : Bool := false) : Bool :=
+@[expose] noncomputable def arrayEqual [BEq α] [HasNaN α] (a b : NDArray α)
+    (equalNan : Bool := false) : Bool :=
   a.shape == b.shape && (a.toList.zip b.toList).all fun p => equalEntry equalNan p.1 p.2
 
 /-- NumPy's `array_equiv(a, b)`: the shapes broadcast together and the broadcast entries are equal.
@@ -69,21 +70,6 @@ This is the specification; the code is `arrayEquivImpl` (`arrayEquiv_eq_arrayEqu
   | some r => r.toList.all id
   | none => false
 
-/-- The pairs of entries of two lists of the same length all satisfy `g` when `g` holds at every
-position. -/
-theorem all_zip_eq_true_iff {δ ε : Type} (l : List δ) (l' : List ε) (h : l.length = l'.length)
-    (g : δ × ε → Bool) :
-    (l.zip l').all g = true ↔ ∀ k (hk : k < l.length), g (l[k], l'[k]'(h ▸ hk)) = true := by
-  rw [List.all_eq_true]
-  constructor
-  · intro H k hk
-    exact H _ (List.mem_iff_getElem.2 ⟨k, by simp [h] at hk ⊢; lia, List.getElem_zip ..⟩)
-  · intro H p hp
-    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hp
-    simp only [List.length_zip] at hk
-    rw [List.getElem_zip]
-    exact H k (by lia)
-
 /-- The code of `arrayEqual` computes `arrayEqual`. -/
 @[csimp] theorem arrayEqual_eq_arrayEqualImpl : @arrayEqual = @arrayEqualImpl := by
   funext α _ _ _ a b equalNan
@@ -91,7 +77,7 @@ theorem all_zip_eq_true_iff {δ ε : Type} (l : List δ) (l' : List ε) (h : l.l
   by_cases h : a.shape = b.shape
   · simp only [h, beq_self_eq_true, Bool.true_and, ↓reduceDIte]
     apply Bool.eq_iff_iff.2
-    rw [all_zip_eq_true_iff _ _ (by simp [toList, h]), allEntries2_eq_true_iff_toArray]
+    rw [List.all_zip_eq_true_iff _ _ (by simp [toList, h]), allEntries2_eq_true_iff_toArray]
     simp [toList]
   · simp [h]
 

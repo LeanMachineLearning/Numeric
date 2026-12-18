@@ -40,7 +40,8 @@ def histEdges (first last : Float) (n : Nat) : Option (Array Float) :=
 /-- The first and last edges, and the width, of `histogram` on integer entries: the range if given,
 otherwise the smallest and largest entries; equal edges are widened by `0.5`. The width of a range
 of integers is their difference, converted to `float64`. -/
-def histOuterInt (vs : List Int) (range : Option (Float × Float)) : Option (Float × Float × Float) :=
+def histOuterInt (vs : List Int) (range : Option (Float × Float)) :
+    Option (Float × Float × Float) :=
   match range with
   | some (f, l) =>
     if f > l || !(f.isFinite && l.isFinite) then none

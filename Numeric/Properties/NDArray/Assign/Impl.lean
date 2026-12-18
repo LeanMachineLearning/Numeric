@@ -13,9 +13,10 @@ import all Numeric.NDArray.Assign.Impl
 
 What the loops of `put` and `place` compute, which the `@[csimp]` theorems of
 `Numeric.NDArray.Assign` use: the writes of `writeCyclic`, starting at the value `k`
-(`writeCyclicFrom`). `putLoop` performs them at the positions `putPosition` gives, when it gives them
-all (`putLoop_map`); `placeLoop` at the positions of the true entries of the mask
-(`toArray_placeLoop`); `anyTrue` is whether some entry is true (`anyTrue_eq_false_iff`).
+(`writeCyclicFrom`). `putLoop` performs them at the positions `putPosition` gives, when it gives
+them all (`putLoop_map`); `placeLoop` at the positions of the true entries of the mask
+(`toArray_placeLoop`); `anyTrue` is whether some entry is true (`anyTrue_eq_false_iff`,
+`anyTrue_eq`).
 -/
 
 public section
@@ -24,8 +25,8 @@ universe u
 
 namespace Numeric
 
-/-- The writes of `writeCyclic xs ps vs`, the value of the `j`-th position being the value `k + j` of
-`vs`, cyclically. -/
+/-- The writes of `writeCyclic xs ps vs`, the value of the `j`-th position being the value `k + j`
+of `vs`, cyclically. -/
 @[expose] def writeCyclicFrom {α : Type u} (xs : Array α) (ps : List Nat) (vs : Array α) (k : Nat) :
     Array α :=
   (ps.zipIdx k).foldl (fun acc (p, r) => if h : 0 < vs.size then acc.set! p (vs[r % vs.size]'(
@@ -81,7 +82,8 @@ theorem putLoop_map (mode : PutMode) (n : Nat) (vb : Buf α) :
     ∀ (ind : List Int) (k r : Nat) (hr : r < size vb), r = k % size vb → ∀ (acc : Buf α)
       (hacc : size acc = n),
       (putLoop mode n vb ind r hr acc hacc).map (fun c => toArray c.1) =
-        (ind.mapM (putPosition mode n)).map fun ps => writeCyclicFrom (toArray acc) ps (toArray vb) k
+        (ind.mapM (putPosition mode n)).map fun ps =>
+          writeCyclicFrom (toArray acc) ps (toArray vb) k
   | [], _, _, _, _, _, _ => by simp [putLoop]
   | i :: rest, k, r, hr, hk, acc, hacc => by
     have hv : 0 < size vb := by lia

@@ -13,16 +13,22 @@ public import Numeric.NDArray.Histogram.Defs
 /-!
 # The code of `bincount` and `histogram`
 
-The twins of the specifications `bincount?`, `bincountWeights?`, `histogram?` and `histogramInt?` of
-`Numeric.NDArray.Histogram`, which the `@[csimp]` theorems there substitute in compiled code. Instead
-of lists of entries, they read the buffers in place:
+The twins of the specifications `bincount?`, `bincountWeights?`, `histogram?`, `histogramInt?` and
+`histogramWeighted?` of `Numeric.NDArray.Histogram`, which the `@[csimp]` theorems there substitute
+in compiled code. Instead of lists of entries, they read the buffers in place:
 
 * `bincount` reads `x` three times: whether every value is non-negative (`binsNonneg`, stopping at
   the first negative one), the number of bins (`binsLength`), and the counts (`binCountsBuf`) or the
   sums of the weights (`binWeightsBuf`), added in place into a buffer of the result's type
   (`Storage.modifyBuf`), unboxed for `float64`;
-* `histogram` counts the entries in the range in one pass (`histCountsBuf`), after the outer edges
-  (`histOuterFloat`, `histOuterInt`) and the edges (`histEdges`) of `Numeric.NDArray.Histogram.Defs`.
+* `histogram` counts the entries in the range in one pass (`histCountsBuf`), or adds their weights
+  by blocks of `65536` entries (`histWeightsBuf`), after the outer edges (`histOuterFloat`,
+  `histOuterInt`) and the edges (`histEdges`) of `Numeric.NDArray.Histogram.Defs`.
+
+`histogramImpl?` and `histogramWeightedImpl?` take no argument to specialize on: compiled in this
+module, they would call their loops unspecialized, reading every entry through the instance of
+`Storage Float`. They and their loops are `@[inline]`, so that the loops are specialized where they
+are called.
 -/
 
 public section
@@ -55,22 +61,26 @@ variable {α : Type} [Storage α]
 /-- Whether no entry of `x` is negative, after the conversion to `int64`, stopping at the first
 negative one. -/
 @[specialize] def binsNonneg [AsType α Int64] (x : NDArray α) : Bool :=
-  uall x.shape.size fun i hi => decide (0 ≤ binInt (Storage.get x.buf i (by rw [x.size_buf]; exact hi)))
+  uall x.shape.size fun i hi =>
+    decide (0 ≤ binInt (Storage.get x.buf i (by rw [x.size_buf]; exact hi)))
 
 /-- The number of bins of `bincount`: one more than the largest value, at least `minlength`. -/
 @[specialize] def binsLength [AsType α Int64] (x : NDArray α) (minlength : Nat) : Nat :=
   Max.max (ufold x.shape.size (fun i hi m =>
-    Max.max m ((binInt (Storage.get x.buf i (by rw [x.size_buf]; exact hi))).toNat + 1)) 0) minlength
+    Max.max m ((binInt (Storage.get x.buf i (by rw [x.size_buf]; exact hi))).toNat + 1)) 0)
+    minlength
 
 /-- The counts of `bincount` in `len` bins, added in place. -/
 @[specialize] def binCountsBuf [AsType α Int64] (x : NDArray α) (len : Nat) : Storage.Buf Nat :=
   ufold x.shape.size (fun i hi acc =>
-    Storage.modifyBuf acc (binInt (Storage.get x.buf i (by rw [x.size_buf]; exact hi))).toNat (· + 1))
+    Storage.modifyBuf acc
+      (binInt (Storage.get x.buf i (by rw [x.size_buf]; exact hi))).toNat (· + 1))
     (Storage.ofFn len fun _ => 0)
 
 /-- The sums of the weights of `bincount` in `len` bins, in the order of `x`, added in place. -/
-@[specialize] def binWeightsBuf {β : Type} [Storage β] [AsType α Int64] [AsType β Float] (x : NDArray α) (w : NDArray β)
-    (hw : w.shape.size = x.shape.size) (len : Nat) : Storage.Buf Float :=
+@[specialize] def binWeightsBuf {β : Type} [Storage β] [AsType α Int64] [AsType β Float]
+    (x : NDArray α) (w : NDArray β) (hw : w.shape.size = x.shape.size) (len : Nat) :
+    Storage.Buf Float :=
   ufold x.shape.size (fun i hi acc =>
     Storage.modifyBuf acc (binInt (Storage.get x.buf i (by rw [x.size_buf]; exact hi))).toNat
       (· + (AsType.cast (Storage.get w.buf i (by rw [w.size_buf, hw]; exact hi)) : Float)))
@@ -88,8 +98,8 @@ theorem size_binCountsBuf [AsType α Int64] (x : NDArray α) (len : Nat) :
     Storage.size (binCountsBuf x len) = len := by
   rw [binCountsBuf, size_ufold_modifyBuf, Storage.size_ofFn]
 
-theorem size_binWeightsBuf {β : Type} [Storage β] [AsType α Int64] [AsType β Float] (x : NDArray α) (w : NDArray β)
-    (hw : w.shape.size = x.shape.size) (len : Nat) :
+theorem size_binWeightsBuf {β : Type} [Storage β] [AsType α Int64] [AsType β Float]
+    (x : NDArray α) (w : NDArray β) (hw : w.shape.size = x.shape.size) (len : Nat) :
     Storage.size (binWeightsBuf x w hw len) = len := by
   rw [binWeightsBuf, size_ufold_modifyBuf, Storage.size_ofFn]
 
@@ -104,8 +114,8 @@ theorem size_binWeightsBuf {β : Type} [Storage β] [AsType α Int64] [AsType β
 
 /-- `bincountWeights?`, reading the buffers of `x` and `w` in place, and adding the weights in place
 in a buffer of `float64`. -/
-@[specialize] def bincountWeightsImpl? {β : Type} [Storage β] [AsType α Int64] [AsType β Float] (x : NDArray α)
-    (w : NDArray β) (minlength : Nat := 0) : Option (NDArray Float) :=
+@[specialize] def bincountWeightsImpl? {β : Type} [Storage β] [AsType α Int64] [AsType β Float]
+    (x : NDArray α) (w : NDArray β) (minlength : Nat := 0) : Option (NDArray Float) :=
   if x.ndim ≠ 1 then none
   else if binsNonneg x then
     if hw : w.ndim ≠ 1 ∨ w.shape.size ≠ x.shape.size then none
@@ -210,8 +220,8 @@ the outer edges do not read the entries. -/
 
 /-- The sums of the weights of `histogram` in `n` bins, by blocks of `65536` entries as NumPy: the
 sums of each block (`histWeightsBlock`) are added to the sums of the previous blocks. Inlined, as
-`histogramWeightedImpl?`: it has no argument to specialize on, and its loops are specialized where it
-is inlined. -/
+`histogramWeightedImpl?`: it has no argument to specialize on, and its loops are specialized where
+it is inlined. -/
 @[inline] def histWeightsBuf (a w : NDArray Float) (hw : w.shape.size = a.shape.size)
     (edges : Array Float) (first last denom : Float) (n : Nat) : Storage.Buf Float :=
   ufold ((a.shape.size + 65535) / 65536) (fun b _ acc =>

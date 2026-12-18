@@ -93,7 +93,8 @@ theorem shape_hornerLoop (B : Shape) : ∀ (L : List (NDArray Int × Nat)) (acc 
     · apply shape_hornerLoop B L _ (fun y hy => hL y (List.mem_cons_of_mem _ hy))
       have hb : broadcastShapes acc.shape (x.mapSame fun v => (wrapIndex n v : Int)).shape =
           some B := by
-        rw [hacc, shape_mapSame]; exact broadcastShapes_of_broadcastsTo (hL (x, n) List.mem_cons_self)
+        rw [hacc, shape_mapSame]
+        exact broadcastShapes_of_broadcastsTo (hL (x, n) List.mem_cons_self)
       exact shape_zipWithSame! _ _ _ hb
 
 theorem getElem_hornerLoop (B : Shape) : ∀ (L : List (NDArray Int × Nat)) (acc : NDArray Int)

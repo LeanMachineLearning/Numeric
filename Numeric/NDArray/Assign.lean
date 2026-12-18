@@ -52,8 +52,8 @@ variable {α : Type u} [Storage α]
 /-- NumPy's `put(a, ind, v, mode)`. `none` where NumPy raises: positions in an empty array, or a
 position out of range in the mode `raise` (not checked when there are no values, as in NumPy). This
 is the specification; the code is `putImpl?` (`put?_eq_putImpl?`). -/
-@[expose] noncomputable def put? (a : NDArray α) (ind : List Int) (v : NDArray α) (mode : PutMode := .raise) :
-    Option (NDArray α) :=
+@[expose] noncomputable def put? (a : NDArray α) (ind : List Int) (v : NDArray α)
+    (mode : PutMode := .raise) : Option (NDArray α) :=
   if ind.isEmpty then some a
   else if a.toArray.size = 0 then none
   else if v.toArray.size = 0 then some a

@@ -73,7 +73,8 @@ theorem size_placeLoop (mb : Buf Bool) (vb : Buf α) (n : Nat) (hm : size mb = n
     (hr : r < size vb) (acc : Buf α) (hacc : size acc = n) :
     size (placeLoop mb vb n hm p r hr acc hacc) = n := by
   induction p, r, hr, acc, hacc using placeLoop.induct mb vb n hm with
-  | case1 p r hr acc hacc hp hmp ih => rw [placeLoop]; simp only [hp, ↓reduceDIte, hmp, ↓reduceIte]; exact ih
+  | case1 p r hr acc hacc hp hmp ih =>
+    rw [placeLoop]; simp only [hp, ↓reduceDIte, hmp, ↓reduceIte]; exact ih
   | case2 p r hr acc hacc hp hmp ih => rw [placeLoop]; simp only [hp, ↓reduceDIte, hmp]; exact ih
   | case3 p r hr acc hacc hp => rw [placeLoop]; simp only [hp, ↓reduceDIte]; exact hacc
 
@@ -104,8 +105,8 @@ variable {α : Type u} [Storage α]
     if hv : vals.shape.size = 0 then
       if Storage.anyTrue mask.buf then none else some a
     else
-      some ⟨a.shape, Storage.placeLoop mask.buf vals.buf a.shape.size (by rw [mask.size_buf, hm]) 0 0
-        (by rw [vals.size_buf]; lia) a.buf a.size_buf,
+      some ⟨a.shape, Storage.placeLoop mask.buf vals.buf a.shape.size
+        (by rw [mask.size_buf, hm]) 0 0 (by rw [vals.size_buf]; lia) a.buf a.size_buf,
         Storage.size_placeLoop ..⟩
   else none
 

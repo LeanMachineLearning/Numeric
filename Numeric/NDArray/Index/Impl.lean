@@ -22,8 +22,8 @@ The twins of the specifications of `Numeric.NDArray.Index`, which the `@[csimp]`
 substitute in compiled code, and the buffer kernels they use:
 
 * `indexImpl` computes `index` without the new axes of the index, as an affine gather
-  (`indexGather`, with `gatherCert`), or the array itself when the index selects every entry in place,
-  then reshapes;
+  (`indexGather`, with `gatherCert`), or the array itself when the index selects every entry in
+  place, then reshapes;
 * `setIndexImpl` and `fillIndexImpl` compute `setIndex` and `fillIndex`: they write the selected
   entries row by row (`scatterIndex`, with `Storage.scatterRows`), or the single selected entry
   (`setFlat`), in place when the buffer of the array is not shared.

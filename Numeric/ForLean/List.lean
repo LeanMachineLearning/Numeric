@@ -800,4 +800,19 @@ theorem take_drop_eq_ofFn {β : Type v} (l : List β) (s k : Nat) :
   intro j h₁ h₂
   simp only [List.getElem_take, List.getElem_drop, List.getElem_ofFn]
 
+/-- The pairs of entries of two lists of the same length all satisfy `g` when `g` holds at every
+position. -/
+theorem all_zip_eq_true_iff {δ : Type u} {ε : Type v} (l : List δ) (l' : List ε)
+    (h : l.length = l'.length) (g : δ × ε → Bool) :
+    (l.zip l').all g = true ↔ ∀ k (hk : k < l.length), g (l[k], l'[k]'(h ▸ hk)) = true := by
+  rw [List.all_eq_true]
+  constructor
+  · intro H k hk
+    exact H _ (List.mem_iff_getElem.2 ⟨k, by simp [h] at hk ⊢; lia, List.getElem_zip ..⟩)
+  · intro H p hp
+    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hp
+    simp only [List.length_zip] at hk
+    rw [List.getElem_zip]
+    exact H k (by lia)
+
 end List
