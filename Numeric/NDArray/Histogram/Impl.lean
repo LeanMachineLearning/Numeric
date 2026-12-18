@@ -191,6 +191,59 @@ the outer edges do not read the entries. -/
             rw [size_histCountsBuf]; simp⟩,
           ofArray [edges.size] edges (by simp))
 
+/-- The sums of the weights of `histogram` in `n` bins for the `len` entries of `a` from position
+`start` on: the weight of each entry in `[first, last]`, in order and from `0`, added to its bin. -/
+@[inline] def histWeightsBlock (a w : NDArray Float) (hw : w.shape.size = a.shape.size)
+    (edges : Array Float) (first last denom : Float) (n start len : Nat)
+    (h : start + len ≤ a.shape.size) : Storage.Buf Float :=
+  ufold len (fun j hj acc =>
+    let x := Storage.get a.buf (start + j) (by rw [a.size_buf]; lia)
+    if first ≤ x && x ≤ last then
+      Storage.modifyBuf acc (histBin edges first denom n x)
+        (· + Storage.get w.buf (start + j) (by rw [w.size_buf, hw]; lia))
+    else acc)
+    (Storage.ofFn n fun _ => 0)
+
+/-- The entry at position `i` of a buffer of `float64`, `0` past its end. -/
+@[inline] def floatGetD (b : Storage.Buf Float) (i : Nat) : Float :=
+  if h : i < Storage.size b then Storage.get b i h else 0
+
+/-- The sums of the weights of `histogram` in `n` bins, by blocks of `65536` entries as NumPy: the
+sums of each block (`histWeightsBlock`) are added to the sums of the previous blocks. Inlined, as
+`histogramWeightedImpl?`: it has no argument to specialize on, and its loops are specialized where it
+is inlined. -/
+@[inline] def histWeightsBuf (a w : NDArray Float) (hw : w.shape.size = a.shape.size)
+    (edges : Array Float) (first last denom : Float) (n : Nat) : Storage.Buf Float :=
+  ufold ((a.shape.size + 65535) / 65536) (fun b _ acc =>
+    let blk := histWeightsBlock a w hw edges first last denom n (b * 65536)
+      (Min.min 65536 (a.shape.size - b * 65536)) (by lia)
+    Storage.ofFn n fun i => floatGetD acc i + floatGetD blk i)
+    (Storage.ofFn n fun _ => 0)
+
+theorem size_histWeightsBuf (a w : NDArray Float) (hw : w.shape.size = a.shape.size)
+    (edges : Array Float) (first last denom : Float) (n : Nat) :
+    Storage.size (histWeightsBuf a w hw edges first last denom n) = n := by
+  rw [histWeightsBuf, ufold_eq_fold]
+  exact Nat.fold_induction _ _ (fun _ c => Storage.size c = n) (Storage.size_ofFn _ _)
+    fun _ _ _ _ => Storage.size_ofFn _ _
+
+/-- `histogramWeighted?`, adding the weights in their bins in one pass over the buffers, by blocks
+of `65536` entries. Inlined, as `histogramImpl?`. -/
+@[inline] def histogramWeightedImpl? (a w : NDArray Float) (n : Nat)
+    (range : Option (Float × Float) := none) : Option (NDArray Float × NDArray Float) :=
+  if n = 0 then none
+  else if hw : w.shape ≠ a.shape then none
+  else
+    match histOuterFloatImpl a range with
+    | none => none
+    | some (first, last, denom) =>
+      match histEdges first last n with
+      | none => none
+      | some edges =>
+        some (⟨[n], histWeightsBuf a w (by rw [Decidable.not_not.1 hw]) edges first last denom n, by
+            rw [size_histWeightsBuf]; simp⟩,
+          ofArray [edges.size] edges (by simp))
+
 end NDArray
 
 end Numeric

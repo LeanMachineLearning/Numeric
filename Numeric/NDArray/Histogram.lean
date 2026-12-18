@@ -227,6 +227,18 @@ or too many bins. This is the specification; the code is `histogramImpl?`
   let outer ← histOuterInt (a.toList.map toInt) range
   histogramOf (a.toList.map AsType.cast) outer n
 
+/-- NumPy's `histogram(a, n, range, weights)` on `float64` entries with `float64` weights of the
+same shape: the sums of the weights of the entries of each bin, by blocks of `65536` entries as in
+NumPy (`histogramWeightedOf`). `none` where NumPy raises, as `histogram?`, or for weights of another
+shape. This is the specification; the code is `histogramWeightedImpl?`
+(`histogramWeighted?_eq_histogramWeightedImpl?`). -/
+@[expose] noncomputable def histogramWeighted? (a w : NDArray Float) (n : Nat)
+    (range : Option (Float × Float) := none) : Option (NDArray Float × NDArray Float) := do
+  if n = 0 then none
+  if w.shape ≠ a.shape then none
+  let outer ← histOuterFloat a range
+  histogramWeightedOf a.toList w.toList outer n
+
 /-- `histogramOf` of the entries of `a`, read as `float64` by `f`, is `histCountsBuf`. -/
 theorem histogramOf_map_eq (f : α → Float) (a : NDArray α) (first last denom : Float) (n : Nat) :
     histogramOf (a.toList.map f) (first, last, denom) n =
@@ -268,6 +280,44 @@ theorem histogramOf_map_eq (f : α → Float) (a : NDArray α) (first last denom
       rw [List.map_id] at this
       rw [this]
       cases histEdges first last n <;> rfl
+
+/-- `histWeighted` of the entries and the weights of two arrays of the same size is
+`histWeightsBuf`. -/
+theorem histWeighted_eq_toArray (a w : NDArray Float) (hw : w.shape.size = a.shape.size)
+    (edges : Array Float) (first last denom : Float) (n : Nat) :
+    histWeighted edges first last denom n a.toList w.toList =
+      Storage.toArray (histWeightsBuf a w hw edges first last denom n) := by
+  rw [toArray_histWeightsBuf]
+  rfl
+
+/-- The code of `histogramWeighted?` computes `histogramWeighted?`. -/
+@[csimp] theorem histogramWeighted?_eq_histogramWeightedImpl? :
+    @histogramWeighted? = @histogramWeightedImpl? := by
+  funext a w n range
+  unfold histogramWeighted? histogramWeightedImpl?
+  by_cases hn : n = 0
+  · simp [hn]
+  · by_cases hs : w.shape = a.shape
+    · have hw : w.shape.size = a.shape.size := by rw [hs]
+      simp only [hn, ↓reduceIte, hs, ne_eq, not_true_eq_false, ↓reduceDIte, histOuterFloatImpl_eq]
+      cases histOuterFloat a range with
+      | none => rfl
+      | some o =>
+        obtain ⟨first, last, denom⟩ := o
+        simp only [Option.bind_eq_bind, Option.bind_some]
+        unfold histogramWeightedOf
+        dsimp only
+        cases histEdges first last n with
+        | none => rfl
+        | some edges =>
+          simp only [Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq,
+            Prod.mk.injEq, and_true]
+          have hc := histWeighted_eq_toArray a w hw edges first last denom n
+          refine ext_iff'.2 ⟨?_, ?_⟩
+          · simp only [shape_ofArray, hc, ← Storage.size_eq, size_histWeightsBuf]
+          · rw [toArray_ofArray, hc]
+            rfl
+    · simp [hn, hs]
 
 /-- The code of `histogramInt?` computes `histogramInt?`. -/
 @[csimp] theorem histogramInt?_eq_histogramIntImpl? : @histogramInt? = @histogramIntImpl? := by

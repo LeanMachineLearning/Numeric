@@ -34,7 +34,8 @@ import all Numeric.NDArray.Basic
   `i` is the number of entries in the range whose bin (`histBin`) is `i`
   (`getElem_histogramOf_fst`), and the counts sum to the number of entries in the range with a bin
   (`sum_histogramOf_fst`); with weights, the counts are sums of the weights by blocks of `65536`
-  entries in a fixed order (`getElem_histogramWeightedOf_fst`, `getElem_histWeighted`).
+  entries in a fixed order (`getElem_histogramWeightedOf_fst`, `getElem_histWeighted`);
+  `histogramWeighted?_eq` reduces the version on arrays to them.
 * `histBin_eq_of_near`: the corrections of `histBin` by comparison with the edges find the bin `j`
   of `x` (`edges[j] ≤ x < edges[j+1]`, the last bin closed) when the estimate computed in floating
   point is within one of `j`. By comparisons alone, without this hypothesis on the floating-point
@@ -642,6 +643,14 @@ theorem histOuterFloat_none_of_size_ne_zero (a : NDArray Float) (h : a.toArray.s
         mx.toArray.getD 0 0 - mn.toArray.getD 0 0) := by
   simp only [histOuterFloat, h, ↓reduceIte]
   rfl
+
+/-- `histogramWeighted?` fails without bins or for weights of another shape; otherwise it is
+`histogramWeightedOf` of the entries and the weights, from the outer edges of `histOuterFloat`. -/
+theorem histogramWeighted?_eq (a w : NDArray Float) (n : Nat) (range : Option (Float × Float)) :
+    a.histogramWeighted? w n range = if n = 0 ∨ w.shape ≠ a.shape then none
+      else (histOuterFloat a range).bind fun outer =>
+        histogramWeightedOf a.toList w.toList outer n := by
+  by_cases hn : n = 0 <;> by_cases hs : w.shape = a.shape <;> simp [histogramWeighted?, hn, hs]
 
 /-- `histogramInt?` fails without bins; otherwise it is `histogramOf` of the entries as `float64`,
 from the outer edges of `histOuterInt`. -/

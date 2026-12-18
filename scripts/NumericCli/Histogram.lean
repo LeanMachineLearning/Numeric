@@ -117,13 +117,20 @@ def ops : List Op := [
         | some none => reject "invalid entries or range, or too many bins for the range"
         | none => reject "invalid entries or range"
       | [w] =>
-        let some (xs, outer) := histOuter a range | reject "invalid entries or range"
         match HasDType.ofAny? (α := Float) w with
         | some wv =>
           if wv.shape != a.shape then reject "weights of another shape" else
-          match NDArray.histogramWeightedOf xs wv.toList outer n with
-          | some r => writeHist out r
-          | none => reject "too many bins for the range"
+          match a with
+          | ⟨.float64, x⟩ =>
+            -- From the buffers (`histogramWeighted?`).
+            match NDArray.histogramWeighted? x wv n range with
+            | some r => writeHist out r
+            | none => reject "invalid entries or range, or too many bins for the range"
+          | _ =>
+            let some (xs, outer) := histOuter a range | reject "invalid entries or range"
+            match NDArray.histogramWeightedOf xs wv.toList outer n with
+            | some r => writeHist out r
+            | none => reject "too many bins for the range"
         | none => reject "weights must be float64"
       | _ => reject "too many inputs"
     | _, _ => reject "expected the inputs, bins and range"⟩,

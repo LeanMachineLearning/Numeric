@@ -791,4 +791,13 @@ theorem set_eq_take_append_singleton_append_drop {l : List Nat} {k : Nat} (hk : 
   rw [List.set_eq_take_append_cons_drop]
   simp [hk]
 
+/-- The `k` entries of `l` from position `s` on (fewer at the end of `l`), as a list of entries
+given by their positions. -/
+theorem take_drop_eq_ofFn {β : Type v} (l : List β) (s k : Nat) :
+    (l.drop s).take k =
+      List.ofFn (fun j : Fin (min k (l.length - s)) => l[s + j.val]'(by have := j.isLt; lia)) := by
+  apply List.ext_getElem (by simp)
+  intro j h₁ h₂
+  simp only [List.getElem_take, List.getElem_drop, List.getElem_ofFn]
+
 end List

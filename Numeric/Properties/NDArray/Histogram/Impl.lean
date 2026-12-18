@@ -151,6 +151,66 @@ theorem toArray_histCountsBuf (f : α → Float) (a : NDArray α) (edges : Array
     apply Array.ext <;> simp
   simp only [List.foldl_map, List.foldl_filter, toList, toArray, e, Storage.toArray_ofFn]
 
+theorem length_toList_zip (a w : NDArray Float) (hw : w.shape.size = a.shape.size) :
+    (a.toList.zip w.toList).length = a.shape.size := by
+  simp [toList, hw]
+
+/-- `histWeightsBlock` adds, in order, the weights of the entries in the range of the block of
+pairs (entry, weight) from position `start`. -/
+theorem toArray_histWeightsBlock (a w : NDArray Float) (hw : w.shape.size = a.shape.size)
+    (edges : Array Float) (first last denom : Float) (n start len k : Nat)
+    (h : start + len ≤ a.shape.size) (hlen : len = Min.min k (a.shape.size - start)) :
+    Storage.toArray (histWeightsBlock a w hw edges first last denom n start len h) =
+      (((((a.toList.zip w.toList).drop start).take k).filter fun p => first ≤ p.1 && p.1 ≤ last).map
+        fun p => (histBin edges first denom n p.1, p.2)).foldl
+        (fun acc p => acc.modify p.1 (· + p.2)) (Array.replicate n 0) := by
+  rw [histWeightsBlock, ufold_eq_fold, Nat.apply_fold_eq_fold Storage.toArray _ _
+    (fun j hj acc =>
+      let x := Storage.get a.buf (start + j) (by rw [a.size_buf]; lia)
+      if first ≤ x && x ≤ last then
+        acc.modify (histBin edges first denom n x)
+          (· + Storage.get w.buf (start + j) (by rw [w.size_buf, hw]; lia))
+      else acc)
+    (fun _ _ _ => by dsimp only; split <;> simp [Storage.toArray_modifyBuf])]
+  have e : (Array.ofFn fun (_ : Fin n) => (0 : Float)) = Array.replicate n 0 := by
+    apply Array.ext <;> simp
+  rw [Storage.toArray_ofFn, e, List.foldl_map, List.foldl_filter, List.take_drop_eq_ofFn,
+    List.foldl_ofFn_eq_fold]
+  have hl : Min.min k ((a.toList.zip w.toList).length - start) = len := by
+    rw [length_toList_zip a w hw, hlen]
+  rw [Nat.fold_congr hl]
+  congr 1
+  funext j hj acc
+  simp only [List.getElem_zip, toList, toArray, Array.getElem_toList, Storage.get_eq]
+
+/-- `histWeightsBuf` adds the weights by blocks of `65536` entries, as `histWeighted`. -/
+theorem toArray_histWeightsBuf (a w : NDArray Float) (hw : w.shape.size = a.shape.size)
+    (edges : Array Float) (first last denom : Float) (n : Nat) :
+    Storage.toArray (histWeightsBuf a w hw edges first last denom n) =
+      ((List.range (((a.toList.zip w.toList).length + 65535) / 65536)).map fun i =>
+          ((a.toList.zip w.toList).drop (i * 65536)).take 65536).foldl (fun acc blk =>
+        (Array.range n).map fun i => acc.getD i 0 +
+          ((((blk.filter fun p => first ≤ p.1 && p.1 ≤ last).map
+            fun p => (histBin edges first denom n p.1, p.2)).foldl
+            (fun acc p => acc.modify p.1 (· + p.2)) (Array.replicate n 0)).getD i 0))
+        (Array.replicate n 0) := by
+  have e : (Array.ofFn fun (_ : Fin n) => (0 : Float)) = Array.replicate n 0 := by
+    apply Array.ext <;> simp
+  rw [histWeightsBuf, ufold_eq_fold, Nat.apply_fold_eq_fold Storage.toArray _ _
+    (fun b _ acc => (Array.range n).map fun i => acc.getD i 0 +
+      (Storage.toArray (histWeightsBlock a w hw edges first last denom n (b * 65536)
+        (Min.min 65536 (a.shape.size - b * 65536)) (by lia))).getD i 0)
+    (fun b hb c => by
+      apply Array.ext (by simp)
+      intro i h₁ h₂
+      simp only [Storage.toArray_ofFn, Array.getElem_ofFn, Array.getElem_map, Array.getElem_range,
+        floatGetD, Array.getD_eq_getD_getElem?, Storage.get_eq, Storage.size_eq]
+      congr 1 <;> split <;> simp_all),
+    Storage.toArray_ofFn, e, List.foldl_map, List.foldl_range_eq_fold, length_toList_zip a w hw]
+  congr 1
+  funext b hb acc
+  rw [toArray_histWeightsBlock a w hw edges first last denom n _ _ 65536 _ rfl]
+
 end NDArray
 
 end Numeric
