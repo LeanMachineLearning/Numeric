@@ -15,8 +15,8 @@ import all Numeric.NDArray.Broadcast
 # Properties of `Numeric.NDArray.Creation`
 
 The theorems about the definitions of `Numeric.NDArray.Creation`: the shapes and the entries of
-their results, when they succeed, and their other properties. The definitions, and the lemmas
-their code needs, are in `Numeric.NDArray.Creation`.
+their results, when they succeed, and their other properties. The specifications are in
+`Numeric.NDArray.Creation`, their code in `Numeric.NDArray.Creation.Impl`.
 
 ## Main theorems
 

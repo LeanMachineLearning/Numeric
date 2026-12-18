@@ -5,17 +5,12 @@ Authors: Remy Degenne
 -/
 module
 
-public import Numeric.ForLean.Nat
-public import Numeric.Storage.Matmul
-public import Numeric.Properties.Storage.Matmul
-public import Numeric.NDArray.Broadcast
-public import Numeric.Complex
-public import Numeric.Properties.NDArray.Broadcast
+public import Numeric.NDArray.Linalg.Defs
+public import Numeric.NDArray.Linalg.Impl
+public import Numeric.Properties.NDArray.Linalg.Impl
 public import Numeric.NDArray.Manipulation
 public import Numeric.Properties.NDArray.Manipulation
-import all Numeric.NDArray.Affine
-import all Numeric.NDArray.Broadcast
-import all Numeric.NDArray.Manipulation
+import all Numeric.NDArray.Linalg.Impl
 
 /-!
 # Linear algebra
@@ -33,19 +28,22 @@ accumulated from `0` from left to right (`getElem_matmulCore`). NumericTheory id
 
 ## Implementation
 
-`matmulCore` is a specification, with each entry an `Fin.foldl` sum. Its code `matmulCoreImpl`,
-which the `@[csimp]` theorem `matmulCore_eq_matmulCoreImpl` substitutes in compiled code, runs the
-kernel `Storage.matmulBuf` (`Numeric.Storage.Matmul`): it reads the matrices of each batch at their
-offsets in the buffers of the factors, without materializing the broadcast, and computes four entries
-of a row at once, each entry with the additions of its own sum in the order of the specification.
-All products (`matmul`, `tensordot`, `vecdot`) run through `matmulCore`.
+`matmulCore` is a specification, with each entry an `Fin.foldl` sum, reading the factors at
+`matmulLeftIndex` and `matmulRightIndex` (`Numeric.NDArray.Linalg.Defs`). Its code `matmulCoreImpl`
+(`Numeric.NDArray.Linalg.Impl`), which the `@[csimp]` theorem `matmulCore_eq_matmulCoreImpl`
+substitutes in compiled code, runs the kernel `Storage.matmulBuf` (`Numeric.Storage.Matmul`): it
+reads the matrices of each batch at their offsets in the buffers of the factors, without
+materializing the broadcast, and computes four entries of a row at once, each entry with the
+additions of its own sum in the order of the specification. The theorem `matmulCore_eq_matmulCoreImpl`
+follows from `getElem_matmulCoreImpl` (`Numeric.Properties.NDArray.Linalg.Impl`). All products
+(`matmul`, `tensordot`, `vecdot`) run through `matmulCore`.
 
-`tensordotAxesImpl?` and `vecdotCoreImpl?` are the code of the specifications `tensordotAxes?` and
-`vecdotCore?` of `Numeric.NDArray.Contraction`, whose `@[csimp]` theorems use their properties
-(`Numeric.Properties.NDArray.Linalg`).
+`freeAxes` and `tdAxes?` are the axes of `tensordot` with lists of axes, whose specification
+`tensordotAxes?` and code `tensordotAxesImpl?` are in `Numeric.NDArray.Contraction` and
+`Numeric.NDArray.Contraction.Impl`, with those of `vecdotCore?`.
 
-`conjugate` is the specification `a.mapSame Conjugate.conj`; its code `conjugateImpl` returns `a`
-itself on a real type (`conjugate_eq_conjugateImpl`).
+`conjugate` is the specification `a.mapSame Conjugate.conj`; its code `conjugateImpl`
+(`Numeric.NDArray.Linalg.Impl`) returns `a` itself on a real type (`conjugate_eq_conjugateImpl`).
 
 The wrappers `matmul?`, `matmulND?`, `tensordot?`, … are compositions of these specifications. They
 are exposed, so that the kernel evaluates them (`NumericTests/DecideLinalg.lean`).
@@ -59,129 +57,9 @@ namespace Numeric
 
 open Shape
 
-theorem InBounds.take_append {J : List Nat} {s t : Shape} (h : InBounds J (s ++ t)) :
-    InBounds (J.take s.length) s := by
-  have hl := h.length_eq
-  rw [← List.take_append_drop s.length J] at h
-  exact h.append_left (by simp [List.length_append] at hl; simp; lia)
-
-theorem InBounds.drop_append {J : List Nat} {s t : Shape} (h : InBounds J (s ++ t)) :
-    InBounds (J.drop s.length) t := by
-  have hl := h.length_eq
-  rw [← List.take_append_drop s.length J] at h
-  exact h.append_right (by simp [List.length_append] at hl; simp; lia)
-
-/-- The entries of a valid multi-index of a shape `[p, q]`. -/
-theorem InBounds.pair {J : List Nat} {p q : Nat} (h : InBounds J [p, q]) :
-    J.getD 0 0 < p ∧ J.getD 1 0 < q := by
-  match J, h with
-  | [i, l], h => exact ⟨h.1, h.2.1⟩
-
 namespace NDArray
 
 variable {α : Type u} [Storage α]
-
-/-- The multi-index of the first factor of a batched matrix product, for the output multi-index
-`J`: batch coordinates broadcast to the batch shape `A`, row `i`, column `k`. -/
-@[expose] def matmulLeftIndex (A batch : Shape) (J : List Nat) (k : Nat) : List Nat :=
-  broadcastIndex A (J.take batch.length) ++ [(J.drop batch.length).getD 0 0, k]
-
-/-- The multi-index of the second factor of a batched matrix product, for the output multi-index
-`J`: batch coordinates broadcast to the batch shape `B`, row `k`, column `l`. -/
-@[expose] def matmulRightIndex (B batch : Shape) (J : List Nat) (k : Nat) : List Nat :=
-  broadcastIndex B (J.take batch.length) ++ [k, (J.drop batch.length).getD 1 0]
-
-/-- The position, in a stack of matrices of batch shape `A`, of the matrix used by the batch `β` of
-the broadcast batch shape `batch` (both in row-major order). -/
-@[expose] def batchPos (A batch : Shape) (β : Nat) : Nat :=
-  flatIndex A (broadcastIndex A (unflattenIndex batch β))
-
-theorem batchPos_lt {A batch : Shape} (h : BroadcastsTo A batch) {β : Nat} (hβ : β < batch.size) :
-    batchPos A batch β < A.size :=
-  flatIndex_lt (inBounds_broadcastIndex h (inBounds_unflattenIndex hβ))
-
-/-- `batchPos A batch β`, computed without lists when `A` is `batch` (`same`) or holds a single
-matrix (`single`), as `batchPosFast_eq` states. -/
-@[expose] def batchPosFast (same single : Bool) (A batch : Shape) (β : Nat) : Nat :=
-  if same then β else if single then 0 else batchPos A batch β
-
-theorem batchPosFast_eq {A batch : Shape} (h : BroadcastsTo A batch) {β : Nat}
-    (hβ : β < batch.size) :
-    batchPosFast (A == batch) (A.size == 1) A batch β = batchPos A batch β := by
-  unfold batchPosFast
-  split
-  · rename_i hs
-    simp only [beq_iff_eq] at hs
-    subst hs
-    unfold batchPos
-    rw [broadcastIndex_self (inBounds_unflattenIndex hβ), flatIndex_unflattenIndex hβ]
-  · split
-    · rename_i hs
-      have := batchPos_lt h hβ
-      simp only [beq_iff_eq] at hs
-      lia
-    · rfl
-
-/-- The offsets of the matrices of the batch `β` in the buffers of the factors of `matmulCore`
-fit. -/
-theorem matmulFits_batchPos (a b : NDArray α) {A B batch : Shape} {p n q : Nat}
-    (ha : a.shape = A ++ [p, n]) (hb : b.shape = B ++ [n, q])
-    (hbatch : broadcastShapes A B = some batch) {β : Nat} (hβ : β < batch.size) :
-    Storage.MatmulFits a.buf b.buf p n q
-      (batchPos A batch β * (p * n), batchPos B batch β * (n * q)) := by
-  have hA := batchPos_lt (broadcastsTo_of_broadcastShapes hbatch).1 hβ
-  have hB := batchPos_lt (broadcastsTo_of_broadcastShapes hbatch).2 hβ
-  refine ⟨fun i hi k hk => ?_, fun k hk l hl => ?_⟩
-  · rw [a.size_buf, ha, size_append, Nat.add_assoc]
-    simpa using Nat.mul_add_lt_mul_of_lt_of_lt' hA (Nat.mul_add_lt_mul_of_lt_of_lt' hi hk)
-  · rw [b.size_buf, hb, size_append, Nat.add_assoc]
-    simpa using Nat.mul_add_lt_mul_of_lt_of_lt' hB (Nat.mul_add_lt_mul_of_lt_of_lt' hk hl)
-
-theorem inBounds_matmulLeftIndex {A B batch : Shape} {p n q : Nat}
-    (hbatch : broadcastShapes A B = some batch) {J : List Nat} (hJ : InBounds J (batch ++ [p, q]))
-    {k : Nat} (hk : k < n) : InBounds (matmulLeftIndex A batch J k) (A ++ [p, n]) :=
-  inBounds_append (inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes hbatch).1 hJ.take_append)
-    ⟨hJ.drop_append.pair.1, hk, trivial⟩
-
-theorem inBounds_matmulRightIndex {A B batch : Shape} {p n q : Nat}
-    (hbatch : broadcastShapes A B = some batch) {J : List Nat} (hJ : InBounds J (batch ++ [p, q]))
-    {k : Nat} (hk : k < n) : InBounds (matmulRightIndex B batch J k) (B ++ [n, q]) :=
-  inBounds_append (inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes hbatch).2 hJ.take_append)
-    ⟨hk, hJ.drop_append.pair.2, trivial⟩
-
-theorem broadcastIndexAux_append {s t : Shape} {j k : List Nat} (h : j.length = s.length) :
-    broadcastIndexAux (s ++ t) (j ++ k) = broadcastIndexAux s j ++ broadcastIndexAux t k := by
-  induction s generalizing j with
-  | nil => cases j <;> simp_all [broadcastIndexAux]
-  | cons a s ih =>
-    cases j with
-    | nil => simp at h
-    | cons x j => simp [broadcastIndexAux, ih (by simpa using h)]
-
-theorem broadcastIndex_append_pair {A : Shape} {p n : Nat} {B' : List Nat} {i k : Nat}
-    (hlen : A.length ≤ B'.length) (hi : i < p) (hk : k < n) :
-    broadcastIndex (A ++ [p, n]) (B' ++ [i, k]) = broadcastIndex A B' ++ [i, k] := by
-  unfold broadcastIndex
-  have e : (B' ++ [i, k]).length - (A ++ [p, n]).length = B'.length - A.length := by simp
-  rw [e, List.drop_append_of_le_length (by lia), broadcastIndexAux_append (by simp; lia)]
-  congr 1
-  simp only [broadcastIndexAux, List.cons.injEq, and_true]
-  constructor
-  · split <;> lia
-  · split <;> lia
-
-theorem flatIndex_append_pair {batch : Shape} {p n : Nat} {B' : List Nat} {i k : Nat}
-    (hlen : B'.length = batch.length) :
-    flatIndex (batch ++ [p, n]) (B' ++ [i, k]) = (flatIndex batch B' * p + i) * n + k := by
-  have e1 : batch ++ [p, n] = (batch ++ [p]) ++ [n] := by simp
-  have e2 : B' ++ [i, k] = (B' ++ [i]) ++ [k] := by simp
-  rw [e1, e2, flatIndex_append_singleton (by simp [hlen]), flatIndex_append_singleton hlen]
-
-theorem buf_getElem_eq (a : NDArray α) {i : List Nat} (hi : InBounds i a.shape) {k : Nat}
-    (hk : k = flatIndex a.shape i) (h : k < (Storage.toArray a.buf).size) :
-    (Storage.toArray a.buf)[k] = a[i] := by
-  subst hk
-  exact (getElem_eq_toArray a i hi).symm
 
 /-- The product of two stacks of matrices: `a` of shape `A ++ [p, n]` and `b` of shape
 `B ++ [n, q]`, whose batch shapes `A` and `B` broadcast to `batch`. The entry at `J` (batch
@@ -196,93 +74,6 @@ This is the specification; the code is `matmulCoreImpl` (`matmulCore_eq_matmulCo
   ofFn (batch ++ [p, q]) fun J hJ => Fin.foldl n (fun acc k =>
     acc + a[matmulLeftIndex A batch J k]'(ha ▸ inBounds_matmulLeftIndex hbatch hJ k.2) *
       b[matmulRightIndex B batch J k]'(hb ▸ inBounds_matmulRightIndex hbatch hJ k.2)) 0
-
-/-- `matmulCore` with the kernel `Storage.matmulBuf`, which reads the matrices of each batch in the
-buffers of `a` and `b`, without materializing the broadcast. -/
-@[specialize] def matmulCoreImpl [Add α] [Mul α] [Zero α] (a b : NDArray α) (A B batch : Shape)
-    (p n q : Nat) (ha : a.shape = A ++ [p, n]) (hb : b.shape = B ++ [n, q])
-    (hbatch : broadcastShapes A B = some batch) : NDArray α :=
-  let sameA := A == batch
-  let singleA := A.size == 1
-  let sameB := B == batch
-  let singleB := B.size == 1
-  { shape := batch ++ [p, q]
-    buf := Storage.matmulBuf a.buf b.buf batch.size p n q
-      (fun β _ => (batchPosFast sameA singleA A batch β * (p * n),
-        batchPosFast sameB singleB B batch β * (n * q)))
-      (fun β hβ => by
-        rw [batchPosFast_eq (broadcastsTo_of_broadcastShapes hbatch).1 hβ,
-          batchPosFast_eq (broadcastsTo_of_broadcastShapes hbatch).2 hβ]
-        exact matmulFits_batchPos a b ha hb hbatch hβ)
-    size_buf := by
-      rw [Storage.size_matmulBuf, size_append]
-      simp }
-
-@[simp] theorem shape_matmulCoreImpl [Add α] [Mul α] [Zero α] (a b : NDArray α)
-    (A B batch : Shape) (p n q : Nat) (ha : a.shape = A ++ [p, n]) (hb : b.shape = B ++ [n, q])
-    (hbatch : broadcastShapes A B = some batch) :
-    (matmulCoreImpl a b A B batch p n q ha hb hbatch).shape = batch ++ [p, q] := by rfl
-
-/-- The entries of `matmulCoreImpl`: those of the specification `matmulCore`. -/
-theorem getElem_matmulCoreImpl [Add α] [Mul α] [Zero α] (a b : NDArray α) (A B batch : Shape)
-    (p n q : Nat) (ha : a.shape = A ++ [p, n]) (hb : b.shape = B ++ [n, q])
-    (hbatch : broadcastShapes A B = some batch) (J : List Nat)
-    (hJ : InBounds J (matmulCoreImpl a b A B batch p n q ha hb hbatch).shape) :
-    (matmulCoreImpl a b A B batch p n q ha hb hbatch)[J] =
-      Fin.foldl n (fun acc k =>
-        acc + a[matmulLeftIndex A batch J k]'(ha ▸ inBounds_matmulLeftIndex hbatch
-          (show InBounds J (batch ++ [p, q]) by simpa using hJ) k.2) *
-          b[matmulRightIndex B batch J k]'(hb ▸ inBounds_matmulRightIndex hbatch
-            (show InBounds J (batch ++ [p, q]) by simpa using hJ) k.2)) 0 := by
-  have hJ' : InBounds J (batch ++ [p, q]) := hJ
-  -- Split `J` into its batch coordinates `B'` and its row and column `i`, `l`.
-  have hB' := hJ'.take_append
-  have hil := hJ'.drop_append
-  generalize hB'def : J.take batch.length = B' at hB'
-  obtain ⟨i, l, hil_eq⟩ : ∃ i l, J.drop batch.length = [i, l] := by
-    match h : J.drop batch.length, hil with
-    | [i, l], _ => exact ⟨i, l, rfl⟩
-  rw [hil_eq] at hil
-  have hJeq : J = B' ++ [i, l] := by rw [← hB'def, ← hil_eq, List.take_append_drop]
-  have hlen : B'.length = batch.length := hB'.length_eq
-  have hi : i < p := hil.1
-  have hl : l < q := hil.2.1
-  have hβ : flatIndex batch B' < batch.size := flatIndex_lt hB'
-  have hAB := broadcastsTo_of_broadcastShapes hbatch
-  -- The position of `J`: the product `β`, the row `i` and the column `l` of the kernel.
-  have hflat : flatIndex (batch ++ [p, q]) J = flatIndex batch B' * (p * q) + (i * q + l) := by
-    rw [hJeq, flatIndex_append_pair hlen, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
-  have hil' : i * q + l < p * q := Nat.mul_add_lt_mul_of_lt_of_lt' hi hl
-  have hdiv : flatIndex (batch ++ [p, q]) J / (p * q) = flatIndex batch B' := by
-    rw [hflat, Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt hil',
-      Nat.zero_add]
-  have hmod : flatIndex (batch ++ [p, q]) J % (p * q) = i * q + l := by
-    rw [hflat, Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hil']
-  have hrow : (i * q + l) / q = i := by
-    rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by lia), Nat.div_eq_of_lt hl, Nat.zero_add]
-  have hcol : (i * q + l) % q = l := by
-    rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hl]
-  rw [getElem_eq_toArray]
-  unfold matmulCoreImpl toArray
-  simp only [Storage.toArray_matmulBuf, Array.getElem_ofFn]
-  congr 1
-  funext acc k
-  congr 2
-  · -- The entry of the first factor.
-    have hlA : (broadcastIndex A B').length = A.length :=
-      (inBounds_broadcastIndex hAB.1 hB').length_eq
-    refine Storage.get_congr ?_ _ _
-    rw [hdiv, hmod, hrow, batchPosFast_eq hAB.1 hβ, ha]
-    simp only [batchPos, unflattenIndex_flatIndex hB', matmulLeftIndex, hB'def, hil_eq,
-      List.getD_cons_zero, flatIndex_append_pair hlA, Nat.add_mul, Nat.mul_assoc]
-  · -- The entry of the second factor.
-    have hlB : (broadcastIndex B B').length = B.length :=
-      (inBounds_broadcastIndex hAB.2 hB').length_eq
-    refine Storage.get_congr ?_ _ _
-    rw [hdiv, hmod, hcol, batchPosFast_eq hAB.2 hβ, hb]
-    simp only [batchPos, unflattenIndex_flatIndex hB', matmulRightIndex, hB'def, hil_eq,
-      List.getD_cons_succ, List.getD_cons_zero, flatIndex_append_pair hlB, Nat.add_mul,
-      Nat.mul_assoc, Nat.add_assoc]
 
 /-- The code of `matmulCore` computes `matmulCore`. -/
 @[csimp] theorem matmulCore_eq_matmulCoreImpl : @matmulCore = @matmulCoreImpl := by
@@ -419,42 +210,12 @@ negative: `none` if an axis is out of range or if two of them are the same axis.
   | some ax => if ax.Nodup then some ax else none
   | none => none
 
-/-- `a.permuteDims? p`, without copying `a` when `p` is the identity. -/
-def permuteDimsCopy? (a : NDArray α) (p : List Nat) : Option (NDArray α) :=
-  if p = List.range a.ndim then some a else a.permuteDims? p
-
-/-- The code of `tensordotAxes?` (`Numeric.NDArray.Contraction`): as NumPy, it moves the
-contracted axes of `a` to the end and those of `b` to the front (`permuteDims`, skipped when the axes
-are already in place), then multiplies the matrices of the reshaped arrays (`tensordot?`,
-`matmulCore`). Returns `none` if `axesA` and `axesB` have different lengths, if an axis is out of
-range, if an axis appears twice in a list, or if the lengths of paired axes differ. -/
-def tensordotAxesImpl? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axesA axesB : List Int) :
-    Option (NDArray α) :=
-  match tdAxes? a.ndim axesA, tdAxes? b.ndim axesB with
-  | some ax, some bx =>
-    if ax.length = bx.length then
-      match a.permuteDimsCopy? (freeAxes a.ndim ax ++ ax),
-        b.permuteDimsCopy? (bx ++ freeAxes b.ndim bx) with
-      | some a', some b' => a'.tensordot? b' ax.length
-      | _, _ => none
-    else none
-  | _, _ => none
-
-/-- Moves the axis `k` of `a` to the end, as `moveaxis?`, without copying `a` when `k` is already
-its last axis. -/
-def moveaxisLast? (a : NDArray α) (k : Nat) : Option (NDArray α) :=
-  if k + 1 = a.ndim then some a else a.moveaxis? k (a.ndim - 1)
-
 /-- The conjugates of the entries of `a`, as NumPy's `conj`.
 
 This is the specification; the code is `conjugateImpl` (`conjugate_eq_conjugateImpl`), which returns
 `a` itself on a real type. -/
 @[expose] noncomputable def conjugate [Conjugate α] (a : NDArray α) : NDArray α :=
   a.mapSame Conjugate.conj
-
-/-- `conjugate`, without copying `a` on a real type, whose conjugation is the identity. -/
-def conjugateImpl [Conjugate α] (a : NDArray α) : NDArray α :=
-  if Conjugate.isReal α then a else a.mapSame Conjugate.conj
 
 /-- The code of `conjugate` computes `conjugate`. -/
 @[csimp] theorem conjugate_eq_conjugateImpl : @conjugate = @conjugateImpl := by
@@ -467,39 +228,6 @@ def conjugateImpl [Conjugate α] (a : NDArray α) : NDArray α :=
     rw [getElem_mapSame, Conjugate.conj_of_isReal h]
     rfl
   · rfl
-
-/-- The code of `vecdotCore?` (`Numeric.NDArray.Contraction`): it moves the contracted axis to
-the end, as a row of `a` and a column of `b`, and runs a batched matrix product of rows by columns
-(`matmulND?`). -/
-def vecdotCoreImpl? [Add α] [Mul α] [Zero α] (a b : NDArray α) (axis : Int := -1) :
-    Option (NDArray α) :=
-  match normalizeAxis a.ndim axis, normalizeAxis b.ndim axis with
-  | some ka, some kb =>
-    -- Move the contracted axis to the end, as a row of `a` and a column of `b`.
-    match a.moveaxisLast? ka, b.moveaxisLast? kb with
-    | some a', some b' =>
-      if b'.ndim = 1 then
-        -- A single vector `b`: the product of the matrix of the rows of `a` by the column `b`.
-        let rows : Shape := a'.shape.dropLast
-        match a'.reshape? [(rows.size : Int), (a'.shape.getLastD 0 : Int)],
-          b'.reshape? [(b'.shape.getLastD 0 : Int), 1] with
-        | some a'', some b'' =>
-          match a''.matmulND? b'' with
-          | some c => c.reshape? (rows.map Int.ofNat)
-          | none => none
-        | _, _ => none
-      else
-      -- Insert the axes of length one by reshaping, which does not copy the entries.
-      match a'.reshape? ((a'.shape.insertIdx (a'.ndim - 1) 1).map Int.ofNat),
-        b'.reshape? ((b'.shape ++ [1]).map Int.ofNat) with
-      | some a'', some b'' =>
-        match a''.matmulND? b'' with
-        -- Remove the two axes of length one of the product.
-        | some c => c.reshape? ((c.shape.take (c.ndim - 2)).map Int.ofNat)
-        | none => none
-      | _, _ => none
-    | _, _ => none
-  | _, _ => none
 
 end NDArray
 

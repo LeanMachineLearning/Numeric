@@ -14,8 +14,8 @@ import all Numeric.NDArray.Linalg
 # Properties of `Numeric.NDArray.Contraction`
 
 The theorems about `tensordotAxes?`, `vecdotCore?` and their callers, proved from those of their
-code `tensordotAxesImpl?` and `vecdotCoreImpl?` (`Numeric.Properties.NDArray.Linalg`) through the
-`@[csimp]` theorems.
+code `tensordotAxesImpl?` and `vecdotCoreImpl?` (`Numeric.Properties.NDArray.Contraction.Impl`)
+through the `@[csimp]` theorems.
 
 * `isSome_tensordotAxes?_iff`, `shape_tensordotAxes?`, `getElem_tensordotAxes?`: when `tensordot`
   with lists of axes succeeds, its shape and its entries; `tensordotAxes?_eq`: it is `tensordot?`
