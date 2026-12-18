@@ -58,9 +58,9 @@ matters for floating-point numbers:
 `varMaskImpl`, `reduceArgBestImpl?`, `reduceArgBestUntilImpl?` and `cumulativeImpl` of
 `Numeric.NDArray.Statistics.Impl`, which the `@[csimp]` theorems substitute in compiled code, from
 the theorems of `Numeric.Properties.NDArray.Statistics.Impl`. `max` and `min` fold the contiguous
-fibers with `reduceFoldFirstUntilImpl` (`Storage.foldFirstUntilRange`), which looks for the next
-entry above the running maximum four entries at a time, and stops at a NaN; along other axes they
-use the kernels of `reduceFoldFirst`. `reduceFoldFirstUntil?` and `reduceArgBestUntil?` also stop
+fibers of at least `64` entries with `reduceFoldFirstUntilImpl` (`Storage.foldFirstUntilRange`),
+which looks for the next entry above the running maximum four entries at a time, and stops at a
+NaN; along other axes, and on shorter fibers, they use the kernels of `reduceFoldFirst`. `reduceFoldFirstUntil?` and `reduceArgBestUntil?` also stop
 once the result is known (`true` for the maximum of booleans), as NumPy does. `mean` and `var` use
 the kernels of the sums when the reduced axes are consecutive (`reduceRuns`, `reduceBlockWith`,
 `Storage.sumRunsRange`), with the divisions made in place. `argmax` and `argmin` scan the fibers in

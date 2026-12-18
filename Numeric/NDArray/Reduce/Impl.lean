@@ -83,9 +83,10 @@ and the buffer of `a` is read in order (`reduceBlockWith`), from the first slice
 
 /-- `reduceFoldFirstImpl`, given a test `skip acc x` that `f acc x = acc` and a test `stop acc` that
 `f acc x = acc` for every `x` (`reduceFoldFirstUntilImpl_eq`): along contiguous fibers (all the
-axes, or a block of axes followed by axes of length `1` only), each fiber is folded by
-`Storage.foldFirstUntilRange`, which skips the runs of entries that leave the running value
-unchanged and stops once `stop` holds. The other reductions are those of `reduceFoldFirstImpl`. -/
+axes, or a block of axes followed by axes of length `1` only) of at least `64` entries, each fiber
+is folded by `Storage.foldFirstUntilRange`, which skips the runs of entries that leave the running
+value unchanged and stops once `stop` holds. Shorter fibers, and the other reductions, are those of
+`reduceFoldFirstImpl`: on a few entries, the skipping costs more than it saves. -/
 @[specialize] def reduceFoldFirstUntilImpl (f : α → α → α) (skip : α → α → Bool)
     (stop : α → Bool) (init : α) (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
     (keepdims : Bool := false) : NDArray α :=
@@ -94,16 +95,16 @@ unchanged and stops once `stop` holds. The other reductions are those of `reduce
   else
     let pc := maskBlock m
     if hb : m = blockMask pc.1 pc.2 (m.length - pc.1 - pc.2) then
-      if h1 : blockInner a.shape pc.1 pc.2 = 1 then
+      if h1 : blockInner a.shape pc.1 pc.2 = 1 ∧ 64 ≤ blockMid a.shape pc.1 pc.2 then
         { shape := reduceShape m a.shape keepdims
           buf := Storage.ofFn (blockOuter a.shape pc.1) fun o =>
             Storage.foldFirstUntilRange f skip stop init a.buf (o * blockMid a.shape pc.1 pc.2)
               (blockMid a.shape pc.1 pc.2) (by
                 have := Nat.mul_add_le_mul_of_lt (n := blockMid a.shape pc.1 pc.2) o.2
-                rw [a.size_buf, size_eq_block a.shape pc.1 pc.2, h1, Nat.mul_one]
+                rw [a.size_buf, size_eq_block a.shape pc.1 pc.2, h1.1, Nat.mul_one]
                 exact this)
           size_buf := by
-            rw [Storage.size_ofFn, size_reduceShape_block hm hb keepdims, h1, Nat.mul_one] }
+            rw [Storage.size_ofFn, size_reduceShape_block hm hb keepdims, h1.1, Nat.mul_one] }
       else a.reduceFoldFirstImpl f init m hm keepdims
     else a.reduceFoldFirstImpl f init m hm keepdims
 

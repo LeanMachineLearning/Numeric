@@ -253,15 +253,15 @@ theorem reduceFoldFirstUntilImpl_eq (f : α → α → α) (skip : α → α →
         intro j hj₁ hj₂
         have hj : InBounds j (reduceShape m a.shape keepdims) := hj₁
         have hlt := flatIndex_lt_block hm hb hj
-        rw [h1, Nat.mul_one] at hlt
+        rw [h1.1, Nat.mul_one] at hlt
         have hle := Nat.mul_add_le_mul_of_lt (n := blockMid a.shape (maskBlock m).1 (maskBlock m).2)
           hlt
         rw [getElem_reduce, getElem_eq_toArray]
         simp only [toArray, Storage.toArray_ofFn, Array.getElem_ofFn]
         rw [Storage.foldFirstUntilRange_eq f skip stop hskip hstop, foldFirst_eq_foldFirstList,
           ← List.map_id (a.fiber _ _ _ _).toList,
-          ← rangeList_eq_toList_fiber_block id a m hm keepdims hb h1 j hj (by
-            rw [a.size_buf, size_eq_block a.shape _ _, h1, Nat.mul_one]
+          ← rangeList_eq_toList_fiber_block id a m hm keepdims hb h1.1 j hj (by
+            rw [a.size_buf, size_eq_block a.shape _ _, h1.1, Nat.mul_one]
             exact hle)]
         congr 1
         apply List.ext_getElem (by simp)
