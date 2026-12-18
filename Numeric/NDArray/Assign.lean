@@ -8,8 +8,12 @@ module
 public import Numeric.NDArray.Search
 public import Numeric.NDArray.Index
 public import Numeric.DType
+public import Numeric.NDArray.Assign.Defs
+public import Numeric.NDArray.Assign.Impl
+public import Numeric.Properties.NDArray.Assign.Impl
 import all Numeric.NDArray.Search
 import all Numeric.NDArray.Index
+import all Numeric.NDArray.Assign.Impl
 
 /-!
 # `put`, `place` and `ix_`
@@ -22,6 +26,10 @@ import all Numeric.NDArray.Index
   in order, cycling through `vals`.
 * `ixShape` is the shape of the `k`-th array of NumPy's `ix_(…)` with `m` arrays: `n` on the axis `k`
   and `1` on the others (`AnyNDArray.ix?`).
+
+`put?` and `place?` are specifications: they convert the array to an `Array` and write into it with
+`writeCyclic` (`Numeric.NDArray.Assign.Defs`). Their code is in `@[csimp]` twins
+(`Numeric.NDArray.Assign.Impl`), which write into the buffer of the array.
 -/
 
 public section
@@ -30,19 +38,6 @@ universe u
 
 namespace Numeric
 
-/-- The modes of `put`. -/
-inductive PutMode where
-  | raise | wrap | clip
-deriving DecidableEq, Repr
-
-/-- The flat position of `put` for the position `i` in an array of `n > 0` entries, or `none` where
-NumPy raises. -/
-@[expose] def putPosition (mode : PutMode) (n : Nat) (i : Int) : Option Nat :=
-  match mode with
-  | .raise => if -(n : Int) ≤ i ∧ i < n then some (if i < 0 then i + n else i).toNat else none
-  | .wrap => some (i % n).toNat
-  | .clip => some (if i < 0 then 0 else min i.toNat (n - 1))
-
 /-- The shape of the `k`-th of the `m` arrays of `ix_`, for an array of length `n`. -/
 @[expose] def ixShape (m k n : Nat) : Shape :=
   List.replicate k 1 ++ n :: List.replicate (m - k - 1) 1
@@ -50,29 +45,14 @@ NumPy raises. -/
 theorem size_ixShape (m k n : Nat) : Shape.size (ixShape m k n) = Shape.size [n] := by
   simp [ixShape, Shape.size_append]
 
-/-- Writes the values `vs` (cycled) at the flat positions `ps` of the buffer `xs`, in order. -/
-@[expose] def writeCyclic {α : Type u} (xs : Array α) (ps : List Nat) (vs : Array α) : Array α :=
-  ps.zipIdx.foldl (fun acc (p, r) => if h : 0 < vs.size then acc.set! p (vs[r % vs.size]'(
-    Nat.mod_lt _ h)) else acc) xs
-
-theorem size_writeCyclic {α : Type u} (xs : Array α) (ps : List Nat) (vs : Array α) :
-    (writeCyclic xs ps vs).size = xs.size := by
-  unfold writeCyclic
-  generalize ps.zipIdx = l
-  induction l generalizing xs with
-  | nil => rfl
-  | cons p l ih =>
-    simp only [List.foldl_cons]
-    rw [ih]
-    split <;> simp
-
 namespace NDArray
 
 variable {α : Type u} [Storage α]
 
 /-- NumPy's `put(a, ind, v, mode)`. `none` where NumPy raises: positions in an empty array, or a
-position out of range in the mode `raise` (not checked when there are no values, as in NumPy). -/
-@[expose] def put? (a : NDArray α) (ind : List Int) (v : NDArray α) (mode : PutMode := .raise) :
+position out of range in the mode `raise` (not checked when there are no values, as in NumPy). This
+is the specification; the code is `putImpl?` (`put?_eq_putImpl?`). -/
+@[expose] noncomputable def put? (a : NDArray α) (ind : List Int) (v : NDArray α) (mode : PutMode := .raise) :
     Option (NDArray α) :=
   if ind.isEmpty then some a
   else if a.toArray.size = 0 then none
@@ -84,8 +64,9 @@ position out of range in the mode `raise` (not checked when there are no values,
       (by rw [size_writeCyclic, size_toArray]))
 
 /-- NumPy's `place(arr, mask, vals)`. `none` where NumPy raises: a mask of another size, or no values
-for a nonempty selection. -/
-@[expose] def place? (a : NDArray α) (mask : NDArray Bool) (vals : NDArray α) :
+for a nonempty selection. This is the specification; the code is `placeImpl?`
+(`place?_eq_placeImpl?`). -/
+@[expose] noncomputable def place? (a : NDArray α) (mask : NDArray Bool) (vals : NDArray α) :
     Option (NDArray α) :=
   if mask.toArray.size ≠ a.toArray.size then none
   else
@@ -93,6 +74,64 @@ for a nonempty selection. -/
     if !ps.isEmpty && vals.toArray.size = 0 then none
     else some (ofArray a.shape (writeCyclic a.toArray ps vals.toArray)
       (by rw [size_writeCyclic, size_toArray]))
+
+/-- The code of `put?` computes `put?`. -/
+@[csimp] theorem put?_eq_putImpl? : @put? = @putImpl? := by
+  funext α _ a ind v mode
+  unfold put? putImpl?
+  simp only [size_toArray]
+  split
+  · rfl
+  split
+  · rfl
+  by_cases hv : v.shape.size = 0
+  · simp only [hv, ↓reduceIte, ↓reduceDIte]
+  · simp only [hv, ↓reduceIte, ↓reduceDIte]
+    have e := Storage.putLoop_map mode a.shape.size v.buf ind 0 0 (by rw [v.size_buf]; lia)
+      (by simp) a.buf a.size_buf
+    revert e
+    generalize Storage.putLoop mode a.shape.size v.buf ind 0 (by rw [v.size_buf]; lia) a.buf
+      a.size_buf = o
+    cases ind.mapM (putPosition mode a.shape.size) with
+    | none => cases o <;> simp
+    | some ps =>
+      cases o with
+      | none => simp
+      | some c =>
+        simp only [Option.map_some, Option.some.injEq]
+        intro e
+        refine ext_iff'.2 ⟨rfl, ?_⟩
+        rw [toArray_ofArray, writeCyclic_eq_writeCyclicFrom]
+        exact e.symm
+
+/-- The code of `place?` computes `place?`. -/
+@[csimp] theorem place?_eq_placeImpl? : @place? = @placeImpl? := by
+  funext α _ a mask vals
+  unfold place? placeImpl?
+  simp only [size_toArray]
+  by_cases hm : mask.shape.size = a.shape.size
+  · have hmb : Storage.size mask.buf = mask.shape.size := mask.size_buf
+    have hps := Storage.anyTrue_eq mask.buf
+    rw [hmb, hm] at hps
+    simp only [hm, ne_eq, not_true_eq_false, ↓reduceIte, ↓reduceDIte]
+    by_cases hv : vals.shape.size = 0
+    · simp only [hv, ↓reduceDIte, decide_true, Bool.and_true]
+      rw [show Storage.anyTrue mask.buf = !(List.filter (fun p => mask.toArray.getD p false)
+        (List.range a.shape.size)).isEmpty from hps]
+      split
+      · rfl
+      · congr 1
+        refine ext_iff'.2 ⟨rfl, ?_⟩
+        rw [toArray_ofArray, writeCyclic_eq_writeCyclicFrom,
+          writeCyclicFrom_of_size_eq_zero _ _ _ _ (by rw [size_toArray, hv])]
+    · simp only [hv, ↓reduceDIte, decide_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      congr 1
+      refine ext_iff'.2 ⟨rfl, ?_⟩
+      rw [toArray_ofArray, writeCyclic_eq_writeCyclicFrom]
+      show _ = Storage.toArray (Storage.placeLoop ..)
+      rw [Storage.toArray_placeLoop (k := 0) (hk := by simp), Nat.sub_zero, ← List.range_eq_range']
+      rfl
+  · simp [hm]
 
 end NDArray
 
