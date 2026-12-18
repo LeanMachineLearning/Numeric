@@ -57,6 +57,19 @@ def writeHist {β : Type} [Storage β] [HasDType β] (out : Out) (r : NDArray β
   (out.part 1).save r.2
   return 0
 
+/-- `digitize` on two arrays of the data type `α` (`none` for another data type). A top-level
+function, which the compiler specializes for each data type: a local function taking the instances
+would be compiled once, generically (a `digitize` 15 times slower). -/
+def digitizeAs (α : Type) [Storage α] [HasDType α] [SortOrder α] [AsType α Float] (out : Out)
+    (a b : AnyNDArray) (right : String) : Option (IO UInt32) := do
+  let x ← HasDType.ofAny? (α := α) a
+  let bins ← HasDType.ofAny? (α := α) b
+  return do
+    let some right := parseBool right | reject s!"bad flag {right}"
+    match x.digitize? bins right with
+    | some r => write out (toInt64 r)
+    | none => reject "bins must be 1-dimensional and monotonic"
+
 /-- The outer edges of `histogram` on an array of `float64` or integers. -/
 def histOuter (a : AnyNDArray) (range : Option (Float × Float)) :
     Option (List Float × (Float × Float × Float)) :=
@@ -126,19 +139,14 @@ def ops : List Op := [
     | _, _ => reject "expected two inputs and minlength"⟩,
   ⟨"digitize", 2, fun out ins args => match ins, args with
     | [a, b], [right] =>
-      let go (α : Type) [Storage α] [HasDType α] [SortOrder α] [AsType α Float] :
-          Option (IO UInt32) := do
-        let x ← HasDType.ofAny? (α := α) a
-        let bins ← HasDType.ofAny? (α := α) b
-        return do
-          let some right := parseBool right | reject s!"bad flag {right}"
-          match x.digitize? bins right with
-          | some r => write out (toInt64 r)
-          | none => reject "bins must be 1-dimensional and monotonic"
       let r := match a.dtype with
-        | .bool => go Bool | .int8 => go Int8 | .int16 => go Int16 | .int32 => go Int32
-        | .int64 => go Int64 | .uint8 => go UInt8 | .uint16 => go UInt16 | .uint32 => go UInt32
-        | .uint64 => go UInt64 | .float32 => go Float32 | .float64 => go Float | _ => none
+        | .bool => digitizeAs Bool out a b right | .int8 => digitizeAs Int8 out a b right
+        | .int16 => digitizeAs Int16 out a b right | .int32 => digitizeAs Int32 out a b right
+        | .int64 => digitizeAs Int64 out a b right | .uint8 => digitizeAs UInt8 out a b right
+        | .uint16 => digitizeAs UInt16 out a b right | .uint32 => digitizeAs UInt32 out a b right
+        | .uint64 => digitizeAs UInt64 out a b right
+        | .float32 => digitizeAs Float32 out a b right
+        | .float64 => digitizeAs Float out a b right | _ => none
       r.getD (reject "expected two arrays of the same real data type")
     | _, _ => reject "expected two inputs and right"⟩]
 

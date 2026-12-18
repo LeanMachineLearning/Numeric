@@ -105,24 +105,29 @@ macro "cli_quantileOp " name:term:max f:term : term => `((
       | none => reject "invalid quantile or axes, or no entries"
     | _, _ => reject "expected one input and the arguments q, axes and keepdims"⟩ : Op))
 
+/-- The type of the function of `cli_medianOp`. -/
+abbrev MedianFn :=
+  {α β : Type} → [Storage α] → [SortOrder α] → [Storage β] → [MedianOps α β] →
+    NDArray α → Option (List Int) → Bool → Option (NDArray β)
+
+/-- A median operation: arguments `axes` and `keepdims`. A macro, so that `f` is compiled for each
+data type (see `withNum`). -/
+macro "cli_medianOp " name:term:max f:term : term => `((
+  ⟨$name, 1, fun out ins args => match ins, args with
+    | [a], [axesArg, keepdims] => withMedian a fun {α β} _ _ _ _ _ (x : NDArray α) => do
+      let some axes := parseAxes axesArg | reject s!"bad axes {axesArg}"
+      let some keepdims := parseBool keepdims | reject s!"bad flag {keepdims}"
+      -- The message shows the argument as given: interpolating the parsed axes would specialize
+      -- this continuation on their `ToString` instances first, and so not on the data type.
+      match ((show MedianFn from $f) x axes keepdims : Option (NDArray β)) with
+      | some r => write out r
+      | none => reject s!"invalid axes {axesArg}"
+    | _, _ => reject "expected one input and the arguments axes and keepdims"⟩ : Op))
+
 /-- The operations of `Numeric.NDArray.Quantile`. -/
 def ops : List Op := [
-  ⟨"median", 1, fun out ins args => match ins, args with
-    | [a], [axes, keepdims] => withMedian a fun {α β} _ _ _ _ _ (x : NDArray α) => do
-      let some axes := parseAxes axes | reject s!"bad axes {axes}"
-      let some keepdims := parseBool keepdims | reject s!"bad flag {keepdims}"
-      match (x.median? axes keepdims : Option (NDArray β)) with
-      | some r => write out r
-      | none => reject s!"invalid axes {axes}"
-    | _, _ => reject "expected one input and the arguments axes and keepdims"⟩,
-  ⟨"nanmedian", 1, fun out ins args => match ins, args with
-    | [a], [axes, keepdims] => withMedian a fun {α β} _ _ _ _ _ (x : NDArray α) => do
-      let some axes := parseAxes axes | reject s!"bad axes {axes}"
-      let some keepdims := parseBool keepdims | reject s!"bad flag {keepdims}"
-      match (x.nanmedian? axes keepdims : Option (NDArray β)) with
-      | some r => write out r
-      | none => reject s!"invalid axes {axes}"
-    | _, _ => reject "expected one input and the arguments axes and keepdims"⟩,
+  cli_medianOp "median" fun x axes keepdims => x.median? axes keepdims,
+  cli_medianOp "nanmedian" fun x axes keepdims => x.nanmedian? axes keepdims,
   cli_quantileOp "quantile" fun x q axes keepdims => x.quantile? q axes keepdims,
   cli_quantileOp "percentile" fun x q axes keepdims => x.percentile? q axes keepdims,
   cli_quantileOp "nanquantile" fun x q axes keepdims => x.nanquantile? q axes keepdims,
