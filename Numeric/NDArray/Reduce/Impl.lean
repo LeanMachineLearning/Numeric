@@ -81,6 +81,32 @@ and the buffer of `a` is read in order (`reduceBlockWith`), from the first slice
           (Storage.ofFn _ fun _ => init) (Storage.size_ofFn _ _) fun _ _ acc x => f acc x
     else a.reduceImpl (·.foldFirst f init) m hm keepdims
 
+/-- `reduceFoldFirstImpl`, given a test `skip acc x` that `f acc x = acc` and a test `stop acc` that
+`f acc x = acc` for every `x` (`reduceFoldFirstUntilImpl_eq`): along contiguous fibers (all the
+axes, or a block of axes followed by axes of length `1` only), each fiber is folded by
+`Storage.foldFirstUntilRange`, which skips the runs of entries that leave the running value
+unchanged and stops once `stop` holds. The other reductions are those of `reduceFoldFirstImpl`. -/
+@[specialize] def reduceFoldFirstUntilImpl (f : α → α → α) (skip : α → α → Bool)
+    (stop : α → Bool) (init : α) (a : NDArray α) (m : List Bool) (hm : m.length = a.ndim)
+    (keepdims : Bool := false) : NDArray α :=
+  if m.all id && !keepdims then
+    scalar (Storage.foldFirstUntilRange f skip stop init a.buf 0 (Storage.size a.buf) (by lia))
+  else
+    let pc := maskBlock m
+    if hb : m = blockMask pc.1 pc.2 (m.length - pc.1 - pc.2) then
+      if h1 : blockInner a.shape pc.1 pc.2 = 1 then
+        { shape := reduceShape m a.shape keepdims
+          buf := Storage.ofFn (blockOuter a.shape pc.1) fun o =>
+            Storage.foldFirstUntilRange f skip stop init a.buf (o * blockMid a.shape pc.1 pc.2)
+              (blockMid a.shape pc.1 pc.2) (by
+                have := Nat.mul_add_le_mul_of_lt (n := blockMid a.shape pc.1 pc.2) o.2
+                rw [a.size_buf, size_eq_block a.shape pc.1 pc.2, h1, Nat.mul_one]
+                exact this)
+          size_buf := by
+            rw [Storage.size_ofFn, size_reduceShape_block hm hb keepdims, h1, Nat.mul_one] }
+      else a.reduceFoldFirstImpl f init m hm keepdims
+    else a.reduceFoldFirstImpl f init m hm keepdims
+
 /-! ### Kernels of the sums
 
 The code of the sums of `Numeric.NDArray.Sum` reduces with `reduceRuns`, which does not build the

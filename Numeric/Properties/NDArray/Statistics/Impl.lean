@@ -44,11 +44,13 @@ section ArgMaxMin
 variable [LT α] [DecidableLT α] [BEq α]
 
 omit [LT α] [DecidableLT α] [BEq α] in
-/-- `reduceArgBlock` is the reduction with `argBestList better`. -/
-theorem reduceArgBlock_eq (better : α → α → Bool) (a : NDArray α) (m : List Bool)
+/-- `reduceArgBlock` is the reduction with `argBestList better`, when no entry is better than an
+entry `x` with `stop x`. -/
+theorem reduceArgBlock_eq (better : α → α → Bool) (stop : α → Bool)
+    (hstop : ∀ x y, stop x = true → better y x = false) (a : NDArray α) (m : List Bool)
     (hm : m.length = a.ndim) (keepdims : Bool) (p c : Nat) (hb : m = blockMask p c (m.length - p - c))
     (h1 : blockInner a.shape p c = 1) (hn : 0 < blockMid a.shape p c) :
-    a.reduceArgBlock better m hm keepdims p c hb h1 hn =
+    a.reduceArgBlock better stop m hm keepdims p c hb h1 hn =
       a.reduce (argBestList better ·.toList) m hm keepdims := by
   apply NDArray.ext (by simp [reduceArgBlock])
   intro j hj1 hj2
@@ -58,7 +60,7 @@ theorem reduceArgBlock_eq (better : α → α → Bool) (a : NDArray α) (m : Li
   rw [h1, Nat.mod_one] at hmod
   rw [getElem_reduce, getElem_eq_toArray]
   simp only [reduceArgBlock, toArray, Storage.toArray_ofFn, Array.getElem_ofFn,
-    Storage.argRange_eq]
+    Storage.argRange_eq better stop hstop]
   congr 1
   have hk := inBounds_reduceKept hj
   have hX : ∀ {x y : Nat} (hxy : x = y) (hx : x < (Storage.toArray a.buf).size),

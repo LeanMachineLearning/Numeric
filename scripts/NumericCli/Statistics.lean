@@ -34,30 +34,42 @@ def op1 (name : String) (run : AnyNDArray → List String → Result) : Op :=
     | [a] => finish out (run a args)
     | _ => reject "expected one input"⟩
 
-/-- `max` or `min`: arguments `axes` and `keepdims`. -/
-macro "cli_maxMin " name:term:max f:term : term =>
+/-- `max` or `min`: arguments `axes` and `keepdims`. On booleans, `fb` computes it, stopping as
+soon as the result is known. -/
+macro "cli_maxMin " name:term:max f:term:max fb:term : term =>
   `((
   op1 $name fun a args => match args with
     | [axes, keepdims] => do
       let some axes := parseAxes axes | .error s!"bad axes {axes}"
-      withAny a fun x =>
-        match ($f : {α : Type} → [CliAny α] → NDArray α → Option (List Int) → Bool → Option (NDArray α)) x axes
-          (keepdims == "true") with
+      let res : {α : Type} → [Storage α] → [HasDType α] → Option (NDArray α) → Result := fun
         | some r => ok r
         | none => .error "invalid axes, or zero-size array to a reduction without identity"
+      if a.dtype == .bool then
+        res (($fb : NDArray Bool → Option (List Int) → Bool → Option (NDArray Bool)) (← cast Bool a)
+          axes (keepdims == "true"))
+      else
+        withAny a fun x =>
+          res (($f : {α : Type} → [CliAny α] → NDArray α → Option (List Int) → Bool → Option (NDArray α)) x
+            axes (keepdims == "true"))
     | _ => .error "expected the arguments axes and keepdims" : Op))
 
-/-- `argmax` or `argmin`: arguments `axis` and `keepdims`. The positions are written as `int64`. -/
-macro "cli_argMaxMin " name:term:max f:term : term =>
+/-- `argmax` or `argmin`: arguments `axis` and `keepdims`. The positions are written as `int64`.
+On booleans, `fb` computes it, stopping as soon as the result is known. -/
+macro "cli_argMaxMin " name:term:max f:term:max fb:term : term =>
   `((
   op1 $name fun a args => match args with
     | [axis, keepdims] => do
       let some axis := parseAxis? axis | .error s!"bad axis {axis}"
-      withAny a fun x =>
-        match ($f : {α : Type} → [CliAny α] → NDArray α → Option Int → Bool → Option (NDArray Nat)) x axis
-          (keepdims == "true") with
+      let res : Option (NDArray Nat) → Result := fun
         | some r => ok (r.map Int64.ofNat)
         | none => .error "invalid axis, or empty sequence"
+      if a.dtype == .bool then
+        res (($fb : NDArray Bool → Option Int → Bool → Option (NDArray Nat)) (← cast Bool a) axis
+          (keepdims == "true"))
+      else
+        withAny a fun x =>
+          res (($f : {α : Type} → [CliAny α] → NDArray α → Option Int → Bool → Option (NDArray Nat)) x
+            axis (keepdims == "true"))
     | _ => .error "expected the arguments axis and keepdims" : Op))
 
 /-- Runs `k` on a real floating-point input, or on an `int64` input converted to `float64`, as
@@ -93,10 +105,22 @@ macro "cli_cumulative " name:term:max f:term:max init:term : term =>
 
 /-- The statistical operations. -/
 def ops : List Op := [
-  cli_maxMin "max" fun x axes keepdims => x.max? axes keepdims,
-  cli_maxMin "min" fun x axes keepdims => x.min? axes keepdims,
-  cli_argMaxMin "argmax" fun x axis keepdims => x.argmax? axis keepdims,
-  cli_argMaxMin "argmin" fun x axis keepdims => x.argmin? axis keepdims,
+  -- On booleans, `max` stops at the first `true` entry of a fiber and `min` at the first `false`
+  -- one, as NumPy does: `max?` and `min?` with the early exit of `reduceFoldFirstUntil?`.
+  cli_maxMin "max" (fun x axes keepdims => x.max? axes keepdims)
+    fun x axes keepdims => x.reduceFoldFirstUntil? Scalar.maximum (fun acc y => decide (y < acc)) id
+      (fun acc y h => by simp only [Scalar.maximum, h, Bool.true_or, ↓reduceIte]) (by decide)
+      default axes keepdims,
+  cli_maxMin "min" (fun x axes keepdims => x.min? axes keepdims)
+    fun x axes keepdims => x.reduceFoldFirstUntil? Scalar.minimum (fun acc y => decide (acc < y)) (! ·)
+      (fun acc y h => by simp only [Scalar.minimum, h, Bool.true_or, ↓reduceIte]) (by decide)
+      default axes keepdims,
+  -- On booleans, `argmax` stops at the first `true` entry and `argmin` at the first `false` one:
+  -- `argmax?` and `argmin?` with the early exit of `reduceArgBestUntil?`.
+  cli_argMaxMin "argmax" (fun x axis keepdims => x.argmax? axis keepdims)
+    fun x axis keepdims => x.reduceArgBestUntil? Scalar.argmaxBetter id (by decide) axis keepdims,
+  cli_argMaxMin "argmin" (fun x axis keepdims => x.argmin? axis keepdims)
+    fun x axis keepdims => x.reduceArgBestUntil? Scalar.argminBetter (! ·) (by decide) axis keepdims,
   op1 "mean" fun a args => match args with
     | [axes, keepdims] => do
       let some axes := parseAxes axes | .error s!"bad axes {axes}"

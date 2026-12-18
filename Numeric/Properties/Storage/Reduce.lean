@@ -18,7 +18,11 @@ public import Numeric.Properties.Storage
   `r0, …, r0 + cnt - 1` of block `o`.
 * `Storage.toArray_scanBlock`: `Storage.scanBlock` folds the columns of the blocks of rows
   (`Storage.scanEntry`).
-* `Storage.argRange_eq`: `Storage.argRange` is `argBestList` of the range, and
+* `Storage.foldFirstUntilRange_eq`: `Storage.foldFirstUntilRange` is `foldFirstList` of the range,
+  when the entries it skips and the values where it stops leave the running value unchanged
+  (`Storage.foldUntilLoop_eq_uloop`, with `Storage.eq_skipRun` and `Storage.skipRun_found`).
+* `Storage.argRange_eq`: `Storage.argRange` is `argBestList` of the range
+  (`Storage.argUntilLoop_eq_argLoop`), and
   `Storage.argStride_eq`: `Storage.argStride` is `argBestList` of the entries at the positions
   `lo, lo + s, …`.
 -/
@@ -767,6 +771,275 @@ theorem toArray_scanBlock (f : α → α → α) (outer L inner tStart : Nat) (h
   funext q
   simp only [q.2, ↓reduceIte]
 
+/-! ### Runs of entries -/
+
+/-- A function of the positions that takes the same value at an entry that `skip` accepts and at
+the next position takes the same value at `skipRun1`. -/
+theorem eq_skipRun1 {γ : Sort w} (G : USize → γ) (skip : α → Bool) (b : Buf α) (pEnd : USize)
+    (hEnd : pEnd.toNat ≤ size b)
+    (hG : ∀ p q : USize, (hp : p.toNat < pEnd.toNat) → q.toNat = p.toNat + 1 →
+      skip (get b p.toNat (by lia)) = true → G p = G q) :
+    ∀ (k : Nat) (p : USize), p.toNat + k = pEnd.toNat → G (skipRun1 skip b pEnd hEnd p) = G p
+  | 0, p, hk => by
+    rw [skipRun1]
+    have h : ¬ p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte]
+  | k + 1, p, hk => by
+    rw [skipRun1]
+    have h : p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    have hp1 : (p + 1).toNat = p.toNat + 1 :=
+      USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)
+    simp only [h, ↓reduceDIte]
+    split
+    · rename_i hs
+      rw [eq_skipRun1 G skip b pEnd hEnd hG k (p + 1) (by lia),
+        hG p (p + 1) (by lia) hp1 (by rwa [uget_eq] at hs)]
+    · rfl
+
+/-- The entry at `skipRun1`, if it is below `pEnd`, is rejected by `skip`. -/
+theorem skipRun1_found (skip : α → Bool) (b : Buf α) (pEnd : USize) (hEnd : pEnd.toNat ≤ size b) :
+    ∀ (k : Nat) (p : USize), p.toNat + k = pEnd.toNat → ∀ (i : Nat) (hi : i < size b),
+      (skipRun1 skip b pEnd hEnd p).toNat = i → i < pEnd.toNat → skip (get b i hi) = false
+  | 0, p, hk, i, hi, hq, hlt => by
+    rw [skipRun1] at hq
+    have h : ¬ p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte] at hq
+    lia
+  | k + 1, p, hk, i, hi, hq, hlt => by
+    rw [skipRun1] at hq
+    have h : p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    have hp1 : (p + 1).toNat = p.toNat + 1 :=
+      USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)
+    simp only [h, ↓reduceDIte] at hq
+    split at hq
+    · exact skipRun1_found skip b pEnd hEnd k (p + 1) (by lia) i hi hq hlt
+    · rename_i hs
+      subst hq
+      rw [uget_eq] at hs
+      simpa using hs
+
+/-- A function of the positions that takes the same value at an entry that `skip` accepts and at
+the next position takes the same value at `skipRun`. -/
+theorem eq_skipRun {γ : Sort w} (G : USize → γ) (skip : α → Bool) (b : Buf α) (pEnd : USize)
+    (hEnd : pEnd.toNat ≤ size b)
+    (hG : ∀ p q : USize, (hp : p.toNat < pEnd.toNat) → q.toNat = p.toNat + 1 →
+      skip (get b p.toNat (by lia)) = true → G p = G q) :
+    ∀ (k : Nat) (p : USize) (hp : p.toNat ≤ pEnd.toNat), p.toNat + k = pEnd.toNat →
+      G (skipRun skip b pEnd hEnd p hp) = G p := by
+  intro k
+  induction k using Nat.strongRecOn with
+  | _ k ih =>
+    intro p hp hk
+    rw [skipRun]
+    split
+    · rename_i h
+      have h' := USize.le_iff_toNat_le.1 h
+      rw [USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.2 hp)] at h'
+      simp only [USize.reduceToNat] at h'
+      have := pEnd.toNat_lt_size
+      have e : ∀ c : USize, c.toNat ≤ 4 → (p + c).toNat = p.toNat + c.toNat := fun c hc => by
+        rw [USize.toNat_add_of_lt (by lia)]
+      have e1 := e 1 (by simp)
+      have e2 := e 2 (by simp)
+      have e3 := e 3 (by simp)
+      have e4 := e 4 (by simp)
+      simp only [USize.reduceToNat] at e1 e2 e3 e4
+      dsimp only
+      split
+      · rename_i hs
+        simp only [strictAnd, Bool.and_eq_true, uget_eq] at hs
+        obtain ⟨⟨h0, h1⟩, h2, h3⟩ := hs
+        rw [ih (k - 4) (by lia) (p + 4) (by rw [e4]; lia) (by rw [e4]; lia),
+          hG p (p + 1) (by lia) e1 h0,
+          hG (p + 1) (p + 2) (by rw [e1]; lia) (by rw [e1, e2]) (by simpa only [e1] using h1),
+          hG (p + 2) (p + 3) (by rw [e2]; lia) (by rw [e2, e3]) (by simpa only [e2] using h2),
+          hG (p + 3) (p + 4) (by rw [e3]; lia) (by rw [e3, e4]) (by simpa only [e3] using h3)]
+      · exact eq_skipRun1 G skip b pEnd hEnd hG k p hk
+    · exact eq_skipRun1 G skip b pEnd hEnd hG k p hk
+
+/-- The entry at `skipRun`, if it is below `pEnd`, is rejected by `skip`. -/
+theorem skipRun_found (skip : α → Bool) (b : Buf α) (pEnd : USize) (hEnd : pEnd.toNat ≤ size b) :
+    ∀ (k : Nat) (p : USize) (hp : p.toNat ≤ pEnd.toNat), p.toNat + k = pEnd.toNat →
+      ∀ (i : Nat) (hi : i < size b), (skipRun skip b pEnd hEnd p hp).toNat = i → i < pEnd.toNat →
+        skip (get b i hi) = false := by
+  intro k
+  induction k using Nat.strongRecOn with
+  | _ k ih =>
+    intro p hp hk i hi hq hlt
+    rw [skipRun] at hq
+    split at hq
+    · rename_i h
+      have h' := USize.le_iff_toNat_le.1 h
+      rw [USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.2 hp)] at h'
+      simp only [USize.reduceToNat] at h'
+      have := pEnd.toNat_lt_size
+      have e4 : (p + 4).toNat = p.toNat + 4 := by
+        rw [USize.toNat_add_of_lt (by simp only [USize.reduceToNat]; lia)]
+        simp only [USize.reduceToNat]
+      dsimp only at hq
+      split at hq
+      · exact ih (k - 4) (by lia) (p + 4) (by rw [e4]; lia) (by rw [e4]; lia) i hi hq hlt
+      · exact skipRun1_found skip b pEnd hEnd k p hk i hi hq hlt
+    · exact skipRun1_found skip b pEnd hEnd k p hk i hi hq hlt
+
+/-! ### Folds with runs of unchanged entries -/
+
+/-- `uloop` from a value that no step changes returns it. -/
+theorem uloop_eq_self {β : Type v} (n : Nat) (nU : USize) (hnU : nU.toNat = n)
+    (f : (i : Nat) → i < n → β → β) (acc : β) (hf : ∀ i hi, f i hi acc = acc) :
+    ∀ (k : Nat) (i : USize), i.toNat + k = n → uloop n nU hnU f i acc = acc
+  | 0, i, hk => by
+    rw [uloop]
+    have h : ¬ i < nU := by rw [USize.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte]
+  | k + 1, i, hk => by
+    rw [uloop]
+    have h : i < nU := by rw [USize.lt_iff_toNat_lt]; lia
+    have hi1 : (i + 1).toNat = i.toNat + 1 :=
+      USize.toNat_add_one_of_lt (by have := nU.toNat_lt_size; lia)
+    simp only [h, ↓reduceDIte, hf]
+    exact uloop_eq_self n nU hnU f acc hf k (i + 1) (by lia)
+
+/-- `foldUntilLoop` is the fold of `f` over the positions `p, …, pEnd - 1` (`uloop`), when `f`
+leaves `acc` unchanged on the entries `x` with `skip acc x`, and on every entry once `stop acc`. -/
+theorem foldUntilLoop_eq_uloop {δ : Type w} (f : δ → α → δ) (skip : δ → α → Bool)
+    (stop : δ → Bool) (hskip : ∀ acc x, skip acc x = true → f acc x = acc)
+    (hstop : ∀ acc x, stop acc = true → f acc x = acc) (b : Buf α) (pEnd : USize)
+    (hEnd : pEnd.toNat ≤ size b) :
+    ∀ (k : Nat) (p : USize) (hp : p.toNat ≤ pEnd.toNat) (acc : δ), p.toNat + k = pEnd.toNat →
+      foldUntilLoop f skip stop b pEnd hEnd p hp acc =
+        uloop pEnd.toNat pEnd rfl (fun i hi acc => f acc (get b i (by lia))) p acc := by
+  intro k
+  induction k using Nat.strongRecOn with
+  | _ k ih =>
+    intro p hp acc hk
+    rw [foldUntilLoop]
+    split
+    · rename_i hs
+      rw [uloop_eq_self _ _ _ _ acc (fun i hi => hstop acc _ hs) k p hk]
+    · have hq := skipRun_bounds (skip acc) b pEnd hEnd k p hp hk
+      have hG := eq_skipRun (fun q => uloop pEnd.toNat pEnd rfl
+          (fun i hi acc => f acc (get b i (by lia))) q acc) (skip acc) b pEnd hEnd
+        (fun p q hp hq hs => by
+          rw [uloop]
+          have h : p < pEnd := by rw [USize.lt_iff_toNat_lt]; exact hp
+          have hq' : q = p + 1 := by
+            apply USize.toNat_inj.1
+            rw [hq, USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
+          simp only [h, ↓reduceDIte, hskip acc _ hs, hq']) k p hp hk
+      rw [← hG]
+      split
+      · rename_i h
+        have hq' := USize.lt_iff_toNat_lt.1 h
+        have hq1 : (skipRun (skip acc) b pEnd hEnd p hp + 1).toNat =
+            (skipRun (skip acc) b pEnd hEnd p hp).toNat + 1 :=
+          USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)
+        rw [ih (pEnd.toNat - ((skipRun (skip acc) b pEnd hEnd p hp).toNat + 1)) (by lia) _ _ _
+          (by lia)]
+        conv => rhs; rw [uloop]
+        simp only [h, ↓reduceDIte, uget_eq]
+      · rename_i h
+        rw [uloop]
+        simp only [h, ↓reduceDIte]
+
+/-- `foldFirstUntilRange` folds the range from its first entry: `foldFirstList` of its entries. -/
+theorem foldFirstUntilRange_eq (f : α → α → α) (skip : α → α → Bool) (stop : α → Bool)
+    (hskip : ∀ acc x, skip acc x = true → f acc x = acc)
+    (hstop : ∀ acc x, stop acc = true → f acc x = acc) (init : α) (b : Buf α) (lo len : Nat)
+    (h : lo + len ≤ size b) :
+    foldFirstUntilRange f skip stop init b lo len h =
+      foldFirstList f init (List.ofFn fun r : Fin len => (toArray b)[lo + r]'(by
+        rw [← size_eq]; lia)) := by
+  unfold foldFirstUntilRange
+  split
+  · rename_i hlen
+    obtain ⟨n, rfl⟩ : ∃ n, len = n + 1 := ⟨len - 1, by lia⟩
+    simp only [List.ofFn_succ, foldFirstList, Fin.val_zero, Nat.add_zero, Fin.val_succ]
+    rw [List.foldl_ofFn_eq_fold]
+    split
+    · rename_i hs
+      have hlo1 : (lo + 1).toUSize.toNat = lo + 1 := USize.toNat_ofNat_of_lt' (by lia)
+      have hend : (lo + (n + 1)).toUSize.toNat = lo + (n + 1) := USize.toNat_ofNat_of_lt' hs
+      rw [foldUntilLoop_eq_uloop f skip stop hskip hstop b _ _ n _ _ _ (by rw [hlo1, hend]; lia)]
+      rw [uloop_eq_fold _ _ _ _ n _ _ (by rw [hlo1, hend]; lia)]
+      simp only [get_eq', hlo1]
+      congr 1
+      funext r hr acc
+      congr 2
+      lia
+    · simp only [get_eq']
+      congr 1
+      funext r hr acc
+      congr 2
+      lia
+  · rename_i hlen
+    obtain rfl : len = 0 := by lia
+    rfl
+
+/-! ### Positions of the best entries -/
+
+/-- `argLoop` from a best entry than which no entry is better returns its position. -/
+theorem argLoop_eq_of_forall (better : α → α → Bool) (b : Buf α) (pEnd : USize)
+    (hEnd : pEnd.toNat ≤ size b) (bp : USize) (best : α) (hb : ∀ y, better y best = false) :
+    ∀ (k : Nat) (p : USize), p.toNat + k = pEnd.toNat → argLoop better b pEnd hEnd p bp best = bp
+  | 0, p, hk => by
+    rw [argLoop]
+    have h : ¬ p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte]
+  | k + 1, p, hk => by
+    rw [argLoop]
+    have h : p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    have hp1 : (p + 1).toNat = p.toNat + 1 :=
+      USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)
+    simp only [h, ↓reduceDIte, hb, Bool.false_eq_true, ↓reduceIte]
+    exact argLoop_eq_of_forall better b pEnd hEnd bp best hb k (p + 1) (by lia)
+
+/-- `argUntilLoop` computes `argLoop`, when no entry is better than an entry `x` with `stop x`. -/
+theorem argUntilLoop_eq_argLoop (better : α → α → Bool) (stop : α → Bool)
+    (hstop : ∀ x y, stop x = true → better y x = false) (b : Buf α) (pEnd : USize)
+    (hEnd : pEnd.toNat ≤ size b) :
+    ∀ (k : Nat) (p : USize) (hp : p.toNat ≤ pEnd.toNat) (bp : USize) (best : α),
+      p.toNat + k = pEnd.toNat →
+        argUntilLoop better stop b pEnd hEnd p hp bp best = argLoop better b pEnd hEnd p bp best := by
+  intro k
+  induction k using Nat.strongRecOn with
+  | _ k ih =>
+    intro p hp bp best hk
+    rw [argUntilLoop]
+    have hq := skipRun_bounds (fun x => !better x best) b pEnd hEnd k p hp hk
+    have hG := eq_skipRun (fun q => argLoop better b pEnd hEnd q bp best)
+      (fun x => !better x best) b pEnd hEnd
+      (fun p q hp hq hs => by
+        rw [argLoop]
+        have h : p < pEnd := by rw [USize.lt_iff_toNat_lt]; exact hp
+        have hq' : q = p + 1 := by
+          apply USize.toNat_inj.1
+          rw [hq, USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
+        simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at hs
+        simp only [h, ↓reduceDIte, hs, Bool.false_eq_true, ↓reduceIte, hq']) k p hp hk
+    have hf := skipRun_found (fun x => !better x best) b pEnd hEnd k p hp hk
+    rw [← hG]
+    split
+    · rename_i h
+      have hq' := USize.lt_iff_toNat_lt.1 h
+      have hq1 : (skipRun (fun x => !better x best) b pEnd hEnd p hp + 1).toNat =
+          (skipRun (fun x => !better x best) b pEnd hEnd p hp).toNat + 1 :=
+        USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)
+      have hb := hf _ (by lia) rfl hq'
+      simp only [Bool.not_eq_eq_eq_not, Bool.not_false] at hb
+      conv => rhs; rw [argLoop]
+      simp only [h, ↓reduceDIte, hb, ↓reduceIte, uget_eq]
+      split
+      · rename_i hs
+        rw [argLoop_eq_of_forall better b pEnd hEnd _ _ (fun y => hstop _ y hs)
+          (pEnd.toNat - ((skipRun (fun x => !better x best) b pEnd hEnd p hp).toNat + 1)) _
+          (by lia)]
+      · exact ih (pEnd.toNat - ((skipRun (fun x => !better x best) b pEnd hEnd p hp).toNat + 1))
+          (by lia) _ _ _ _ (by lia)
+    · rename_i h
+      rw [argLoop]
+      simp only [h, ↓reduceDIte]
+
 omit [Storage α] in
 theorem foldl_argBestStep_shift (better : α → α → Bool) :
     ∀ (xs : List α) (i j c : Nat) (x : α),
@@ -812,9 +1085,10 @@ theorem argLoop_eq_foldl (better : α → α → Bool) (b : Buf α) (pEnd : USiz
       congr 1
       lia
 
-theorem argRange_eq (better : α → α → Bool) (b : Buf α) (lo len : Nat) (h : lo + len ≤ size b)
-    (hlen : 0 < len) :
-    argRange better b lo len h hlen =
+theorem argRange_eq (better : α → α → Bool) (stop : α → Bool)
+    (hstop : ∀ x y, stop x = true → better y x = false) (b : Buf α) (lo len : Nat)
+    (h : lo + len ≤ size b) (hlen : 0 < len) :
+    argRange better stop b lo len h hlen =
       argBestList better (List.ofFn fun r : Fin len => (toArray b)[lo + r]'(by
         rw [← size_eq]; lia)) := by
   obtain ⟨n, rfl⟩ : ∃ n, len = n + 1 := ⟨len - 1, by lia⟩
@@ -823,21 +1097,32 @@ theorem argRange_eq (better : α → α → Bool) (b : Buf α) (lo len : Nat) (h
   · rename_i hs
     have hlo : lo.toUSize.toNat = lo := USize.toNat_ofNat_of_lt' (by lia)
     have hlo1 : (lo + 1).toUSize.toNat = lo + 1 := USize.toNat_ofNat_of_lt' (by lia)
-    rw [argLoop_eq_foldl better b _ _ n _ _ _ (by rw [hlo1, USize.toNat_ofNat_of_lt' hs]; lia)]
-    simp only [List.ofFn_succ, argBestList, Fin.val_zero, Nat.add_zero, Fin.val_succ, hlo, hlo1,
-      get_eq']
-    have e := foldl_argBestStep_shift better
-      (List.ofFn fun r : Fin n => (toArray b)[lo + (r.1 + 1)]'(by rw [← size_eq]; lia)) 0 1 lo
-      ((toArray b)[lo]'(by rw [← size_eq]; lia))
-    rw [Nat.zero_add, Nat.add_comm 1 lo] at e
-    have e2 : (List.ofFn fun r : Fin n => (toArray b)[lo + 1 + r.1]'(by rw [← size_eq]; lia)) =
-        List.ofFn fun r : Fin n => (toArray b)[lo + (r.1 + 1)]'(by rw [← size_eq]; lia) := by
-      congr 1
-      funext r
-      congr 1
+    have hend : (lo + (n + 1)).toUSize.toNat = lo + (n + 1) := USize.toNat_ofNat_of_lt' hs
+    have hl : argBestList better (List.ofFn fun r : Fin (n + 1) => (toArray b)[lo + r]'(by
+        rw [← size_eq]; lia)) = (argLoop better b (lo + (n + 1)).toUSize
+          (by rw [hend]; exact h) (lo + 1).toUSize lo.toUSize (get b lo (by lia))).toNat - lo := by
+      rw [argLoop_eq_foldl better b _ _ n _ _ _ (by rw [hlo1, hend]; lia)]
+      simp only [List.ofFn_succ, argBestList, Fin.val_zero, Nat.add_zero, Fin.val_succ, hlo, hlo1,
+        get_eq']
+      have e := foldl_argBestStep_shift better
+        (List.ofFn fun r : Fin n => (toArray b)[lo + (r.1 + 1)]'(by rw [← size_eq]; lia)) 0 1 lo
+        ((toArray b)[lo]'(by rw [← size_eq]; lia))
+      rw [Nat.zero_add, Nat.add_comm 1 lo] at e
+      have e2 : (List.ofFn fun r : Fin n => (toArray b)[lo + 1 + r.1]'(by rw [← size_eq]; lia)) =
+          List.ofFn fun r : Fin n => (toArray b)[lo + (r.1 + 1)]'(by rw [← size_eq]; lia) := by
+        congr 1
+        funext r
+        congr 1
+        lia
+      rw [e2, e]
       lia
-    rw [e2, e]
-    lia
+    rw [hl]
+    split
+    · rename_i hst
+      rw [argLoop_eq_of_forall better b _ _ _ _ (fun y => hstop _ y hst) n _ (by rw [hlo1, hend]; lia),
+        hlo]
+      lia
+    · rw [argUntilLoop_eq_argLoop better stop hstop b _ _ n _ _ _ _ (by rw [hlo1, hend]; lia)]
   · simp only [get_eq']
 
 theorem argLoopStride_eq_foldl (better : α → α → Bool) (b : Buf α) (s pEnd : USize)

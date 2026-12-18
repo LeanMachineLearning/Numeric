@@ -49,8 +49,6 @@ def compositions : List Name := [
   -- without identity are NumPy's errors on empty fibers, not fast paths.
   ``Numeric.NDArray.reduceNonempty?,
   ``Numeric.NDArray.reduceFoldFirstNonempty?,
-  ``Numeric.NDArray.max?,
-  ``Numeric.NDArray.min?,
   ``Numeric.NDArray.max,
   ``Numeric.NDArray.min,
   ``Numeric.NDArray.reduceArg?,
@@ -103,9 +101,11 @@ def kernels : List Name := [
   ``Numeric.NDArray.reduceRuns,
   -- `reduceRuns`, `meanRunsBlock`.
   ``Numeric.NDArray.reduceRunsBlock,
-  -- `reduceArgBestImpl?`, along trailing axes.
+  -- `reduceFoldFirstUntilImpl?`, along contiguous fibers, else `reduceFoldFirstImpl`'s kernels.
+  ``Numeric.NDArray.reduceFoldFirstUntilImpl,
+  -- `reduceArgBestUntilImpl?`, along trailing axes.
   ``Numeric.NDArray.reduceArgBlock,
-  -- `reduceArgBestImpl?`, along other axes.
+  -- `reduceArgBestUntilImpl?`, along other axes.
   ``Numeric.NDArray.reduceArgStride,
   -- `varMaskImpl`.
   ``Numeric.NDArray.meanBlock,
