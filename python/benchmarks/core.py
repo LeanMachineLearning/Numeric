@@ -40,6 +40,9 @@ class Case:
     flops: float | None = None
     # Compare the results up to the sign of zeros (sums of products whose sign NumPy's BLAS fixes).
     signed_zeros: bool = True
+    # The relative tolerance of a `close` result, when the computation rounds differently from
+    # NumPy's (iterated kernels); by default 1e-12, and 1e-5 for 32-bit floats.
+    rtol: float | None = None
 
 
 @dataclasses.dataclass

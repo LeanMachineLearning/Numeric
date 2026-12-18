@@ -163,7 +163,7 @@ def same_bits(got, expected, signed_zeros):
     return np.array_equal(got, expected)
 
 
-def check(got, expected, signed_zeros=True):
+def check(got, expected, signed_zeros=True, rtol=None):
     """`exact` (same dtype, shape and bits, NaNs matching NaNs), `close` (same dtype and shape,
     entries within a relative 1e-6 for 32-bit floats and 1e-12 otherwise), or what differs."""
     if len(got) != len(expected):
@@ -176,11 +176,11 @@ def check(got, expected, signed_zeros=True):
             return f"differs: shape {g.shape} instead of {e.shape}"
         if same_bits(g, e, signed_zeros):
             continue
-        rtol = 1e-5 if g.dtype in (np.float32, np.complex64) else 1e-12
+        tol = rtol if rtol is not None else 1e-5 if g.dtype in (np.float32, np.complex64) else 1e-12
         # Entries near zero after cancellation are compared to the size of the result.
         fin = np.isfinite(e)
         scale = float(np.max(np.abs(e[fin]))) if e.dtype.kind in "fc" and fin.any() else 0.0
-        if g.dtype.kind in "fc" and np.allclose(g, e, rtol=rtol, atol=rtol * scale, equal_nan=True):
+        if g.dtype.kind in "fc" and np.allclose(g, e, rtol=tol, atol=tol * scale, equal_nan=True):
             status = "close"
             continue
         return "differs: entries"
@@ -236,7 +236,7 @@ def run_case(bench, n, params, budget_ms, timed=True):
                 record["check"] = f"accepted, but NumPy raises {record['numpy_raises']}"
                 record["lean"] = None
             else:
-                record["check"] = check(read_results(out_path), expected, case.signed_zeros)
+                record["check"] = check(read_results(out_path), expected, case.signed_zeros, case.rtol)
                 record["lean"] = summary(json.loads(out.strip().splitlines()[-1])) if timed else None
     record["numpy"] = (summary(time_numpy(case.numpy, budget_ms))
                        if timed and expected is not None else None)
