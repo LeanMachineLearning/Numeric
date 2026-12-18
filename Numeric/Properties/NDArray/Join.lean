@@ -8,6 +8,7 @@ module
 public import Numeric.ForLean.List
 public import Numeric.NDArray.Join
 import all Numeric.NDArray.Join
+import all Numeric.NDArray.Join.Impl
 public import Numeric.Properties.NDArray.Broadcast
 public import Numeric.Properties.NDArray.Reduce
 import all Numeric.NDArray.Affine
