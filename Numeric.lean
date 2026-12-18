@@ -18,6 +18,8 @@ public import Numeric.Storage.Matmul
 public import Numeric.NDArray.Basic.Defs
 public import Numeric.NDArray.Basic.Impl
 public import Numeric.NDArray.Basic
+public import Numeric.NDArray.Broadcast.Defs
+public import Numeric.NDArray.Broadcast.Impl
 public import Numeric.NDArray.Broadcast
 public import Numeric.NDArray.Manipulation
 public import Numeric.Storage.Reduce
@@ -86,6 +88,7 @@ public import Numeric.Properties.NDArray.Rearrange
 public import Numeric.Properties.NDArray.Assign
 public import Numeric.Properties.NDArray.Affine
 public import Numeric.Properties.NDArray.Basic
+public import Numeric.Properties.NDArray.Broadcast.Impl
 public import Numeric.Properties.NDArray.Broadcast
 public import Numeric.Properties.NDArray.Creation
 public import Numeric.Properties.NDArray.Elementwise
