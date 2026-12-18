@@ -92,14 +92,15 @@ implementation with the specification on small random arrays.
                             │ differential tests (.npy files)
 ┌───────────────────────────┴──────────────────────────────┐
 │ Numeric                         (no Mathlib)             │
-│   Numeric/Shape     shapes, strides, multi-indices       │
-│   Numeric/Storage   FloatArray / ByteArray / Array α     │
-│   Numeric/NDArray   buffer + shape + strides + offset    │
-│   Numeric/Ops/…     views, elementwise, reductions, …    │
-│   Numeric/DType     dtypes, promotion, casting           │
-│   Numeric/IO/Npy    .npy reader and writer               │
-│   NumericTests/     Lean tests                           │
-│   python/           hypothesis + pytest harness          │
+│   Numeric/Shape      shapes, strides, multi-indices      │
+│   Numeric/Storage    FloatArray / Array α, kernels       │
+│   Numeric/NDArray    <Area>.lean specs, <Area>/Impl code │
+│   Numeric/Properties theorems about the operations       │
+│   Numeric/DType      dtypes, promotion, casting          │
+│   Numeric/IO/Npy     .npy reader and writer              │
+│   Numeric/ForLean    facts about Lean core               │
+│   NumericTests/      Lean tests, spec coverage           │
+│   python/            hypothesis + pytest harness         │
 └───────────────────────────▲──────────────────────────────┘
                             │ requires
 ┌───────────────────────────┴──────────────────────────────┐
@@ -119,8 +120,8 @@ the Mathlib-facing API.
   principles and conventions of [Hex](https://github.com/kim-em/hex-dev), the Lean FRO's verified
   computational algebra (`SPEC/design-principles.md`, `PLAN/Conventions.md` there), which share
   Numeric's split between a Mathlib-free library and its theory companion. `AGENTS.md` lists the
-  rules in force; `PLAN-specs-as-definitions.md` plans the move of the existing operations to
-  specifications with proved fast twins. Two of Numeric's own rules are stricter and stay: no `@[extern]` (Hex admits
+  rules in force; `PLAN-specs-as-definitions.md` records the move of the existing operations to
+  specifications with proved fast twins, done on 18 December 2026. Two of Numeric's own rules are stricter and stay: no `@[extern]` (Hex admits
   audited ones, with a written contract), and no `sorry` on `main` (Hex admits it in proof
   skeletons).
 - **Main type.** `Numeric.NDArray α` has its shape as data and its element type as a Lean type.
@@ -202,7 +203,7 @@ The first milestones build a thin slice through every layer. Later ones widen th
 
 ## Status
 
-As of 2026-12-15.
+As of 2026-12-18.
 
 | # | Status |
 |---|---|
@@ -214,7 +215,7 @@ As of 2026-12-15.
 | M5 | Done. `matmul` with promotion and batch broadcasting, `matrixTranspose`, `tensordot` (integer `axes`), `vecdot`; NumericTheory: `Matrix.mul` and `tensordot` as a finite sum; since, `tensordot` with lists of axes. |
 | M6 | Done: `concat`, `stack`, `unstack` (with `stack_unstack`), `tile`, `repeat`; stable `sort`/`argsort` along an axis, proved to permute each lane, sort it and be stable, for lawful orders (NaNs last for floats); `searchsorted`, `nonzero`, `countNonzero`; `unique_values`, `unique_counts`, `unique_inverse`, `unique_all`, `isin`; `take`, `takeAlongAxis`, boolean masks, indexing by one integer array. Since: several index arrays at once (`indexArrays?`), assignment (`setIndex?`, `setMask?`, `setIndexArray?`). Open: `isin` is quadratic. Indices are `NDArray Nat` (written as int64). |
 | M7 | Done, except the proof that reading back a written `.npy` gives the array back: complex64 and complex128 (with NumPy's FMA multiplication, Smith division and `abs`), NumPy's promotion `resultType` and the standard's table `promote?` with their properties, `canCast`, `astype`, `finfo`, `iinfo`, arithmetic with promotion on `AnyNDArray`. |
-| M8 | In progress. A performance round brought every operation of the benchmark within a factor 2 to 7 of NumPy, with the statements of all theorems unchanged. Before it, several operations were 70 to 330 times slower. The round added proved kernels (`Storage.ufold`, in-place maps and zips, broadcasting row kernels, block copies, in-place reductions and scans, a `matmul` kernel that computes four entries at a time, a merge sort on buffers that makes the same comparisons as `List.mergeSort`); `AGENTS.md` lists them. Next: `where` in place, `ByteArray` storage for the narrow types, documentation, the `v0.1.0` tag. |
+| M8 | In progress. A performance round brought every operation of the benchmark within a factor 2 to 7 of NumPy, with the statements of all theorems unchanged. Before it, several operations were 70 to 330 times slower. The round added proved kernels (`Storage.ufold`, in-place maps and zips, broadcasting row kernels, block copies, in-place reductions and scans, a `matmul` kernel that computes four entries at a time, a merge sort on buffers that makes the same comparisons as `List.mergeSort`); `AGENTS.md` lists them. Since: the operations are short specifications with proved fast twins, in separate files (`PLAN-specs-as-definitions.md`). Next: `where` in place, `ByteArray` storage for the narrow types, documentation, the `v0.1.0` tag. |
 | Beyond the standard | In progress: NumPy's core array functions (splitting and stacking, `pad`, `insert`, `delete`, `diagonal`, `trace`, `dot`, `kron`, `median`, `quantile`, the `nan` functions, `histogram`, `isclose`, `put`, …), each proved and tested against NumPy on every dtype; `COVERAGE.md` lists them. |
 
 `COVERAGE.md` lists, function by function, what Numeric covers of the array API standard and of
@@ -287,10 +288,12 @@ These are adapted from Hex.
 - NumericTheory contains the Mathlib correspondence and Mathlib-facing API, and nothing that could
   live in Numeric.
 - The array representation stays private. The `get` lemmas are the simp normal form.
-- Code and properties are separate: `Numeric/NDArray/<Area>.lean` holds the definitions and the
-  lemmas their code needs, and `Numeric/Properties/NDArray/<Area>.lean` the theorems about them. The
-  operations on arrays are not exposed, so proofs elsewhere (NumericTheory included) use the
-  properties and do not depend on how the code computes.
+- Specifications, fast code and properties are separate. `Numeric/NDArray/<Area>.lean` holds an
+  area's specifications, their `@[csimp]` theorems and the compositions; `<Area>/Impl.lean`, below
+  it, the fast code (twins and buffer kernels); `Numeric/Properties/NDArray/<Area>.lean` the
+  theorems about the operations. `lake test` checks where twins and specifications live. The fast
+  code is not exposed, so proofs elsewhere (NumericTheory included) use the specifications and their
+  properties, and do not depend on how the code computes.
 - `native_decide` is banned in both repositories.
 - Files use the module system (`module`, `public import`, `@[expose] public section`) and the
   Mathlib copyright header, as RandomDo. Arithmetic goals use `lia`, which replaces `omega`.
@@ -314,7 +317,8 @@ These are adapted from Hex.
 - Bounds on floating-point error for `sum`, `dot` and `matmul` (Higham's γₙ bounds), on an IEEE
   model: lean-hardware-float's.
 - The `linalg` and `fft` extensions of the standard, correct over exact fields and tested for floats.
-- NumPy-specific functions beyond the standard (`einsum`, `pad`, `histogram`, …).
+- The rest of NumPy's functions beyond the standard (`einsum`, `partition`, `cov`, …), listed in
+  `COVERAGE.md`.
 - Random arrays (`numpy.random`) built on
   [PCG64](https://github.com/LeanMachineLearning/PCG64) and
   [Variates](https://github.com/LeanMachineLearning/Variates), which reproduce NumPy's generator and
