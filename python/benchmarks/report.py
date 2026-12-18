@@ -79,6 +79,29 @@ def table(header, rows, align):
     return "\n".join([line(header), "  ".join("-" * w for w in widths), *map(line, rows)])
 
 
+def size_class(entries):
+    """The power of ten nearest to `entries`."""
+    return 10 ** round(math.log10(max(entries, 1)))
+
+
+def geomean(xs):
+    xs = [x for x in xs if x]
+    return math.exp(sum(math.log(x) for x in xs) / len(xs)) if xs else None
+
+
+def summary(records):
+    """The geometric mean of the Numeric/NumPy ratios, by area and by size class (the power of ten
+    nearest to the number of entries), and over each area and each class."""
+    areas = sorted({r["area"] for r in records if ratio(r)})
+    classes = sorted({size_class(r["entries"]) for r in records if ratio(r)})
+    rows = []
+    for a in areas + ["all"]:
+        rs = [r for r in records if ratio(r) and (a == "all" or r["area"] == a)]
+        rows.append([a] + [geomean(ratio(r) for r in rs if size_class(r["entries"]) == c) for c in classes]
+                    + [geomean(ratio(r) for r in rs), len(rs)])
+    return classes, rows
+
+
 def text_report(results):
     """The results as plain-text tables."""
     m = results["metadata"]
@@ -95,6 +118,12 @@ def text_report(results):
                      f"{gbps(r):.2f}" if gbps(r) else "–", r["check"]])
     out.append(table(["benchmark", "parameters", "entries", "Numeric", "NumPy", "ratio", "GB/s", "check"],
                      rows, "<<>>>>><"))
+    classes, srows = summary(results["records"])
+    if srows:
+        out += ["", "Geometric mean of the ratio Numeric/NumPy, by area and number of entries:", ""]
+        out.append(table(["area"] + [f"~{c:.0e}" for c in classes] + ["all", "cases"],
+                         [[r[0]] + [f"{x:.2f}" if x else "–" for x in r[1:-1]] + [r[-1]] for r in srows],
+                         "<" + ">" * (len(classes) + 2)))
     sc = scaling(results["records"])
     if sc:
         out += ["", "Scaling (exponent of the time in the number of entries):", ""]

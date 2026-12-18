@@ -214,8 +214,48 @@ specification.
   top-level `@[specialize]` definitions or through `ufold`. Check hot loops in
   `.lake/build/ir/*.c`. A good loop has `double` locals and no `lean_apply_*` or
   `lean_box_float`.
-* Measure with `python/bench.py`, which compares with NumPy. Benchmarks are noisy when other builds
-  run.
+* Measure with `python/bench.py`, which compares with NumPy (next section).
+
+## Benchmarks
+
+`python/bench.py` times the operations of `numeric-cli` through `numeric-bench`, and the same
+computations in NumPy, on the same inputs and the same core.
+
+```
+lake build numeric-bench
+.venv/bin/python python/bench.py run [-k FILTER] [--quick]   # records bench-results/<commit>.json
+.venv/bin/python python/bench.py report FILE                 # tables, scaling, disagreements
+.venv/bin/python python/bench.py compare BEFORE.json AFTER.json
+.venv/bin/python python/bench.py check [-k FILTER]           # every case once, no timing
+```
+
+* **How it measures.** Both libraries run pinned to one of the fastest cores (on hybrid processors
+  the slow cores take up to twice as long), NumPy's BLAS on one thread. Each case repeats the
+  computation in batches that grow until a batch lasts a fifth of the budget (200 ms by default),
+  then times five batches; the report gives the median time per repetition. Numeric's results stay
+  in memory while timed (`NumericCli.Out.keep`) and are written once, outside the timing, to be
+  compared with NumPy's: bit for bit (`exact`) or within a relative 10⁻¹² (`close`).
+* **Adding a benchmark.** Each operation of `numeric-cli` has at least one, in
+  `python/benchmarks/defs/<area>.py`, or a reason in that module's `UNBENCHMARKED`;
+  `python/test_benchmarks.py` checks this, and runs every case once against NumPy. A benchmark
+  states its complexity in `n`, the number of entries of its main input (`complexity="n log n"`),
+  its sizes (by default 10, 10³, 10⁵ and 10⁷: per-call overhead, first-level cache, second-level
+  cache, memory), and its parameters, after NumPy's own benchmarks (`numpy/benchmarks`): data
+  types, axes, square/tall/wide layouts, data orders for sorting, densities for masks. The report
+  fits the measured scaling and flags a benchmark whose exponent is off the declared one.
+* **Application kernels.** `python/benchmarks/npbench.py` and `scripts/NumericBench/Apps.lean` hold
+  kernels after NPBench (<https://github.com/spcl/npbench>), written from their definitions, at its
+  sizes S and M.
+* **Reference loops.** `numeric-bench reference` times plain loops over `FloatArray`
+  (`scripts/NumericBench/Reference.lean`): what Lean's compiled code reaches on the machine, apart
+  from Numeric's own code.
+* **Data-type dispatch.** An operation of `numeric-cli` receives `AnyNDArray`s and dispatches on
+  their data types. The dispatchers (`withNum`, `withAny`, …) and the builders of operations
+  (`cli_binary`, …) are macros that copy the operation into each branch, so that each copy compiles
+  for its type. A function taking a type-polymorphic continuation compiles it once, through
+  instance arguments, with boxed entries: `add` of 10⁶ `float64`s took 31 ms that way instead of
+  1.5 ms. `typed.add`, benchmarked next to `add`, shows the remaining cost of the dispatch. Write
+  new dispatchers as macros, and mark generic helpers `@[specialize]`.
 
 ## Differential tests against NumPy
 
