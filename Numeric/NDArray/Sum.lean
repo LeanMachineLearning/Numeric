@@ -5,10 +5,10 @@ Authors: Remy Degenne
 -/
 module
 
-public import Numeric.Pairwise
-public import Numeric.NDArray.Reduce
+public import Numeric.NDArray.Sum.Impl
 public import Numeric.Properties.NDArray.Reduce
 import all Numeric.NDArray.Reduce
+import all Numeric.NDArray.Sum.Impl
 
 /-!
 # Sums
@@ -27,7 +27,7 @@ entries are added one by one.
 ## Computation
 
 `sum` and `sumMap` are specifications, with the fibers as lists. Their code, `sumImpl` and
-`sumMapImpl`, reduces with `reduceRuns`, which sums the contiguous fibers of a block of trailing
+`sumMapImpl` in `Numeric.NDArray.Sum.Impl`, reduces with `reduceRuns`, which sums the contiguous fibers of a block of trailing
 axes in the buffer of `a` with `Storage.sumRunsRange`; the `@[csimp]` theorems `sum_eq_sumImpl`
 and `sumMap_eq_sumMapImpl` substitute them in compiled code, from `reduceRuns_eq`
 (`Numeric.Properties.NDArray.Reduce`). The other functions of this file, and the modules that import it,
@@ -69,21 +69,27 @@ This is the specification: the code is `sumImpl` (`sum_eq_sumImpl`). -/
   a.reduceAxesMask (fun m x => sumRuns (runLength m a.shape) (runLength m a.shape) x.toList) axis
     keepdims
 
-/-- The code of `sum` (`sum_eq_sumImpl`). -/
-@[specialize] def sumImpl [Add α] [Zero α] [PairwiseSumOps α] (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray α :=
-  match h : axisMask a.ndim axis with
-  | some m => a.reduceRuns id none m (length_axisMask h) keepdims
-  | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
-
 /-- The code of `sum` computes `sum`. -/
 @[csimp] theorem sum_eq_sumImpl : @sum = @sumImpl := by
   funext α _ _ _ _ a axis keepdims
   unfold sum sumImpl reduceAxesMask
   split
-  · rw [reduceRuns_eq id (by simp)]
-    simp
-  · rfl
+  · rename_i m hm
+    split
+    · rename_i m' hm'
+      rw [hm] at hm'
+      cases hm'
+      rw [reduceRuns_eq id (by simp)]
+      simp
+    · rename_i hm'
+      rw [hm] at hm'
+      cases hm'
+  · rename_i hm
+    split
+    · rename_i m' hm'
+      rw [hm] at hm'
+      cases hm'
+    · rfl
 
 /-- The sum of the entries converted by `f`, along the axes `axis` (all of them if `none`), in
 NumPy's order with a cast: as `sum`, but NumPy converts the entries in a buffer of `bufferSize`
@@ -99,21 +105,27 @@ This is the specification: the code is `sumMapImpl` (`sumMap_eq_sumMapImpl`). -/
   a.reduceAxesMask (fun m x => sumRuns (runLength m a.shape) bufferSize (x.toList.map f)) axis
     keepdims
 
-/-- The code of `sumMap` (`sumMap_eq_sumMapImpl`). -/
-@[specialize] def sumMapImpl [Add β] [Zero β] [PairwiseSumOps β] (f : α → β) (a : NDArray α)
-    (axis : Option (List Int) := none) (keepdims : Bool := false) : NDArray β :=
-  match h : axisMask a.ndim axis with
-  | some m => a.reduceRuns f (some bufferSize) m (length_axisMask h) keepdims
-  | none => panic! s!"invalid axes {axis} for an array with {a.ndim} axes"
-
 /-- The code of `sumMap` computes `sumMap`. -/
 @[csimp] theorem sumMap_eq_sumMapImpl : @sumMap = @sumMapImpl := by
   funext α β _ _ _ _ _ f a axis keepdims
   unfold sumMap sumMapImpl reduceAxesMask
   split
-  · rw [reduceRuns_eq f (by simp [bufferSize])]
-    rfl
-  · rfl
+  · rename_i m hm
+    split
+    · rename_i m' hm'
+      rw [hm] at hm'
+      cases hm'
+      rw [reduceRuns_eq f (by simp [bufferSize])]
+      rfl
+    · rename_i hm'
+      rw [hm] at hm'
+      cases hm'
+  · rename_i hm
+    split
+    · rename_i m' hm'
+      rw [hm] at hm'
+      cases hm'
+    · rfl
 
 /-! ### Callers -/
 
