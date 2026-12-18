@@ -8,6 +8,7 @@ module
 public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Index
 import all Numeric.NDArray.Index
+import all Numeric.NDArray.Index.Impl
 public import Numeric.Properties.NDArray.Manipulation
 public import Numeric.Properties.NDArray.Affine
 public import Numeric.Properties.NDArray.Broadcast
