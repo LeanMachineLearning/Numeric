@@ -21,6 +21,7 @@ SIZES = (10, 10**3, 10**5, 10**7)
 
 COMPLEXITIES = {
     "1": lambda n: 1.0,
+    "n^0.5": lambda n: n**0.5,
     "n": lambda n: float(n),
     "n log n": lambda n: n * math.log2(max(n, 2)),
     "n^1.5": lambda n: n**1.5,
