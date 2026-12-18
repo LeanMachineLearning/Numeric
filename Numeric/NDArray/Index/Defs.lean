@@ -156,6 +156,82 @@ theorem AxisSel.source_of_isIdentity : {ops : List AxisSel} → {s : Shape} → 
   | .range _ _ _ :: _, [], h, _, _ => by simp [isIdentity] at h
   | [], [], _, _ :: _, hj | .range _ _ _ :: _, _ :: _, _, [], hj => by simp at hj
 
+/-! ### Dropping the new axes
+
+An index with new axes selects the entries that it selects without them, in the same order: the
+new axes have length `1`. Its code (`indexImpl`) selects without them (`AxisSel.dropNew`), so that
+the rows it copies are not cut into rows of one entry by a trailing new axis (`a[..., None]`), then
+reshapes. `AxisSel.dropNewIdx` is the multi-index without the coordinates of the new axes. -/
+
+/-- A resolved index without its new axes. -/
+@[expose] def AxisSel.dropNew : List AxisSel → List AxisSel
+  | [] => []
+  | .index i :: ops => .index i :: dropNew ops
+  | .range start step len :: ops => .range start step len :: dropNew ops
+  | .newaxis :: ops => dropNew ops
+
+/-- A multi-index of the selection of `ops`, without its coordinates along the new axes: a
+multi-index of the selection of `dropNew ops`. -/
+@[expose] def AxisSel.dropNewIdx : List AxisSel → List Nat → List Nat
+  | [], _ => []
+  | .index _ :: ops, j => dropNewIdx ops j
+  | .range _ _ _ :: ops, x :: js => x :: dropNewIdx ops js
+  | .newaxis :: ops, _ :: js => dropNewIdx ops js
+  | _, _ => []
+
+theorem AxisSel.valid_dropNew : {ops : List AxisSel} → {s : Shape} → Valid ops s →
+    Valid (dropNew ops) s
+  | [], [], _ => trivial
+  | .index _ :: ops, _ :: s, hv => ⟨hv.1, valid_dropNew (ops := ops) (s := s) hv.2⟩
+  | .range _ _ _ :: ops, _ :: s, hv => ⟨hv.1, valid_dropNew (ops := ops) (s := s) hv.2⟩
+  | .newaxis :: ops, s, hv => valid_dropNew (ops := ops) (s := s) hv
+  | [], _ :: _, hv | .index _ :: _, [], hv | .range _ _ _ :: _, [], hv => by simp [Valid] at hv
+
+theorem AxisSel.size_outShape_dropNew : (ops : List AxisSel) →
+    Shape.size (outShape (dropNew ops)) = Shape.size (outShape ops)
+  | [] => rfl
+  | .index _ :: ops => size_outShape_dropNew ops
+  | .range _ _ len :: ops => by
+    simp only [dropNew, outShape, Shape.size_cons, size_outShape_dropNew ops]
+  | .newaxis :: ops => by
+    simp only [dropNew, outShape, Shape.size_cons, Nat.one_mul, size_outShape_dropNew ops]
+
+theorem AxisSel.inBounds_dropNewIdx : {ops : List AxisSel} → {j : List Nat} →
+    InBounds j (outShape ops) → InBounds (dropNewIdx ops j) (outShape (dropNew ops))
+  | [], _, _ => by show InBounds [] []; trivial
+  | .index _ :: ops, j, hj => inBounds_dropNewIdx (ops := ops) (j := j) hj
+  | .range _ _ _ :: ops, _ :: js, hj => ⟨hj.1, inBounds_dropNewIdx (ops := ops) (j := js) hj.2⟩
+  | .newaxis :: ops, _ :: js, hj => inBounds_dropNewIdx (ops := ops) (j := js) hj.2
+  | .range _ _ _ :: _, [], hj | .newaxis :: _, [], hj => by simp [outShape] at hj
+
+theorem AxisSel.flatIndex_dropNewIdx : {ops : List AxisSel} → {j : List Nat} →
+    InBounds j (outShape ops) →
+      Shape.flatIndex (outShape (dropNew ops)) (dropNewIdx ops j) = Shape.flatIndex (outShape ops) j
+  | [], j, hj => by
+    have : j = [] := List.length_eq_zero_iff.1 hj.length_eq
+    subst this; rfl
+  | .index _ :: ops, j, hj => flatIndex_dropNewIdx (ops := ops) (j := j) hj
+  | .range _ _ _ :: ops, _ :: js, hj => by
+    simp only [dropNew, dropNewIdx, outShape, Shape.flatIndex_cons_cons, size_outShape_dropNew,
+      flatIndex_dropNewIdx (ops := ops) (j := js) hj.2]
+  | .newaxis :: ops, x :: js, hj => by
+    have hx : x = 0 := by have := hj.1; lia
+    subst hx
+    simp only [dropNew, dropNewIdx, outShape, Shape.flatIndex_cons_cons, Nat.zero_mul,
+      Nat.zero_add, flatIndex_dropNewIdx (ops := ops) (j := js) hj.2]
+  | .range _ _ _ :: _, [], hj | .newaxis :: _, [], hj => by simp [outShape] at hj
+
+theorem AxisSel.source_dropNewIdx : {ops : List AxisSel} → {j : List Nat} →
+    InBounds j (outShape ops) → source (dropNew ops) (dropNewIdx ops j) = source ops j
+  | [], _, _ => rfl
+  | .index _ :: ops, j, hj => by
+    simp only [dropNew, dropNewIdx, source, source_dropNewIdx (ops := ops) (j := j) hj]
+  | .range _ _ _ :: ops, _ :: js, hj => by
+    simp only [dropNew, dropNewIdx, source, source_dropNewIdx (ops := ops) (j := js) hj.2]
+  | .newaxis :: ops, _ :: js, hj => by
+    simp only [dropNew, dropNewIdx, source, source_dropNewIdx (ops := ops) (j := js) hj.2]
+  | .range _ _ _ :: _, [], hj | .newaxis :: _, [], hj => by simp [outShape] at hj
+
 /-- The number of input axes that a resolved index consumes. -/
 @[expose] def AxisSel.consumed : AxisSel → Nat
   | .index _ => 1

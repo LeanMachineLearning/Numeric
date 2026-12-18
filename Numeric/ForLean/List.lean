@@ -791,4 +791,28 @@ theorem set_eq_take_append_singleton_append_drop {l : List Nat} {k : Nat} (hk : 
   rw [List.set_eq_take_append_cons_drop]
   simp [hk]
 
+/-- The `k` entries of `l` from position `s` on (fewer at the end of `l`), as a list of entries
+given by their positions. -/
+theorem take_drop_eq_ofFn {β : Type v} (l : List β) (s k : Nat) :
+    (l.drop s).take k =
+      List.ofFn (fun j : Fin (min k (l.length - s)) => l[s + j.val]'(by have := j.isLt; lia)) := by
+  apply List.ext_getElem (by simp)
+  intro j h₁ h₂
+  simp only [List.getElem_take, List.getElem_drop, List.getElem_ofFn]
+
+/-- The pairs of entries of two lists of the same length all satisfy `g` when `g` holds at every
+position. -/
+theorem all_zip_eq_true_iff {δ : Type u} {ε : Type v} (l : List δ) (l' : List ε)
+    (h : l.length = l'.length) (g : δ × ε → Bool) :
+    (l.zip l').all g = true ↔ ∀ k (hk : k < l.length), g (l[k], l'[k]'(h ▸ hk)) = true := by
+  rw [List.all_eq_true]
+  constructor
+  · intro H k hk
+    exact H _ (List.mem_iff_getElem.2 ⟨k, by simp [h] at hk ⊢; lia, List.getElem_zip ..⟩)
+  · intro H p hp
+    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hp
+    simp only [List.length_zip] at hk
+    rw [List.getElem_zip]
+    exact H k (by lia)
+
 end List

@@ -22,8 +22,9 @@ twin, and sorts each into one of three groups:
 * implementation-shaped operations, which get a specification and a `@[csimp]` twin: none here.
   Phase 1 gave twins to the operations that do the work (`index`, `setIndex`, `fillIndex`, `take`,
   `takeAlongAxis`, `maskIndex`, `setMaskBy`, `fillMask`, `setIndexArray`, `fillIndexArray`,
-  `takeAxes`, …); what remains checks NumPy's arguments around them. `put?`, `place?` and `insert?`,
-  which phase 1 left open, already read as specifications (see their comments).
+  `takeAxes`, …); what remains checks NumPy's arguments around them. `insert?`, which phase 1 left
+  open, already reads as a specification (see its comment); `put?` and `place?` got twins since,
+  which write into the buffer instead of converting it to an `Array` and back.
 
 One helper got a twin so that the kernel evaluates `insert?`: `insertPositions`, which is not an
 array operation, sorts with `argsortListFuel`, and its twin `insertPositionsImpl` with core's
@@ -75,11 +76,6 @@ def compositions : List Name := [
   -- adjacent. That `index` copies nothing when it selects every entry is the business of its twin.
   ``Numeric.NDArray.indexArraysCore?,
   ``Numeric.NDArray.indexArrays?,
-  -- `Numeric.NDArray.Assign`: NumPy's checks, then a fold of writes on `toArray` (`writeCyclic`),
-  -- of the same shape as `scatter` itself. A `scatter` form would need bounds on the resolved
-  -- positions and be no shorter.
-  ``Numeric.NDArray.put?,
-  ``Numeric.NDArray.place?,
   -- `Numeric.NDArray.Edit`
   ``Numeric.NDArray.append?,
   -- The array and the axis on which `delete?`, `deleteMask?` and `insert?` work.
@@ -97,6 +93,8 @@ def compositions : List Name := [
 /-- The buffer kernels of indexing and assignment, each called only by the twins listed in its
 comment and by other kernels of this list. -/
 def kernels : List Name := [
+  -- `indexImpl`: the affine gather of a resolved index without new axes, reshaped by `indexImpl`.
+  ``Numeric.NDArray.indexGather,
   -- `setIndexImpl`, `fillIndexImpl`.
   ``Numeric.NDArray.setFlat,
   ``Numeric.NDArray.scatterIndex,

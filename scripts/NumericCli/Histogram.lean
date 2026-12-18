@@ -29,16 +29,17 @@ macro "withIntegral " a:term:max k:term : term => `((
     | _ => none
   r.getD (reject s!"bincount of an array of data type {($a : AnyNDArray).dtype.name}") : IO UInt32))
 
-/-- Runs `k` on an array of a real data type, as `float64` weights. -/
-def withWeights (a : AnyNDArray) (k : {β : Type} → [Storage β] → [AsType β Float] → NDArray β →
-    IO UInt32) : IO UInt32 :=
-  let r : Option (IO UInt32) := match a.dtype with
-    | .bool => tryAs Bool a k | .int8 => tryAs Int8 a k | .int16 => tryAs Int16 a k
-    | .int32 => tryAs Int32 a k | .int64 => tryAs Int64 a k | .uint8 => tryAs UInt8 a k
-    | .uint16 => tryAs UInt16 a k | .uint32 => tryAs UInt32 a k | .uint64 => tryAs UInt64 a k
-    | .float32 => tryAs Float32 a k | .float64 => tryAs Float a k
+/-- Runs `k` on an array of a real data type, as `float64` weights. A macro, as `withIntegral`, so
+that `k` is compiled for each data type: as a function, `withWeights` compiled it once, with its
+entries read through the instances, and `bincount` with weights took 50 ns per entry. -/
+macro "withWeights " a:term:max k:term : term => `((
+  let r : Option (IO UInt32) := match ($a : AnyNDArray).dtype with
+    | .bool => tryAs Bool $a $k | .int8 => tryAs Int8 $a $k | .int16 => tryAs Int16 $a $k
+    | .int32 => tryAs Int32 $a $k | .int64 => tryAs Int64 $a $k | .uint8 => tryAs UInt8 $a $k
+    | .uint16 => tryAs UInt16 $a $k | .uint32 => tryAs UInt32 $a $k | .uint64 => tryAs UInt64 $a $k
+    | .float32 => tryAs Float32 $a $k | .float64 => tryAs Float $a $k
     | _ => none
-  r.getD (reject s!"weights of data type {a.dtype.name}")
+  r.getD (reject s!"weights of data type {($a : AnyNDArray).dtype.name}") : IO UInt32))
 
 /-- Parses the range of `histogram`. -/
 def parseRange (s : String) : Option (Option (Float × Float)) :=
@@ -78,6 +79,27 @@ where
     let ints := x.toList.map fun v => (AsType.cast v : Int64).toInt
     (NDArray.histOuterInt ints range).map (x.toList.map AsType.cast, ·)
 
+/-- `histogram` without weights of an array of `float64` or integers, from its buffer
+(`histogram?`, `histogramInt?`); `none` for another data type. -/
+def histNoWeights (a : AnyNDArray) (n : Nat) (range : Option (Float × Float)) :
+    Option (Option (NDArray Nat × NDArray Float)) :=
+  match a with
+  | ⟨.float64, x⟩ => some (NDArray.histogram? x n range)
+  | ⟨.int8, x⟩ => some (go x)
+  | ⟨.int16, x⟩ => some (go x)
+  | ⟨.int32, x⟩ => some (go x)
+  | ⟨.int64, x⟩ => some (go x)
+  | ⟨.uint8, x⟩ => some (go x)
+  | ⟨.uint16, x⟩ => some (go x)
+  | ⟨.uint32, x⟩ => some (go x)
+  | ⟨.uint64, x⟩ => some (go x)
+  | _ => none
+where
+  go {α : Type} [Storage α] [AsType α Int64] [AsType α Float] (x : NDArray α) :
+      Option (NDArray Nat × NDArray Float) :=
+    -- Exact for every integer type but `uint64`, which `histogram` rejects.
+    NDArray.histogramInt? x (fun v => (AsType.cast v : Int64).toInt) n range
+
 /-- The operations of `Numeric.NDArray.Histogram`. -/
 def ops : List Op := [
   ⟨"histogram", 0, fun out _ args => do
@@ -88,18 +110,27 @@ def ops : List Op := [
       let some n := bins.toNat? | reject s!"bad number of bins {bins}"
       let some range := parseRange range | reject s!"bad range {range}"
       if a.dtype == .uint64 then reject "uint64 entries are not supported" else
-      let some (xs, outer) := histOuter a range | reject "invalid entries or range"
       if n = 0 then reject "bins must be positive" else
       match ws with
-      | [] => match NDArray.histogramOf xs outer n with
-        | some r => writeHist out (toInt64 r.1, r.2)
-        | none => reject "too many bins for the range"
-      | [w] => match HasDType.ofAny? (α := Float) w with
+      | [] => match histNoWeights a n range with
+        | some (some r) => writeHist out (toInt64 r.1, r.2)
+        | some none => reject "invalid entries or range, or too many bins for the range"
+        | none => reject "invalid entries or range"
+      | [w] =>
+        match HasDType.ofAny? (α := Float) w with
         | some wv =>
           if wv.shape != a.shape then reject "weights of another shape" else
-          match NDArray.histogramWeightedOf xs wv.toList outer n with
-          | some r => writeHist out r
-          | none => reject "too many bins for the range"
+          match a with
+          | ⟨.float64, x⟩ =>
+            -- From the buffers (`histogramWeighted?`).
+            match NDArray.histogramWeighted? x wv n range with
+            | some r => writeHist out r
+            | none => reject "invalid entries or range, or too many bins for the range"
+          | _ =>
+            let some (xs, outer) := histOuter a range | reject "invalid entries or range"
+            match NDArray.histogramWeightedOf xs wv.toList outer n with
+            | some r => writeHist out r
+            | none => reject "too many bins for the range"
         | none => reject "weights must be float64"
       | _ => reject "too many inputs"
     | _, _ => reject "expected the inputs, bins and range"⟩,
@@ -115,7 +146,7 @@ def ops : List Op := [
     | [a, w], [ml] => withIntegral a fun x => withWeights w fun y => do
       let some ml := ml.toNat? | reject s!"bad minlength {ml}"
       -- NumPy ignores the weights of an empty `x`, and counts in `int64`.
-      if x.ndim = 1 ∧ x.toList.isEmpty then
+      if x.ndim = 1 ∧ x.size = 0 then
         match x.bincount? ml with
         | some r => write out (toInt64 r)
         | none => reject "unreachable"
