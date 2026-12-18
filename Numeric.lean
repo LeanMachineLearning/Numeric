@@ -114,6 +114,7 @@ public import Numeric.Properties.NDArray.Statistics
 public import Numeric.Properties.NDArray.Utility.Impl
 public import Numeric.Properties.NDArray.Utility
 public import Numeric.Properties.Promotion
+public import Numeric.Properties.Scalar.Ops
 public import Numeric.Properties.Shape
 public import Numeric.Properties.Storage
 public import Numeric.Properties.Storage.Sort

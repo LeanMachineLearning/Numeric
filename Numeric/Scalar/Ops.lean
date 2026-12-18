@@ -241,11 +241,13 @@ instance : BitOps UInt16 := .ofOps
 instance : BitOps UInt32 := .ofOps
 instance : BitOps UInt64 := .ofOps
 
-/-- On booleans, the bitwise functions are the logical ones. -/
+/-- On booleans, the bitwise functions are the logical ones (`BitOps.bitwiseAnd_bool`, …). The
+binary ones compute on the bytes `0` and `1` of `Bool.toUInt8`: the compiled code of `&&`, `||` and
+`xor` branches on the entries, which costs a mispredicted branch per entry of random arrays. -/
 instance : BitOps Bool where
-  bitwiseAnd := (· && ·)
-  bitwiseOr := (· || ·)
-  bitwiseXor := xor
+  bitwiseAnd a b := (a.toUInt8 &&& b.toUInt8) == 1
+  bitwiseOr a b := (a.toUInt8 ||| b.toUInt8) == 1
+  bitwiseXor a b := (a.toUInt8 ^^^ b.toUInt8) == 1
   bitwiseInvert := (! ·)
 
 /-- The `ShiftOps` of an integer type with `bits` bits. -/
