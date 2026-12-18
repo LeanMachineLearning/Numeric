@@ -1,11 +1,16 @@
 import NumericCli.Common
+import NumericBench.NPBench.LinearAlgebra
+import NumericBench.NPBench.Stencils
+import NumericBench.NPBench.Misc
 
 /-!
 # Application kernels
 
 Whole programs written with Numeric, after the kernels of NPBench
 (<https://github.com/spcl/npbench>): each is an operation of `numeric-bench`, named
-`npbench.<kernel>`, which `python/benchmarks/npbench.py` runs against its NumPy version.
+`npbench.<kernel>`, which `python/benchmarks/npbench.py` runs against its NumPy version. The kernels
+are in `NumericBench.NPBench.*`: linear algebra (`LinearAlgebra`), stencils and iterations
+(`Stencils`), deep learning and the others (`Misc`).
 
 `typed.add` adds two `float64` arrays with the types written out. Its benchmark, next to that of
 `add`, shows what the data-type dispatch of `numeric-cli` costs.
@@ -24,6 +29,7 @@ def typedAdd : Op :=
     | _ => reject "two inputs"⟩
 
 /-- The application kernels. -/
-def ops : List Op := [typedAdd]
+def ops : List Op :=
+  typedAdd :: NPBench.linearAlgebraOps ++ NPBench.stencilOps ++ NPBench.miscOps
 
 end NumericBench.Apps
