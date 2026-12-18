@@ -65,7 +65,7 @@ theorem toArray_concatRowsPush (P : Nat) (srcs : List (RowSrc α P)) :
     toArray (concatRowsPush P srcs) = Array.ofFn (fun k : Fin (P * (srcs.map (·.len)).sum) =>
       rowEntry (k / (srcs.map (·.len)).sum) (Nat.div_lt_of_lt_mul' k.isLt) srcs
         (k % (srcs.map (·.len)).sum) (Nat.mod_lt_of_lt_mul k.isLt)) := by
-  simp only [concatRowsPush, ufold_eq_fold]
+  simp only [concatRowsPush, ufold_eq_fold, appendRowsArr_toArray]
   rw [toArray_fold_chunks P _ (fun p hp r hr => rowEntry p hp srcs r hr)]
   · simp
   · intro p hp acc

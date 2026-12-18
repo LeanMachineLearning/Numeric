@@ -6,6 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Affine.Defs
+public import Numeric.ForLean.Fold
 
 /-!
 # The code of the affine gathers
@@ -175,9 +176,30 @@ theorem RowSrc.bound {P : Nat} (x : RowSrc α P) {p : Nat} (hp : p < P) :
   | [] => acc
   | x :: xs => appendRows p hp (appendSlice acc x.buf (p * x.len) x.len (x.bound hp)) xs
 
-/-- `concatRows`, by appending all the rows to an empty buffer. -/
+/-- `appendRows`, with the sources in an array: one loop over their indices, which reads each
+source without the reference counting of a traversal of a shared list. -/
+@[specialize] def appendRowsArr {P : Nat} (p : Nat) (hp : p < P) (srcs : Array (RowSrc α P))
+    (acc : Buf α) : Buf α :=
+  ufold srcs.size (fun i hi acc =>
+    let x := srcs[i]
+    appendSlice acc x.buf (p * x.len) x.len (x.bound hp)) acc
+
+theorem appendRows_eq_foldl {P : Nat} (p : Nat) (hp : p < P) : ∀ (acc : Buf α) (srcs : List (RowSrc α P)),
+    appendRows p hp acc srcs =
+      srcs.foldl (fun acc x => appendSlice acc x.buf (p * x.len) x.len (x.bound hp)) acc
+  | acc, [] => rfl
+  | acc, x :: xs => by rw [appendRows, appendRows_eq_foldl p hp _ xs, List.foldl_cons]
+
+theorem appendRowsArr_toArray {P : Nat} (p : Nat) (hp : p < P) (srcs : List (RowSrc α P))
+    (acc : Buf α) : appendRowsArr p hp srcs.toArray acc = appendRows p hp acc srcs := by
+  rw [appendRows_eq_foldl, ← List.foldl_toArray, ← Array.fold_getElem_eq_foldl, appendRowsArr,
+    ufold_eq_fold]
+
+/-- `concatRows`, by appending all the rows to an empty buffer. The sources are read from an array
+(`appendRowsArr`). -/
 @[inline] def concatRowsPush (P : Nat) (srcs : List (RowSrc α P)) : Buf α :=
-  ufold P (fun p hp acc => appendRows p hp acc srcs) (empty (P * (srcs.map (·.len)).sum))
+  let arr := srcs.toArray
+  ufold P (fun p hp acc => appendRowsArr p hp arr acc) (empty (P * (srcs.map (·.len)).sum))
 
 /-- The rows of the sources `srcs` side by side: row `p` of the result is row `p` of each source
 of `srcs`, in order. Each row of a source is copied as a contiguous block. With a single row and a
@@ -209,7 +231,7 @@ theorem size_concatRowsPush (P : Nat) (srcs : List (RowSrc α P)) :
     | succ n ih =>
       intro hn
       rw [Nat.fold_succ, size_appendRows, ih (by lia), Nat.succ_mul]
-  simp only [concatRowsPush, ufold_eq_fold]
+  simp only [concatRowsPush, ufold_eq_fold, appendRowsArr_toArray]
   exact key P (Nat.le_refl _)
 
 theorem size_concatRows (P : Nat) (srcs : List (RowSrc α P)) :
