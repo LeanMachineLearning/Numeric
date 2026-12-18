@@ -183,7 +183,7 @@ up to names, apart from the two speed fixes below.
 | Order, sets, search | 29 | 9 | none |
 | Linear algebra and creation | 25 | 3 | `conjugate` (its speed-only case split) |
 
-So 285 compositions, 43 kernels and 91 operations with twins out of 618. The compositions are
+So 286 compositions, 43 kernels and 91 operations with twins out of 618. The compositions are
 exposed, and about 300 new `decide +kernel` examples evaluate them (`NumericTests/Decide*.lean`):
 `setIndex?`, `insert?`, `sort?`, `matmul?`, `concat?` and the elementwise functions now evaluate in
 the kernel. `full` is `ofFn` again, now that `MultiIndex.lean` uses `getElem_full`.
@@ -203,6 +203,20 @@ the kernel. `full` is `ofFn` again, now that `MultiIndex.lean` uses `getElem_ful
 operation that is neither a wrapper, a specification with a twin, a twin, nor listed. A
 `@[csimp] argsortListFuel = argsortList` in `Storage/Sort` would make the `insertPositions` twin
 unnecessary.
+
+## Phase 3: the gate
+
+**Status:** done on 18 December 2026. `NumericTests/SpecCoverage.lean` reads the six review files
+and `lake test` fails on an array operation that is not a wrapper (an `!` version or an
+`AnyNDArray` dispatcher), a specification with a `@[csimp]` twin, a twin, a listed composition or a
+listed kernel; on a listed composition that calls a twin or a kernel, through the auxiliary
+definitions Lean generates; and on a kernel called by a definition that is neither a twin nor a
+kernel. The only exceptions are the three functions that read `.npy` files. All 618 operations
+pass: 91 specifications with twins, 286 compositions, 43 kernels, and the wrappers.
+
+The migration is complete. New operations follow `AGENTS.md`: a specification with a twin when the
+fast code differs from a readable definition, otherwise a composition listed in its family's review
+file.
 
 ## Phases
 

@@ -143,8 +143,9 @@ modules by what their theorems say:
 91 operations are specifications with a proved fast twin registered by `@[csimp]`: the
 primitives (`ofFn`, `map`, `gather`, the zips, `reshape`), the gathers, reductions, scans, scatters,
 sorts, set operations, searches and products. The other array operations are wrappers, or are listed
-in `NumericTests/SpecReview/` as compositions of specifications (285) or as kernels used only inside
-twins (43); `PLAN-specs-as-definitions.md` describes the review.
+in `NumericTests/SpecReview/` as compositions of specifications (286) or as kernels used only inside
+twins (43); `lake test` fails on an operation in none of these groups.
+`PLAN-specs-as-definitions.md` describes the review.
 
 Sums are specified in NumPy's order (`Numeric/Pairwise.lean`, `python/PAIRWISE.md`): the runs of
 consecutive entries along the last reduced axes are summed pairwise (`pairwiseSum`, with NumPy's 8

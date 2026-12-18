@@ -5,6 +5,12 @@ Authors: Remy Degenne
 -/
 import Numeric
 import Lean
+import NumericTests.SpecReview.Gathers
+import NumericTests.SpecReview.Zips
+import NumericTests.SpecReview.Reductions
+import NumericTests.SpecReview.Indexing
+import NumericTests.SpecReview.Order
+import NumericTests.SpecReview.Linalg
 
 /-!
 # Every operation has a specification
@@ -171,6 +177,82 @@ def noTheoremExceptions : List Name := [
   -- `take` unfold them in their proofs.
   ``Numeric.NDArray.gatherAxisAux, ``Numeric.NDArray.maskIndexBy, ``Numeric.NDArray.takeBy]
 
+/-! ### The review of every operation
+
+`PLAN-specs-as-definitions.md` makes each array operation one of: a wrapper (an `!` version or an
+`AnyNDArray` dispatcher), a specification with a `@[csimp]` twin, a twin, a composition built on
+specifications, or a kernel used only inside twins. `NumericTests/SpecReview/*.lean` list the
+compositions and the kernels by family. The gate fails on an operation in none of these groups,
+on a listed composition that calls a twin or a kernel, and on a listed kernel called by a
+definition that is not a twin or another kernel. -/
+
+/-- The compositions of the six families: built only from specifications and plain logic. -/
+def reviewedCompositions : List Name :=
+  SpecReview.Gathers.compositions ++ SpecReview.Zips.compositions ++
+    SpecReview.Reductions.compositions ++ SpecReview.Indexing.compositions ++
+    SpecReview.Order.compositions ++ SpecReview.Linalg.compositions
+
+/-- The kernels of the six families: buffer code used only inside twins. -/
+def reviewedKernels : List Name :=
+  SpecReview.Gathers.kernels ++ SpecReview.Zips.kernels ++ SpecReview.Reductions.kernels ++
+    SpecReview.Indexing.kernels ++ SpecReview.Order.kernels ++ SpecReview.Linalg.kernels
+
+/-- Operations outside the groups. Every entry says why. -/
+def gateExceptions : List Name := [
+  -- Reading `.npy` files: input and output, checked by every differential test.
+  ``Numeric.Npy.decode, ``Numeric.AnyNDArray.load, ``Numeric.NDArray.load]
+
+/-- A wrapper: an `!` version, which panics where its `?` version fails, or an `AnyNDArray`
+dispatcher, which runs the typed operation of the data type. -/
+def isWrapper (n : Name) : Bool := n.toString.endsWith "!" || (`Numeric.AnyNDArray).isPrefixOf n
+
+/-- The value of a definition, if it has one. -/
+def valueConstants (env : Environment) (n : Name) : Array Name :=
+  match env.find? n with
+  | some ci => (ci.value? (allowOpaque := true)).map (·.getUsedConstants) |>.getD #[]
+  | none => #[]
+
+/-- The constants a definition uses, through the auxiliary definitions Lean generates for it
+(matchers, `_proof_`, …), which are part of it. -/
+partial def usedThroughAux (env : Environment) (n : Name) (seen : Std.HashSet Name := {}) :
+    Std.HashSet Name := Id.run do
+  let mut out := seen
+  for c in valueConstants env n do
+    if out.contains c then continue
+    out := out.insert c
+    if isAuxiliary env c && isLibraryModule (moduleOf env c) then
+      out := usedThroughAux env c out
+  return out
+
+/-- The problems the gate finds: operations in no group, compositions calling a twin or a kernel,
+kernels called outside twins and kernels. -/
+def gateProblems (env : Environment) : Array String := Id.run do
+  let twins := csimpTwins env
+  let specs : Std.HashSet Name := twins.foldl (·.insert ·.fromDeclName) {}
+  let impls : Std.HashSet Name := twins.foldl (·.insert ·.toDeclName) {}
+  let comps : Std.HashSet Name := reviewedCompositions.foldl (·.insert ·) {}
+  let kernels : Std.HashSet Name := reviewedKernels.foldl (·.insert ·) {}
+  let mut out := #[]
+  for op in operations env do
+    unless isWrapper op || specs.contains op || impls.contains op || comps.contains op ||
+        kernels.contains op || gateExceptions.contains op do
+      out := out.push s!"{op}: not reviewed (a wrapper, a specification with a twin, a twin, \
+        or listed in NumericTests/SpecReview)"
+  for c in reviewedCompositions do
+    let bad := (usedThroughAux env c).toArray.filter fun d => impls.contains d || kernels.contains d
+    unless bad.isEmpty do
+      out := out.push s!"{c}: a reviewed composition that calls {bad.toList}"
+  -- Every definition of the code modules that calls a kernel is a twin or a kernel.
+  for (n, ci) in env.constants.toList do
+    unless ci matches .defnInfo _ do continue
+    unless isCodeModule (moduleOf env n) do continue
+    if isAuxiliary env n then continue
+    if impls.contains n || kernels.contains n then continue
+    let bad := (usedThroughAux env n).toArray.filter kernels.contains
+    unless bad.isEmpty do
+      out := out.push s!"{n}: calls the kernels {bad.toList}, but is neither a twin nor a kernel"
+  return out.qsort (· < ·)
+
 /-- Prints the operations whose specification gives no entries, directly or by reduction, and fails
 if one has no theorem and is not an accepted exception. -/
 elab "#spec_coverage" : command => do
@@ -190,6 +272,11 @@ elab "#spec_coverage" : command => do
   let bad := (names .none).filter (!noTheoremExceptions.contains ·)
   unless bad.isEmpty do
     throwError m!"operations without any theorem: {bad.toList}"
+  let problems := gateProblems env
+  logInfo m!"Review: {reviewedCompositions.length} compositions and {reviewedKernels.length} \
+    kernels listed, {twins.size} specifications with a twin."
+  unless problems.isEmpty do
+    throwError m!"the review of the operations is incomplete:\n{"\n".intercalate problems.toList}"
 
 end NumericTests.SpecCoverage
 

@@ -78,7 +78,9 @@ Settled by the pilot of `PLAN-specs-as-definitions.md` (`permuteDims`, `transpos
   lists by family: `compositions`, built only from specifications, other compositions and plain
   logic (no buffer, no twin, no speed-only case split, no well-founded recursion); and `kernels`,
   buffer kernels used only inside twins. A new operation goes in one of these groups; a
-  composition that needs a speed-only shortcut gets a twin instead.
+  composition that needs a speed-only shortcut gets a twin instead. `lake test` enforces it
+  (`NumericTests/SpecCoverage.lean`): it fails on an operation in no group, on a listed composition
+  that calls a twin or a kernel, and on a kernel called by anything but a twin or another kernel.
 * **Kernel evaluation.** `NumericTests/Decide*.lean`, `module`s as users' files are, evaluate the
   specifications by `decide +kernel` on small integer arrays (one file per family). `ofFn` is a fold
   over `List.finRange`, so plain `decide` also works on arrays of up to about 130 entries, beyond
