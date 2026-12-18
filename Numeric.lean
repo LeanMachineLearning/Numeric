@@ -31,6 +31,8 @@ public import Numeric.NDArray.Linalg
 public import Numeric.NDArray.Contraction
 public import Numeric.NDArray.Index
 public import Numeric.Complex
+public import Numeric.NDArray.Elementwise.Defs
+public import Numeric.NDArray.Elementwise.Impl
 public import Numeric.NDArray.Elementwise
 public import Numeric.NDArray.Scan
 public import Numeric.NDArray.Statistics
@@ -91,6 +93,7 @@ public import Numeric.Properties.NDArray.Basic
 public import Numeric.Properties.NDArray.Broadcast.Impl
 public import Numeric.Properties.NDArray.Broadcast
 public import Numeric.Properties.NDArray.Creation
+public import Numeric.Properties.NDArray.Elementwise.Impl
 public import Numeric.Properties.NDArray.Elementwise
 public import Numeric.Properties.NDArray.Index
 public import Numeric.Properties.NDArray.Join
