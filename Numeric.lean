@@ -45,6 +45,7 @@ public import Numeric.NDArray.Search
 public import Numeric.NDArray.Set
 public import Numeric.NDArray.AdvancedIndex
 public import Numeric.NDArray.Creation
+public import Numeric.NDArray.Utility.Impl
 public import Numeric.NDArray.Utility
 public import Numeric.NDArray.MultiIndex
 public import Numeric.NDArray.Split
@@ -109,6 +110,7 @@ public import Numeric.Properties.NDArray.Set
 public import Numeric.Properties.NDArray.Sort
 public import Numeric.Properties.NDArray.Scan
 public import Numeric.Properties.NDArray.Statistics
+public import Numeric.Properties.NDArray.Utility.Impl
 public import Numeric.Properties.NDArray.Utility
 public import Numeric.Properties.Promotion
 public import Numeric.Properties.Shape
