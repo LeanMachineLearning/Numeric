@@ -190,6 +190,21 @@ theorem mul_lt_of_lt_div_add_sub {r n L : Nat} (h : r < (n + L - 1) / L) : r * L
     generalize r * L = x at *
     lia
 
+/-- `Nat.all n p` holds exactly when `p i` holds for every `i < n`. -/
+theorem all_eq_true_iff_forall (n : Nat) (p : (i : Nat) → i < n → Bool) :
+    Nat.all n p = true ↔ ∀ i (h : i < n), p i h = true := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [Nat.all_succ, Bool.and_eq_true, ih]
+    constructor
+    · rintro ⟨H, hn⟩ i hi
+      by_cases e : i = n
+      · subst e; exact hn
+      · exact H i (by lia)
+    · intro H
+      exact ⟨fun i hi => H i _, H n _⟩
+
 end Nat
 
 namespace Int
