@@ -8,13 +8,17 @@ module
 public import Numeric.ForLean.Nat
 public import Numeric.NDArray.Join
 public import Numeric.Properties.NDArray.Join
+public import Numeric.NDArray.Utility.Defs
 
 /-!
-# The code of `diffStep`
+# The code of `diffStep` and `diffWith?`
 
 `diffStepImpl` computes `NDArray.diffStep` (`Numeric.NDArray.Utility`, where the `@[csimp]` theorem
 `diffStep_eq_diffStepImpl` substitutes it) slab by slab: each slab of the axes from `ax` on is a
 contiguous block of the input. Its entries are in `Numeric.Properties.NDArray.Utility.Impl`.
+`diffIterImpl` applies it `n` times, as `diffIter` applies `diffStep`, and `diffWithImpl?` computes
+`diffWith?`, skipping the concatenation when there is nothing to concatenate
+(`diffWith?_eq_diffWithImpl?`).
 
 The bounds `diffStep_inBounds_succ` and `diffStep_inBounds` of the indices that `diffStep` reads are
 here too, below the specification, which uses them, and the theorem giving the entries of the code.
@@ -70,6 +74,31 @@ the input. -/
         (Storage.get a.buf (p.1 + m) (by have := p.2 m hm; lia)))
     size_buf := by
       rw [Storage.size_eq, Storage.toArray_ofFn2, Array.size_ofFn, size_set_of_lt hax] }
+
+theorem length_shape_diffStepImpl (f : α → α → α) (a : NDArray α) (ax : Nat)
+    (hax : ax < a.shape.length) : (diffStepImpl f a ax hax).shape.length = a.shape.length := by
+  simp [diffStepImpl]
+
+/-- `n` steps of the code `diffStepImpl` along the axis `ax`: the code of `NDArray.diffIter`
+(`diffIter_eq_diffIterImpl`). -/
+@[specialize] def diffIterImpl (f : α → α → α) :
+    (n : Nat) → (a : NDArray α) → (ax : Nat) → ax < a.shape.length → NDArray α
+  | 0, a, _, _ => a
+  | n + 1, a, ax, hax =>
+    diffIterImpl f n (diffStepImpl f a ax hax) ax (by rw [length_shape_diffStepImpl]; exact hax)
+
+/-- `diffWith?`, without the concatenation when there is no `prepend` and no `append`. -/
+@[specialize] def diffWithImpl? (f : α → α → α) (a : NDArray α) (n : Nat := 1)
+    (axis : Int := -1) (prepend append : Option (NDArray α) := none) : Option (NDArray α) :=
+  if n = 0 then some a
+  else
+    match h : normalizeAxis a.ndim axis with
+    | none => none
+    | some ax =>
+      if prepend.isNone && append.isNone then some (diffIterImpl f n a ax (normalizeAxis_lt h))
+      else if hc : ConcatCompat (shapes (diffParts a ax prepend append)) ax then
+        some (diffIterImpl f n (concat _ ax hc) ax (lt_ndim_concat hc))
+      else none
 
 end NDArray
 

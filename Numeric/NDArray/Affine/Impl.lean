@@ -617,6 +617,14 @@ rows of stride `1` are copied as contiguous blocks. -/
     a.foldAffineRows t o st h t.dropLast (t.getLast ht) st.dropLast (st.getLast?.getD 0)
       (eq_dropLast_append_getLast ht) (st_split hst ht) (by simp [hst]) op init
 
+/-- The array of shape `t` whose entry at `j` is `a[g j]`, for an index map `g` with an affine
+certificate: it is an affine gather (`gatherAffineImpl`). -/
+@[specialize] def gatherCert (a : NDArray α) (t : Shape) (g : List Nat → List Nat)
+    (hg : ∀ j, InBounds j t → InBounds (g j) a.shape) (o : Int) (st : List Int)
+    (hst : st.length = t.length)
+    (hcert : ∀ j, InBounds j t → (flatIndex a.shape (g j) : Int) = o + dot j st) : NDArray α :=
+  a.gatherAffineImpl t o st hst (affineValid_of_cert a hg hcert)
+
 end NDArray
 
 end Numeric

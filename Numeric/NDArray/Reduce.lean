@@ -112,7 +112,8 @@ theorem reduceFoldImpl_eq (op : β → α → β) (init : β) (a : NDArray α) (
       congr 1
       funext j hj
       rw [foldAffine_eq, fiber_eq_fiberImpl]
-      rfl
+      simp only [fiberImpl, gatherCert]
+      rw [← gatherAffine_eq_gatherAffineImpl]
 
 /-- The code of `reduceFold` computes `reduceFold`. -/
 @[csimp] theorem reduceFold_eq_reduceFoldImpl : @reduceFold = @reduceFoldImpl := by

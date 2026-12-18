@@ -12,6 +12,7 @@ public import Numeric.NDArray.Elementwise
 public import Numeric.Properties.NDArray.Elementwise
 public import Numeric.NDArray.Utility.Impl
 public import Numeric.Properties.NDArray.Utility.Impl
+import all Numeric.NDArray.Utility.Impl
 
 /-!
 # Utility functions
@@ -30,9 +31,10 @@ to concatenate, substituted by `@[csimp]` theorems. `diffIter`, `diff?` and `bro
 compositions of specifications, exposed so that the kernel evaluates them. The other theorems are
 in `Numeric.Properties.NDArray.Utility`.
 
-`diffStepImpl` is in `Numeric.NDArray.Utility.Impl`, and its entries in
-`Numeric.Properties.NDArray.Utility.Impl`. `diffWithImpl?` stays here: it calls the composition
-`diffIter`, which calls the specification `diffStep` of this file.
+The twins are in `Numeric.NDArray.Utility.Impl`, with `diffIterImpl`, the code of `diffIter`
+(`diffIter_eq_diffIterImpl`), which `diffWithImpl?` calls; the entries of `diffStepImpl` are in
+`Numeric.Properties.NDArray.Utility.Impl`. The arrays that `diff` concatenates (`diffParts`) are in
+`Numeric.NDArray.Utility.Defs`, below both.
 -/
 
 public section
@@ -103,26 +105,6 @@ theorem length_shape_diffStep (f : α → α → α) (a : NDArray α) (ax : Nat)
   | n + 1, a, ax, hax =>
     diffIter f n (diffStep f a ax hax) ax (by rw [length_shape_diffStep]; exact hax)
 
-theorem broadcastsTo_nil (r : Shape) : BroadcastsTo [] r :=
-  ⟨Nat.zero_le _, by simp⟩
-
-/-- An array `prepend` or `append` of `diff` along the axis `ax` of `a`: a 0-dimensional array is
-broadcast to the shape of `a` with one entry along `ax`, as NumPy does. -/
-@[expose] def diffEdge (a : NDArray α) (ax : Nat) (b : NDArray α) : NDArray α :=
-  if h : b.ndim = 0 then
-    b.broadcastTo (a.shape.set ax 1) (by
-      rw [List.length_eq_zero_iff.1 h]; exact broadcastsTo_nil _)
-  else b
-
-/-- The arrays that `diff` concatenates along its axis: `prepend`, `a`, `append`. -/
-@[expose] def diffParts (a : NDArray α) (ax : Nat) (prepend append : Option (NDArray α)) : List (NDArray α) :=
-  (prepend.map (diffEdge a ax)).toList ++ a :: (append.map (diffEdge a ax)).toList
-
-theorem lt_ndim_concat {as : List (NDArray α)} {ax : Nat} (h : ConcatCompat (shapes as) ax) :
-    ax < (concat as ax h).shape.length := by
-  rw [shape_concat, concatShape, List.length_set]
-  exact h.axis_lt
-
 /-- Without `prepend` and `append`, `diff` concatenates `a` alone. -/
 theorem concat_diffParts_none_none {a : NDArray α} {ax : Nat}
     (hc : ConcatCompat (shapes (diffParts a ax none none)) ax) :
@@ -164,23 +146,26 @@ the specification; the code is `diffWithImpl?` (`diffWith?_eq_diffWithImpl?`). -
         some (diffIter f n (concat _ ax hc) ax (lt_ndim_concat hc))
       else none
 
-/-- `diffWith?`, without the concatenation when there is no `prepend` and no `append`. -/
-@[specialize] def diffWithImpl? (f : α → α → α) (a : NDArray α) (n : Nat := 1)
-    (axis : Int := -1) (prepend append : Option (NDArray α) := none) : Option (NDArray α) :=
-  if n = 0 then some a
-  else
-    match h : normalizeAxis a.ndim axis with
-    | none => none
-    | some ax =>
-      if prepend.isNone && append.isNone then some (diffIter f n a ax (normalizeAxis_lt h))
-      else if hc : ConcatCompat (shapes (diffParts a ax prepend append)) ax then
-        some (diffIter f n (concat _ ax hc) ax (lt_ndim_concat hc))
-      else none
+/-- `diffIter` computes as `diffIterImpl`, which iterates the code `diffStepImpl`. -/
+theorem diffIter_eq_diffIterImpl (f : α → α → α) : ∀ (n : Nat) (a : NDArray α) (ax : Nat)
+    (hax : ax < a.shape.length), diffIter f n a ax hax = diffIterImpl f n a ax hax
+  | 0, _, _, _ => rfl
+  | n + 1, a, ax, hax => by
+    have h : diffStep f a ax hax = diffStepImpl f a ax hax := by rw [diffStep_eq_diffStepImpl]
+    have key : ∀ (b c : NDArray α), b = c → ∀ (p : ax < b.shape.length)
+        (q : ax < c.shape.length), diffIterImpl f n b ax p = diffIterImpl f n c ax q := by
+      intro b c hbc p q
+      subst hbc
+      rfl
+    simp only [diffIter, diffIterImpl]
+    rw [diffIter_eq_diffIterImpl f n]
+    exact key _ _ h _ _
 
 /-- The code of `diffWith?` computes `diffWith?`. -/
 @[csimp] theorem diffWith?_eq_diffWithImpl? : @diffWith? = @diffWithImpl? := by
   funext α _ f a n axis prepend append
   unfold diffWith? diffWithImpl?
+  simp only [← diffIter_eq_diffIterImpl]
   split
   · rfl
   split

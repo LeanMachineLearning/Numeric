@@ -218,6 +218,19 @@ The migration is complete. New operations follow `AGENTS.md`: a specification wi
 fast code differs from a readable definition, otherwise a composition listed in its family's review
 file.
 
+## After the migration: specifications apart from their code
+
+**Status:** done on 18 December 2026. Each area with fast code is now split: its specifications,
+`@[csimp]` theorems and compositions in `Numeric/NDArray/<Area>.lean`; its twins and buffer kernels
+in `Numeric/NDArray/<Area>/Impl.lean`, below, with their longer proofs in
+`Numeric/Properties/NDArray/<Area>/Impl.lean`; the helpers both use in `<Area>/Defs.lean`. So an
+area's main file reads as NumPy's semantics, and the fast code is one level down. The folder of the
+theorems was renamed from `Numeric/Spec/` to `Numeric/Properties/`, so that "specification" names
+only the definitions. `lake test` checks the placement (`AGENTS.md`, "Layering"). Declaration
+names, theorem statements and the compiled code are unchanged (up to module names in panic
+messages); where a twin called its own area's specification, it now calls the twin, or a
+computable copy listed as a kernel (`diffIterImpl`).
+
 ## Phases
 
 0. **Infrastructure and pilot.** The pairwise sum (in progress on branch `pairwise-sum`), then one

@@ -49,19 +49,30 @@ ones with a written contract) and no `sorry` on `main` (Hex admits it in proof s
 Settled by the pilot of `PLAN-specs-as-definitions.md` (`permuteDims`, `transpose`, `setIndex`,
 `sortBy`) and followed by phase 1, which gave 86 operations a twin; copy one of them.
 
-* **Layering.** The code module holds, in this order: the specification `foo`, its twin `fooImpl`
-  (the fast code), the theorem giving the twin's entries, `@[csimp] theorem foo_eq_fooImpl :
-  @foo = @fooImpl`, then every caller of `foo`. A module compiles a call to `foo` only if it sees
-  the `@[csimp]` theorem, so it cannot wait for the properties module: the module's own wrappers
-  (`foo?`, `foo!`) would each need a twin, and a module importing only the code module could not
-  call `foo`. The proof uses lemmas available in the code module; a kernel whose proofs are long
-  gets its own module pair below it (`Numeric/Storage/Sort.lean` and
-  `Numeric/Properties/Storage/Sort.lean` for `sortBy`), which the code module imports. The properties
-  module keeps the public theorems about `foo`, statements unchanged, proved from the specification
-  (`getElem_ofFn`, `getElem_gather`) or by rewriting with `foo_eq_fooImpl`. When the twin is built
-  from its own module's operations and has long proofs, the twin stays in its module and the
-  specification, the `@[csimp]` theorem and the callers go in a module pair above it
-  (`Numeric/NDArray/Contraction.lean` for `tensordotAxes?` and `vecdotCore?`).
+* **Layering.** An area with fast code has up to three code modules, from the bottom up:
+  - `Numeric/NDArray/<Area>/Defs.lean`: the non-array helpers that the specifications and the fast
+    code share (shapes, index maps, bounds), exposed.
+  - `Numeric/NDArray/<Area>/Impl.lean`: the twins `fooImpl` and the buffer kernels, with the lemmas
+    their code needs to compile; not exposed, except where a statement must unfold them (`Basic`,
+    `Affine`). The longer theorems about them, which the `@[csimp]` proofs use, are in
+    `Numeric/Properties/NDArray/<Area>/Impl.lean`.
+  - `Numeric/NDArray/<Area>.lean`: the specifications, the `@[csimp]` theorems
+    `foo_eq_fooImpl : @foo = @fooImpl`, and the compositions. It `public import`s its `Impl` module
+    and that module's properties, so that importing the area gives everything as before; it may
+    `import all` its `Impl` module to unfold short twins in the `@[csimp]` proofs (`Sum.lean`).
+
+  A module compiles a call to `foo` only if it sees the `@[csimp]` theorem, so the theorem sits in
+  the area module, before any caller. Buffer kernels shared between areas live under
+  `Numeric/Storage/` (`Sort`, `Unique`, `Reduce`, `Matmul`), with their properties under
+  `Numeric/Properties/Storage/`. A twin calls only twins and kernels of its own area and anything
+  from lower modules: never its own area's specifications or compositions, which sit above it.
+  When it needs one, its `Impl` module gets a computable copy, listed as a kernel (`diffIterImpl`,
+  `zipWith3Gen`). Two areas differ: `Contraction/Impl` sits above `Linalg`, whose `tensordot?` and
+  `matmulND?` its twins call, and `Fiber` and `Scan` are modules below `Reduce` and `Statistics`.
+  `lake test` checks the placement: twins and kernels only in `Impl` or `Numeric.Storage` modules,
+  specifications and compositions never in an `Impl` module. The properties module
+  `Numeric/Properties/NDArray/<Area>.lean` keeps the public theorems about `foo`, proved from the
+  specification (`getElem_ofFn`, `getElem_gather`) or by rewriting with `foo_eq_fooImpl`.
 * **Compilation.** A specification is `noncomputable`: it emits no code, and a missing `@[csimp]`
   is a compile error, never a slow path. The compiler replaces `foo` by `fooImpl` before
   specializing, so the C code of the callers is the code they had before, `fooImpl` for `foo`.

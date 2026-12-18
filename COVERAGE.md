@@ -130,21 +130,22 @@ Partly covered: each row names what is done and what is missing.
 
 ## Specifications
 
-`NumericTests/SpecCoverage.lean`, run by `lake test`, sorts the 618 array operations of the code
+`NumericTests/SpecCoverage.lean`, run by `lake test`, sorts the 619 array operations of the code
 modules by what their theorems say:
 
 | Level | Operations | Meaning |
 |---|---|---|
-| Entries | 353 | A theorem gives the entries of the result (`getElem_*`), next to its shape and when it succeeds. |
-| Reduced | 245 | A theorem equates the operation with an expression of specified operations: `?` versions and their kernels, `!` versions (`f! = r` when `f? = some r`), the `AnyNDArray` operations as their typed versions. |
-| Other theorems | 14 | Internal helpers (`setFlat`, `scatterIndex`, `tdLeft`, …) and `AnyNDArray.flatten`, `replaceNaN`, specified through the operations that use them. |
+| Entries | 355 | A theorem gives the entries of the result (`getElem_*`), next to its shape and when it succeeds. |
+| Reduced | 243 | A theorem equates the operation with an expression of specified operations: `?` versions and their kernels, `!` versions (`f! = r` when `f? = some r`), the `AnyNDArray` operations as their typed versions. |
+| Other theorems | 15 | Internal helpers (`setFlat`, `scatterIndex`, `tdLeft`, `diffIterImpl`, …) and `AnyNDArray.flatten`, `replaceNaN`, specified through the operations that use them. |
 | Exceptions | 6 | Reading `.npy` files (input and output, checked by every differential test), and three kernels specified through their only operation. The check fails on any other operation without a theorem. |
 
 91 operations are specifications with a proved fast twin registered by `@[csimp]`: the
 primitives (`ofFn`, `map`, `gather`, the zips, `reshape`), the gathers, reductions, scans, scatters,
 sorts, set operations, searches and products. The other array operations are wrappers, or are listed
 in `NumericTests/SpecReview/` as compositions of specifications (286) or as kernels used only inside
-twins (43); `lake test` fails on an operation in none of these groups.
+twins (44); `lake test` fails on an operation in none of these groups. The specifications are in
+`Numeric/NDArray/<Area>.lean`, their fast code in `Numeric/NDArray/<Area>/Impl.lean` below them.
 `PLAN-specs-as-definitions.md` describes the review.
 
 Sums are specified in NumPy's order (`Numeric/Pairwise.lean`, `python/PAIRWISE.md`): the runs of

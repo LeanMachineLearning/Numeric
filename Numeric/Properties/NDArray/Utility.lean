@@ -95,6 +95,7 @@ theorem diffWith?_eq {f : α → α → α} {a : NDArray α} {n : Nat} {axis : I
     diffWith? f a n axis none none = some (diffIter f n a ax (normalizeAxis_lt h)) := by
   rw [diffWith?_eq_diffWithImpl?]
   unfold diffWithImpl?
+  simp only [← diffIter_eq_diffIterImpl]
   simp only [hn, ↓reduceIte]
   split
   · rename_i h'; rw [h] at h'; cases h'
@@ -113,6 +114,7 @@ theorem diffWith?_eq_concat {f : α → α → α} {a : NDArray α} {n : Nat} {a
       some (diffIter f n (concat _ ax hc) ax (lt_ndim_concat hc)) := by
   rw [diffWith?_eq_diffWithImpl?]
   unfold diffWithImpl?
+  simp only [← diffIter_eq_diffIterImpl]
   simp only [hn, ↓reduceIte]
   split
   · rename_i h'; rw [h] at h'; cases h'

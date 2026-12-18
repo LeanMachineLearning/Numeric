@@ -224,6 +224,13 @@ partial def usedThroughAux (env : Environment) (n : Name) (seen : Std.HashSet Na
       out := usedThroughAux env c out
   return out
 
+/-- A module of fast code: `Numeric/NDArray/<Area>/Impl.lean`, below the area's specifications. -/
+def isImplModule (m : Name) : Bool := m.getString! == "Impl"
+
+/-- A module where twins and kernels may live: an `Impl` module, or a buffer kernel module under
+`Numeric/Storage/`. -/
+def isFastCodeModule (m : Name) : Bool := isImplModule m || (`Numeric.Storage).isPrefixOf m
+
 /-- The problems the gate finds: operations in no group, compositions calling a twin or a kernel,
 kernels called outside twins and kernels. -/
 def gateProblems (env : Environment) : Array String := Id.run do
@@ -251,6 +258,14 @@ def gateProblems (env : Environment) : Array String := Id.run do
     let bad := (usedThroughAux env n).toArray.filter kernels.contains
     unless bad.isEmpty do
       out := out.push s!"{n}: calls the kernels {bad.toList}, but is neither a twin nor a kernel"
+  -- Twins and kernels live in the fast-code modules; specifications and compositions do not.
+  for op in impls.toArray ++ kernels.toArray do
+    unless isFastCodeModule (moduleOf env op) do
+      out := out.push s!"{op}: a twin or a kernel outside an `Impl` or `Numeric.Storage` module \
+        ({moduleOf env op})"
+  for op in specs.toArray ++ comps.toArray do
+    if isImplModule (moduleOf env op) then
+      out := out.push s!"{op}: a specification or a composition inside {moduleOf env op}"
   return out.qsort (· < ·)
 
 /-- Prints the operations whose specification gives no entries, directly or by reduction, and fails

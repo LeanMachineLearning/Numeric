@@ -100,6 +100,9 @@ def kernels : List Lean.Name := [
   ``Numeric.NDArray.zipWith3Rows,
   -- The `ofFn` of `zipWith3`, which `zipWith3Impl` uses for a 0-dimensional result: a
   -- computable copy of the specification, which the twin cannot call.
-  ``Numeric.NDArray.zipWith3Gen]
+  ``Numeric.NDArray.zipWith3Gen,
+  -- `n` steps of `diffStepImpl`, in `diffWithImpl?`: the code of `diffIter`, which the twin
+  -- cannot call (`diffIter_eq_diffIterImpl`).
+  ``Numeric.NDArray.diffIterImpl]
 
 end NumericTests.SpecReview.Zips

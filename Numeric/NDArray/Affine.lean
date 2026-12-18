@@ -7,6 +7,7 @@ module
 
 public import Numeric.NDArray.Affine.Impl
 public import Numeric.Properties.NDArray.Affine.Impl
+import all Numeric.NDArray.Affine.Impl
 
 /-!
 # Affine gathers
@@ -136,28 +137,27 @@ theorem getElem_gatherAffine_of_cert (a : NDArray α) (t : Shape) (o : Int) (st 
   have := hcert j hj'
   lia
 
-/-- The array of shape `t` whose entry at `j` is `a[g j]`, for an index map `g` with an affine
-certificate: it is an affine gather. -/
-@[specialize] def gatherCert (a : NDArray α) (t : Shape) (g : List Nat → List Nat)
-    (hg : ∀ j, InBounds j t → InBounds (g j) a.shape) (o : Int) (st : List Int)
-    (hst : st.length = t.length)
-    (hcert : ∀ j, InBounds j t → (flatIndex a.shape (g j) : Int) = o + dot j st) : NDArray α :=
-  a.gatherAffine t o st hst (affineValid_of_cert a hg hcert)
-
 @[simp] theorem shape_gatherCert (a : NDArray α) (t : Shape) (g : List Nat → List Nat)
     (hg : ∀ j, InBounds j t → InBounds (g j) a.shape) (o : Int) (st : List Int)
     (hst : st.length = t.length)
     (hcert : ∀ j, InBounds j t → (flatIndex a.shape (g j) : Int) = o + dot j st) :
-    (a.gatherCert t g hg o st hst hcert).shape = t :=
-  shape_gatherAffine ..
+    (a.gatherCert t g hg o st hst hcert).shape = t := by
+  unfold gatherCert
+  rw [← gatherAffine_eq_gatherAffineImpl]
+  exact shape_gatherAffine ..
 
 @[simp] theorem getElem_gatherCert (a : NDArray α) (t : Shape) (g : List Nat → List Nat)
     (hg : ∀ j, InBounds j t → InBounds (g j) a.shape) (o : Int) (st : List Int)
     (hst : st.length = t.length)
     (hcert : ∀ j, InBounds j t → (flatIndex a.shape (g j) : Int) = o + dot j st) (j : List Nat)
     (hj : InBounds j (a.gatherCert t g hg o st hst hcert).shape) :
-    (a.gatherCert t g hg o st hst hcert)[j] = a[g j]'(hg j (by simpa using hj)) :=
-  getElem_gatherAffine_of_cert a t o st hst _ g hg hcert j hj
+    (a.gatherCert t g hg o st hst hcert)[j] = a[g j]'(hg j (by simpa using hj)) := by
+  have e : a.gatherCert t g hg o st hst hcert =
+      a.gatherAffine t o st hst (affineValid_of_cert a hg hcert) := by
+    unfold gatherCert
+    rw [← gatherAffine_eq_gatherAffineImpl]
+  rw [getElem_of_eq e]
+  exact getElem_gatherAffine_of_cert a t o st hst _ g hg hcert j _
 
 end NDArray
 
