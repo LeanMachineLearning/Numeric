@@ -87,48 +87,18 @@ theorem diagonalImpl?_spec (a : NDArray α) {offset axis1 axis2 : Int} {i j : Na
         d[jo ++ [y]] = a[diagSource a.shape.length i j jo (y + (diagStart offset).1)
           (y + (diagStart offset).2)]'(inBounds_diagSource (normalizeAxis_lt h1)
             (normalizeAxis_lt h2) hij (hd ▸ hk)) := by
-  have hi := normalizeAxis_lt h1
-  have hj := normalizeAxis_lt h2
-  have hP := isPermutation_diagPerm hi hj hij
-  have hfl : ((List.range a.ndim).filter (fun m => m != i && m != j)).length = a.ndim - 2 := by
-    have := hP.length_eq
-    simp only [diagPerm, List.length_append, List.length_cons, List.length_nil] at this
-    lia
   unfold diagonalImpl?
   split
   · rename_i i' j' h1' h2'
     rw [h1] at h1'; rw [h2] at h2'
     cases h1'; cases h2'
     simp only [hij, ↓reduceDIte]
-    split
-    · rename_i hl
-      have hj' : j = i + 1 := by lia
-      subst hj'
-      have hs : a.shape.length = i + 2 := hl.1.symm
-      refine ⟨_, rfl, ?_, ?_⟩
-      · rw [shape_diagLastImpl, diagOtherShape_last hs]
-      · intro jo y hk
-        have hn : a.ndim = i + 2 := hs
-        have hsrc : diagSource a.shape.length i (i + 1) jo (y + (diagStart offset).1)
-            (y + (diagStart offset).2) =
-            jo ++ [y + (diagStart offset).1, y + (diagStart offset).2] := by
-          have hjl : jo.length = i := by
-            have := hk.length_eq; simp [hs, shape_diagLastImpl] at this; lia
-          rw [diagSource, hs, diagPerm_last, permuteSource_range (by simp [hjl])]
-        rw [getElem_diagLastImpl]
-        exact getElem_congr hsrc.symm _
-    · refine ⟨_, rfl, ?_, ?_⟩
-      · rw [shape_diagLastImpl, shape_permuteDims]
-        congr 1
-        have hfl' : ((List.range a.shape.length).filter (fun m => m != i && m != j)).length =
-            a.shape.length - 2 := hfl
-        simp only [permuteShape, diagPerm, List.map_append, ndim]
-        rw [List.take_append_of_le_length (by simp [hfl']),
-          List.take_of_length_le (by simp [hfl'])]
-        rfl
-      · intro jo y hk
-        rw [getElem_diagLastImpl, getElem_permuteDims]
-        rfl
+    refine ⟨_, rfl, shape_gatherCert .., ?_⟩
+    intro jo y hk
+    have hl : jo.length = (diagOtherShape a.shape i j).length := by
+      have := hk.length_eq; simp at this; lia
+    rw [getElem_gatherCert]
+    exact getElem_congr (by rw [List.take_left' hl, ← hl]; simp) _
   · rename_i hne
     exact absurd h2 (hne i j h1)
 

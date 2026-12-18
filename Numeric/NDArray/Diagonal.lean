@@ -34,8 +34,9 @@ import Numeric.Properties.NDArray.Diagonal.Impl
 
 `diagLast`, `diagonal?`, `diagMatrixAux`, `outerWith` and `argwhereBy` are specifications (`gather`
 or `ofFn`); their code, in the `*Impl` twins of `Numeric.NDArray.Diagonal.Impl` substituted by
-`@[csimp]` theorems, reads the buffers directly. `diagonalImpl?` reads a diagonal of the last two
-axes from `a` directly (`diagLastImpl`), and moves the two axes to the end otherwise (`diagPerm`).
+`@[csimp]` theorems, reads the buffers directly. `diagonalImpl?` is an affine gather whose rows are
+the diagonals (`diagStrides`, `diagOffset`): it reads only the entries of the diagonals, whatever
+the two axes.
 The index maps that the specifications and the code share are in `Numeric.NDArray.Diagonal.Defs`.
 -/
 
