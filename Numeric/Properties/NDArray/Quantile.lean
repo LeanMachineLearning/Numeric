@@ -38,28 +38,7 @@ namespace NDArray
 
 variable {α β : Type} [Storage α]
 
-/-- The only lane of a 1-dimensional array is its list of entries. -/
-theorem lane_zero_of_shape {b : NDArray α} {n : Nat} (hb : b.shape = [n]) : b.lane 0 [] = b.toList := by
-  have hi : InBounds [] (b.shape.eraseIdx 0) := by rw [hb]; trivial
-  rw [lane_eq_ofFn b 0 hi]
-  apply List.ext_getElem (by simp [hb, toList])
-  intro k h1 h2
-  simp only [List.getElem_ofFn, List.insertIdx_zero, toList, Array.getElem_toList]
-  rw [getElem_eq_toArray]
-  congr 1
-  simp [hb, flatIndex]
-
 variable [SortOrder α]
-
-/-- `sortedList` is the merge sort of the entries in NumPy's order. -/
-theorem sortedList_eq (a : NDArray α) : a.sortedList = a.toList.mergeSort SortOrder.le := by
-  have hf : a.flatten.shape = [a.shape.size] := by simp [flatten]
-  have h0 : 0 < a.flatten.ndim := by simp [hf, ndim]
-  have hs : (a.flatten.sortBy SortOrder.le 0 h0).shape = [a.shape.size] := by
-    rw [shape_sortBy, hf]
-  unfold sortedList
-  rw [← lane_zero_of_shape hs, lane_sortBy _ _ _ _ (by rw [hf]; trivial), lane_zero_of_shape hf]
-  simp [toList]
 
 /-- `median?` reduces with the median of each fiber sorted in NumPy's order: by `getElem_reduce`,
 its entry at `j` is `medianSorted` of the sorted fiber of `j`. -/
@@ -73,7 +52,7 @@ theorem median?_eq [Storage β] [MedianOps α β] (a : NDArray α) {axis : Optio
   · rename_i m' h'
     have : m' = m := by rw [h] at h'; exact (Option.some.inj h').symm
     subst this
-    simp only [sortedList_eq]
+    simp only [reduceSorted, sortedList_eq]
 
 /-- `median?` fails on invalid axes: out of range or repeated. -/
 theorem median?_eq_none [Storage β] [MedianOps α β] (a : NDArray α) {axis : Option (List Int)}
@@ -126,7 +105,7 @@ theorem quantile?_eq [Storage β] [QuantileOps α β] (a : NDArray α) {q : Floa
   · rename_i m' h'
     have : m' = m := by rw [h] at h'; exact (Option.some.inj h').symm
     subst this
-    simp only [hn, ↓reduceIte, sortedList_eq]
+    simp only [hn, ↓reduceIte, reduceSorted, sortedList_eq]
 
 /-- `quantile?` fails where NumPy raises: an invalid `q`, invalid axes, or no entries along the
 axes. -/
@@ -223,7 +202,7 @@ theorem nanmedian?_eq [Storage β] [MedianOps α β] (a : NDArray α) {axis : Op
   · rename_i m' h'
     have : m' = m := by rw [h] at h'; exact (Option.some.inj h').symm
     subst this
-    simp only [hs, ↓reduceIte]
+    simp only [hs, ↓reduceIte, reduceSorted, sortedNonNaN]
     split <;> simp_all
 
 /-- `nanmedian?` of an empty array is NaN everywhere. -/
@@ -252,7 +231,7 @@ theorem nanquantile?_eq [Storage β] [QuantileOps α β] (a : NDArray α) {q : F
   · rename_i m' h'
     have : m' = m := by rw [h] at h'; exact (Option.some.inj h').symm
     subst this
-    simp only [hs, ↓reduceIte]
+    simp only [hs, ↓reduceIte, reduceSorted, sortedNonNaN]
 
 /-- `nanpercentile?` is `nanquantile?` at `q / 100`. -/
 theorem nanpercentile?_eq [Storage β] [QuantileOps α β] (a : NDArray α) (q : Float)

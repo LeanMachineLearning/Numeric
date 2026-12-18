@@ -49,7 +49,8 @@ def compositions : List Name := [
   ``Numeric.NDArray.bincount?, ``Numeric.NDArray.bincountWeights?, ``Numeric.NDArray.digitize?,
   ``Numeric.NDArray.histogram?, ``Numeric.NDArray.histogramInt?,
   ``Numeric.NDArray.histogramOf, ``Numeric.NDArray.histogramWeightedOf,
-  -- `Quantile`: `reduce` of the fibers sorted by `sortedList` (`flatten`, then `sortBy`). The
+  -- `Quantile`: `reduceSorted` (the fibers sorted by `sortedList`: `flatten`, then `sortBy`) of the
+  -- statistics of sorted lists, with the same statistics read in place for its code. The
   -- branch of the nan-quantiles on empty arrays is NumPy's early return, and gives the NaNs that
   -- the reduction gives.
   ``Numeric.NDArray.median?, ``Numeric.NDArray.quantile?, ``Numeric.NDArray.percentile?,
@@ -63,7 +64,9 @@ def kernels : List Name := [
   -- The sorts of the lanes of an array along an axis, in `sortByImpl` and `sortImpl`, and in
   -- `argsortByImpl` and `argsortImpl`.
   ``Numeric.NDArray.sortLanesImpl, ``Numeric.NDArray.argsortLanesImpl,
-  -- `sortLanesImpl`, `isinImpl`, and `Storage.uniqueValuesBuf`.
+  -- In `reduceSortedImpl`, for the fibers along axes that are not consecutive.
+  ``Numeric.NDArray.sortedApply,
+  -- `sortLanesImpl`, `isinImpl`, `reduceSortedImpl`, `sortedApply` and `Storage.uniqueValuesBuf`.
   ``Numeric.Storage.sortLanes,
   -- `argsortLanesImpl` (for `argsortByImpl` and `argsortImpl`), `lexsortStep`, and
   -- `Storage.uniqueBuf`.
