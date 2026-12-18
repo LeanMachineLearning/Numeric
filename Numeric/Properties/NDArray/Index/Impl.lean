@@ -15,9 +15,10 @@ import all Numeric.NDArray.Broadcast
 # Properties of `Numeric.NDArray.Index.Impl`
 
 What the code of basic indexing computes, which the `@[csimp]` theorems of `Numeric.NDArray.Index`
-use: `Storage.scatterRows` writes its values in the order of the rows (`Storage.toArray_scatterRows`),
-and `setIndexImpl` and `fillIndexImpl` write the values at the selected positions, in the row-major
-order of the selection (`toArray_setIndexImpl`, `toArray_fillIndexImpl`).
+use: `Storage.scatterRows` writes its values in the order of the rows
+(`Storage.toArray_scatterRows`), and `setIndexImpl` and `fillIndexImpl` write the values at the
+selected positions, in the row-major order of the selection (`toArray_setIndexImpl`,
+`toArray_fillIndexImpl`).
 -/
 
 public section

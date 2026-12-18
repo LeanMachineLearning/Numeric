@@ -178,6 +178,8 @@ theorem Slice.normalize_mem {sl : Slice} {n : Nat} {start step : Int} {len : Nat
         lia
       · lia
 
+/-! ### Resolution -/
+
 /-- An integer index along an axis of length `n`, possibly negative and then counted from the end,
 as a position in `0, …, n - 1`. -/
 @[expose] def normalizeIndex (n : Nat) (i : Int) : Option Nat :=
@@ -317,7 +319,7 @@ theorem size_stripOnes : (s : Shape) → (n : Nat) → Shape.size (stripOnes s n
       rw [size_stripOnes s n, Shape.size_cons, hd.1, Nat.one_mul]
     · rfl
 
-/-! ### Writing into a selection -/
+/-! ### Indexing -/
 
 namespace NDArray
 

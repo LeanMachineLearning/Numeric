@@ -22,10 +22,10 @@ import all Numeric.NDArray.AdvancedIndex
 /-!
 # Indices held by broadcast index arrays
 
-The definitions that the specification `NDArray.takeAxes` (`Numeric.NDArray.MultiIndex`) and its code
-(`Numeric.NDArray.MultiIndex.Impl`) share: the indices that index arrays, broadcast to a shape `B`,
-hold at `b ∈ B`, counted from the end when negative (`bcastIndexAt`, `bcastIndices`), and the bound
-of these indices (`inBounds_bcastIndices`).
+The definitions that the specification `NDArray.takeAxes` (`Numeric.NDArray.MultiIndex`) and its
+code (`Numeric.NDArray.MultiIndex.Impl`) share: the indices that index arrays, broadcast to a shape
+`B`, hold at `b ∈ B`, counted from the end when negative (`bcastIndexAt`, `bcastIndices`), and the
+bound of these indices (`inBounds_bcastIndices`).
 -/
 
 public section

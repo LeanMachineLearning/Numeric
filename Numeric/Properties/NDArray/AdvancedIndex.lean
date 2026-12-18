@@ -23,9 +23,10 @@ import all Numeric.NDArray.Sort
 /-!
 # Properties of `Numeric.NDArray.AdvancedIndex`
 
-The theorems about the definitions of `Numeric.NDArray.AdvancedIndex`: the shapes and the entries of their
-results, when they succeed, and their other properties. The definitions, and the lemmas
-their code needs, are in `Numeric.NDArray.AdvancedIndex`.
+The theorems about the definitions of `Numeric.NDArray.AdvancedIndex`: the shapes and the entries of
+their results, when they succeed, and their other properties. The definitions, and the lemmas their
+code needs, are in `Numeric.NDArray.AdvancedIndex`, `Numeric.NDArray.AdvancedIndex.Defs` and
+`Numeric.NDArray.AdvancedIndex.Impl` (the code of the specifications).
 
 * `take`: `shape_take`, `getElem_take`; `take?` along an axis: `isSome_take?_iff` (valid indices, or
   an empty selection), `shape_of_take?`, `getElem_of_take?`, `take?_eq_dite`; without an axis or for a

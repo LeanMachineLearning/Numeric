@@ -243,7 +243,8 @@ theorem toList_maskPositionsImpl (mask : NDArray Bool) :
 
 /-- The positions that `maskPositionsImpl` collects are positions of the mask. -/
 theorem maskPositionsImpl_lt (mask : NDArray Bool) :
-    ∀ i (hi : i < (maskPositionsImpl mask).size), (maskPositionsImpl mask)[i] < mask.shape.size := by
+    ∀ i (hi : i < (maskPositionsImpl mask).size),
+      (maskPositionsImpl mask)[i] < mask.shape.size := by
   intro i hi
   have hmem : (maskPositionsImpl mask)[i] ∈ (maskPositionsImpl mask).toList := by simp
   rw [toList_maskPositionsImpl] at hmem

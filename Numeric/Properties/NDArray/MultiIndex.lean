@@ -24,7 +24,8 @@ import Numeric.NDArray.Elementwise
 # Properties of `Numeric.NDArray.MultiIndex`
 
 The theorems about the definitions of `Numeric.NDArray.MultiIndex`. The definitions, and the lemmas
-their code needs, are in `Numeric.NDArray.MultiIndex`.
+their code needs, are in `Numeric.NDArray.MultiIndex`, `Numeric.NDArray.MultiIndex.Defs` and
+`Numeric.NDArray.MultiIndex.Impl` (the code of the specifications).
 
 * `takeAxes`, the core of indexing with several arrays: `shape_takeAxes`, `getElem_takeAxes`.
 * `takeAxes?`: `takeAxes?_isOk_iff` (the arrays broadcast together to a shape `B`, the axes exist,

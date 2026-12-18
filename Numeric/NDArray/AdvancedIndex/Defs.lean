@@ -25,7 +25,8 @@ import all Numeric.NDArray.Sort
 The definitions that the specifications of `Numeric.NDArray.AdvancedIndex` and their code
 (`Numeric.NDArray.AdvancedIndex.Impl`) share: indices counted from the end when negative
 (`wrapIndex`), index arrays whose entries are valid along an axis (`IndicesIn`), the shape of `take`
-(`takeShape`), and the bounds of the multi-indices that `take`, `takeAlongAxis` and `maskIndex` read.
+(`takeShape`), and the bounds of the multi-indices that `take`, `takeAlongAxis` and `maskIndex`
+read.
 -/
 
 public section

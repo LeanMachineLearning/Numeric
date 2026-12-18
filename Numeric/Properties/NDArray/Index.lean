@@ -20,8 +20,9 @@ import all Numeric.NDArray.Manipulation
 # Properties of `Numeric.NDArray.Index`
 
 The theorems about the definitions of `Numeric.NDArray.Index`: the shapes and the entries of their
-results, when they succeed, and their other properties. The definitions, and the lemmas
-their code needs, are in `Numeric.NDArray.Index`.
+results, when they succeed, and their other properties. The definitions, and the lemmas their code
+needs, are in `Numeric.NDArray.Index`, `Numeric.NDArray.Index.Defs` and `Numeric.NDArray.Index.Impl`
+(the code of the specifications).
 
 * Basic indexing: `index?_eq` (it succeeds when the index resolves), `index?_eq_error` (it fails
   otherwise), `shape_index` and `getElem_index` (the entry at `j` is the entry of `a` at
