@@ -105,12 +105,6 @@ theorem getElem_toArray_gatherMid (a : NDArray α) (t : Shape) (P M B S : Nat)
   simp only [e]
   exact Storage.getElem_toArray_gather3 a.buf P M B S (by rw [a.size_buf]; exact hS) off hp hi hb _
 
-end NDArray
-
-namespace NDArray
-
-variable {α : Type u} [Storage α]
-
 /-- Replaces the axis `k` of `a` by the axes `mid`, along which the entries are those of `a` at the
 positions `σ i` of the axis `k`: the entry at `j₁ ++ j₂ ++ j₃` (`j₁` of length `k`, `j₂` of length
 `mid.length`) is the entry of `a` at `j₁ ++ σ (flatIndex mid j₂) :: j₃`. This is the specification;

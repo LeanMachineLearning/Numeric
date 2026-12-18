@@ -181,12 +181,6 @@ range, in particular for 0-dimensional arrays, as NumPy. -/
 def unstack! (a : NDArray α) (axis : Int := 0) : List (NDArray α) :=
   getOrPanic (a.unstack? axis) "unstack: axis out of range"
 
-end NDArray
-
-namespace NDArray
-
-variable {α : Type u} [Storage α]
-
 /-- Repeats `a` `reps[k]` times along each axis `k`, as NumPy's `tile`: the shape of `a` and `reps`
 are first padded on the left with `1`s to the same length, and the entry at `j` is the entry of `a`
 at `tileSource a.shape reps j`. This is the specification; the code is `tileImpl`
@@ -215,12 +209,6 @@ repetitions do. -/
 /-- `tile` with integer repetitions, as NumPy. Panics where NumPy raises. -/
 def tile! (a : NDArray α) (reps : List Int) : NDArray α :=
   getOrPanic (a.tile? reps) "tile: negative repetitions"
-
-end NDArray
-
-namespace NDArray
-
-variable {α : Type u} [Storage α]
 
 /-- Repeats each position along the axis `k` of `a` as the table `tab` says: position `i` along `k`
 of the result is position `tab[i]` of `a`. This is the specification; the code is `repeatByImpl`
@@ -338,12 +326,6 @@ other than `1`. -/
 def squeeze! (a : NDArray α) (axis : Option (List Int) := none) : NDArray α :=
   getOrPanic (a.squeeze? axis) "squeeze: invalid axes"
 
-end NDArray
-
-namespace NDArray
-
-variable {α : Type u} [Storage α]
-
 /-- Reverses the order of the entries along the axes where the mask `m` is `true`: the entry at `j`
 is the entry of `a` at `flipIndex m a.shape j`. This is the specification; the code is `flipImpl`
 (`flip_eq_flipImpl`). -/
@@ -367,12 +349,6 @@ is the entry of `a` at `flipIndex m a.shape j`. This is the specification; the c
 /-- `flip` as in the array API. Panics where NumPy raises. -/
 def flip! (a : NDArray α) (axis : Option (List Int) := none) : NDArray α :=
   getOrPanic (a.flip? axis) "flip: invalid axes"
-
-end NDArray
-
-namespace NDArray
-
-variable {α : Type u} [Storage α]
 
 /-- The `P` slabs of `L` entries of `a`, each rolled by `s ≤ L` positions in row-major order: the
 entry at row-major position `k` is the entry of `a` at `k / L * L + rollNat s L (k % L)`. This is the
