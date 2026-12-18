@@ -9,6 +9,8 @@ public import Numeric.NDArray.Search
 public import Numeric.Properties.NDArray.Search
 public import Numeric.Storage.Unique
 public import Numeric.Properties.Storage.Unique
+public import Numeric.NDArray.Set.Defs
+public import Numeric.NDArray.Set.Impl
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Join
@@ -16,6 +18,7 @@ import all Numeric.NDArray.Manipulation
 import all Numeric.NDArray.Reduce
 import all Numeric.NDArray.Search
 import all Numeric.NDArray.Sort
+import all Numeric.NDArray.Set.Impl
 
 /-!
 # Set functions
@@ -52,8 +55,9 @@ The list-level definitions and kernels are in `Numeric.Storage.Unique`. The spec
 
 `uniqueValuesBy`, `uniqueIndicesBy`, `uniqueCountsBy`, `uniqueInverseBy`, `uniqueCounts`, `uniqueAll`
 and `isinBy` are specifications, which the kernel evaluates: the arrays of the lists above, and
-`List.any` for `isin`. Their code is in `*Impl` twins, which compute on buffers. `uniqueValues`,
-`uniqueInverse` and `isin` are compositions of them, exposed so that the kernel evaluates them too.
+`List.any` for `isin`. Their code is in `*Impl` twins, which compute on buffers
+(`Numeric.NDArray.Set.Impl`). `uniqueValues`, `uniqueInverse` and `isin` are compositions of them,
+exposed so that the kernel evaluates them too. `UniqueAll` is in `Numeric.NDArray.Set.Defs`.
 -/
 
 public section
@@ -66,17 +70,6 @@ namespace Numeric
 
 /-! ### Unique values of an array -/
 
-/-- The results of `unique_all`. -/
-structure UniqueAll (α : Type u) [Storage α] where
-  /-- The unique values, sorted. -/
-  values : NDArray α
-  /-- The position, in row-major order, of the first occurrence of each unique value. -/
-  indices : NDArray Nat
-  /-- The number of the unique value of each entry, with the shape of the array. -/
-  inverseIndices : NDArray Nat
-  /-- The number of occurrences of each unique value. -/
-  counts : NDArray Nat
-
 namespace NDArray
 
 variable {α : Type u} [Storage α] [BEq α] (le : α → α → Bool) (a : NDArray α)
@@ -86,12 +79,6 @@ entries in row-major order. This is the specification; the code is `uniqueValues
 (`uniqueValuesBy_eq_uniqueValuesByImpl`). -/
 @[expose] noncomputable def uniqueValuesBy : NDArray α :=
   ofList1 (uniqueValuesList le a.toList)
-
-/-- `uniqueValuesBy` on buffers: `Storage.uniqueValuesBuf` sorts the entries and splits them into
-runs. -/
-@[specialize] def uniqueValuesByImpl : NDArray α :=
-  let u := Storage.uniqueValuesBuf le a.buf
-  ⟨[Storage.size u.1], u.1, by simp⟩
 
 theorem uniqueValuesByImpl_eq : a.uniqueValuesByImpl le = ofList1 (uniqueValuesList le a.toList) := by
   have h := (Storage.uniqueValuesBuf_spec le a.buf).1
@@ -112,11 +99,6 @@ theorem uniqueValuesByImpl_eq : a.uniqueValuesByImpl le = ofList1 (uniqueValuesL
 `uniqueIndicesByImpl` (`uniqueIndicesBy_eq_uniqueIndicesByImpl`). -/
 @[expose] noncomputable def uniqueIndicesBy : NDArray Nat :=
   ofList1 (uniqueIndicesList le a.toList)
-
-/-- `uniqueIndicesBy` on buffers, with `Storage.uniqueBuf`. -/
-@[specialize] def uniqueIndicesByImpl : NDArray Nat :=
-  let u := Storage.uniqueBuf le a.buf
-  ⟨[u.indices.size], u.indices, by simp; rfl⟩
 
 theorem uniqueIndicesByImpl_eq :
     a.uniqueIndicesByImpl le = ofList1 (uniqueIndicesList le a.toList) := by
@@ -139,11 +121,6 @@ theorem uniqueIndicesByImpl_eq :
 (`uniqueCountsBy_eq_uniqueCountsByImpl`). -/
 @[expose] noncomputable def uniqueCountsBy : NDArray Nat :=
   ofList1 (uniqueCountsList le a.toList)
-
-/-- `uniqueCountsBy` on buffers, with `Storage.uniqueValuesBuf`. -/
-@[specialize] def uniqueCountsByImpl : NDArray Nat :=
-  let u := Storage.uniqueValuesBuf le a.buf
-  ⟨[u.2.size], u.2, by simp; rfl⟩
 
 theorem uniqueCountsByImpl_eq : a.uniqueCountsByImpl le = ofList1 (uniqueCountsList le a.toList) := by
   have h := (Storage.uniqueValuesBuf_spec le a.buf).2
@@ -169,11 +146,6 @@ code is `uniqueInverseByImpl` (`uniqueInverseBy_eq_uniqueInverseByImpl`). -/
 @[expose] noncomputable def uniqueInverseBy : NDArray Nat :=
   ofArray a.shape (uniqueInverseList le a.toList).toArray (size_uniqueInverseList_toList le a)
 
-/-- `uniqueInverseBy` on buffers, with `Storage.uniqueBuf`. -/
-@[specialize] def uniqueInverseByImpl : NDArray Nat :=
-  let u := Storage.uniqueBuf le a.buf
-  ⟨a.shape, u.inverse, by rw [← a.size_buf]; exact u.size_inverse⟩
-
 theorem uniqueInverseByImpl_eq : a.uniqueInverseByImpl le =
     ofArray a.shape (uniqueInverseList le a.toList).toArray (size_uniqueInverseList_toList le a) := by
   have h := (Storage.uniqueBuf_spec le a.buf).2.2.2
@@ -196,14 +168,6 @@ which sorts the entries once for the four results (`uniqueAll_eq_uniqueAllImpl`)
     indices := a.uniqueIndicesBy SortOrder.le
     inverseIndices := a.uniqueInverseBy SortOrder.le
     counts := a.uniqueCountsBy SortOrder.le }
-
-/-- `uniqueAll` on buffers: one call of `Storage.uniqueBuf` gives the four results. -/
-@[specialize] def uniqueAllImpl [SortOrder α] : UniqueAll α :=
-  let u := Storage.uniqueBuf SortOrder.le a.buf
-  { values := ⟨[Storage.size u.values], u.values, by simp⟩
-    indices := ⟨[u.indices.size], u.indices, by simp; rfl⟩
-    inverseIndices := ⟨a.shape, u.inverse, by rw [← a.size_buf]; exact u.size_inverse⟩
-    counts := ⟨[u.counts.size], u.counts, by simp; rfl⟩ }
 
 /-- The code of `uniqueAll` computes `uniqueAll`. -/
 @[csimp] theorem uniqueAll_eq_uniqueAllImpl : @uniqueAll = @uniqueAllImpl := by
@@ -241,11 +205,6 @@ those of `uniqueValuesBy` and `uniqueCountsBy`. This is the specification; the c
 @[expose] noncomputable def uniqueCounts [SortOrder α] : NDArray α × NDArray Nat :=
   (a.uniqueValuesBy SortOrder.le, a.uniqueCountsBy SortOrder.le)
 
-/-- `uniqueCounts` on buffers: one call of `Storage.uniqueValuesBuf` gives both results. -/
-@[specialize] def uniqueCountsImpl [SortOrder α] : NDArray α × NDArray Nat :=
-  let u := Storage.uniqueValuesBuf SortOrder.le a.buf
-  (⟨[Storage.size u.1], u.1, by simp⟩, ⟨[u.2.size], u.2, by simp; rfl⟩)
-
 /-- The code of `uniqueCounts` computes `uniqueCounts`. -/
 @[csimp] theorem uniqueCounts_eq_uniqueCountsImpl : @uniqueCounts = @uniqueCountsImpl := by
   funext α _ _ a _
@@ -262,17 +221,6 @@ of each entry, those of `uniqueValuesBy` and `uniqueInverseBy`. -/
 end NDArray
 
 /-! ### `isin` -/
-
-namespace Storage
-
-variable {α : Type u} [Storage α]
-
-/-- Whether `f` holds for some entry of `b` at a position from `i` on, read in place. -/
-@[specialize] def anyFrom (b : Buf α) (f : α → Bool) (i : Nat) : Bool :=
-  if h : i < size b then f (get b i h) || anyFrom b f (i + 1) else false
-termination_by size b - i
-
-end Storage
 
 namespace NDArray
 
@@ -296,11 +244,6 @@ This is the specification; the code is `isinByImpl`, which reads the buffer of `
 @[expose] noncomputable def isinBy (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : Bool := false) :
     NDArray Bool :=
   x1.map fun x => x2.toList.any (eq x ·) != invert
-
-/-- `isinBy`, reading the buffer of `x2` in place. -/
-@[specialize] def isinByImpl (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : Bool := false) :
-    NDArray Bool :=
-  x1.map fun x => Storage.anyFrom x2.buf (eq x ·) 0 != invert
 
 /-- The code of `isinBy` computes `isinBy`. -/
 @[csimp] theorem isinBy_eq_isinByImpl : @isinBy = @isinByImpl := by
