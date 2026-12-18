@@ -47,8 +47,8 @@ def compositions : List Name := [
   ``Numeric.NDArray.uniqueValues, ``Numeric.NDArray.uniqueInverse, ``Numeric.NDArray.isin,
   -- `Histogram`: folds of lists (`counts`, `weightedCounts`), `searchsorted`, `linspace` and the
   -- reductions `min?` and `max?`. The blocks of `65536` entries of the weighted histograms are
-  -- NumPy's order of the sums, not a speed-up.
-  ``Numeric.NDArray.bincount?, ``Numeric.NDArray.bincountWeights?, ``Numeric.NDArray.digitize?,
+  -- NumPy's order of the sums, not a speed-up. `bincount?` and `bincountWeights?` have twins.
+  ``Numeric.NDArray.digitize?,
   ``Numeric.NDArray.histogram?, ``Numeric.NDArray.histogramInt?,
   ``Numeric.NDArray.histogramOf, ``Numeric.NDArray.histogramWeightedOf,
   -- `Quantile`: `reduce` of the fibers sorted by `sortedList` (`flatten`, then `sortBy`). The

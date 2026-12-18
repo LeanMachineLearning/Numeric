@@ -29,16 +29,17 @@ macro "withIntegral " a:term:max k:term : term => `((
     | _ => none
   r.getD (reject s!"bincount of an array of data type {($a : AnyNDArray).dtype.name}") : IO UInt32))
 
-/-- Runs `k` on an array of a real data type, as `float64` weights. -/
-def withWeights (a : AnyNDArray) (k : {β : Type} → [Storage β] → [AsType β Float] → NDArray β →
-    IO UInt32) : IO UInt32 :=
-  let r : Option (IO UInt32) := match a.dtype with
-    | .bool => tryAs Bool a k | .int8 => tryAs Int8 a k | .int16 => tryAs Int16 a k
-    | .int32 => tryAs Int32 a k | .int64 => tryAs Int64 a k | .uint8 => tryAs UInt8 a k
-    | .uint16 => tryAs UInt16 a k | .uint32 => tryAs UInt32 a k | .uint64 => tryAs UInt64 a k
-    | .float32 => tryAs Float32 a k | .float64 => tryAs Float a k
+/-- Runs `k` on an array of a real data type, as `float64` weights. A macro, as `withIntegral`, so
+that `k` is compiled for each data type: as a function, `withWeights` compiled it once, with its
+entries read through the instances, and `bincount` with weights took 50 ns per entry. -/
+macro "withWeights " a:term:max k:term : term => `((
+  let r : Option (IO UInt32) := match ($a : AnyNDArray).dtype with
+    | .bool => tryAs Bool $a $k | .int8 => tryAs Int8 $a $k | .int16 => tryAs Int16 $a $k
+    | .int32 => tryAs Int32 $a $k | .int64 => tryAs Int64 $a $k | .uint8 => tryAs UInt8 $a $k
+    | .uint16 => tryAs UInt16 $a $k | .uint32 => tryAs UInt32 $a $k | .uint64 => tryAs UInt64 $a $k
+    | .float32 => tryAs Float32 $a $k | .float64 => tryAs Float $a $k
     | _ => none
-  r.getD (reject s!"weights of data type {a.dtype.name}")
+  r.getD (reject s!"weights of data type {($a : AnyNDArray).dtype.name}") : IO UInt32))
 
 /-- Parses the range of `histogram`. -/
 def parseRange (s : String) : Option (Option (Float × Float)) :=
@@ -115,7 +116,7 @@ def ops : List Op := [
     | [a, w], [ml] => withIntegral a fun x => withWeights w fun y => do
       let some ml := ml.toNat? | reject s!"bad minlength {ml}"
       -- NumPy ignores the weights of an empty `x`, and counts in `int64`.
-      if x.ndim = 1 ∧ x.toList.isEmpty then
+      if x.ndim = 1 ∧ x.size = 0 then
         match x.bincount? ml with
         | some r => write out (toInt64 r)
         | none => reject "unreachable"

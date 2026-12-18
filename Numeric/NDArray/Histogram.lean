@@ -10,7 +10,10 @@ public import Numeric.Cast
 public import Numeric.NDArray.Search
 public import Numeric.NDArray.Creation
 public import Numeric.NDArray.Statistics
+public import Numeric.NDArray.Histogram.Impl
+public import Numeric.Properties.NDArray.Histogram.Impl
 import all Numeric.NDArray.Search
+import all Numeric.NDArray.Histogram.Impl
 
 /-!
 # `bincount`, `digitize` and `histogram`
@@ -34,7 +37,8 @@ import all Numeric.NDArray.Search
 These operations are compositions of specified operations (`ofArray`, `searchsorted`, `linspace`,
 `min?`, `max?`) with folds of lists, exposed so that the kernel evaluates them where their
 arithmetic reduces: on integers, `bincount?`, and `digitize?` with a conversion to `float64` that
-the kernel evaluates.
+the kernel evaluates. `bincount?` and `bincountWeights?` are specifications with `@[csimp]` twins
+(`Numeric.NDArray.Histogram.Impl`), which read the buffers in place instead of lists of entries.
 -/
 
 public section
@@ -89,8 +93,9 @@ NumPy's conversion to `int64`). -/
     if vs.all (0 ≤ ·) then some (vs.map Int.toNat) else none
 
 /-- NumPy's `bincount(x, minlength)`. `none` where NumPy raises: `x` not 1-dimensional, or a
-negative entry. -/
-@[expose] def bincount? [AsType α Int64] (x : NDArray α) (minlength : Nat := 0) : Option (NDArray Nat) := do
+negative entry. This is the specification; the code is `bincountImpl?`
+(`bincount?_eq_bincountImpl?`). -/
+@[expose] noncomputable def bincount? [AsType α Int64] (x : NDArray α) (minlength : Nat := 0) : Option (NDArray Nat) := do
   let vs ← x.binValues?
   let len := bincountLength vs minlength
   return ofArray [len] (counts vs len) (by
@@ -98,8 +103,9 @@ negative entry. -/
 
 /-- NumPy's `bincount(x, weights, minlength)`: the weights converted to `float64`. `none` where
 NumPy raises, or if the weights do not have the length of `x`. NumPy ignores the weights of an empty
-`x` and then returns `bincount? x minlength`, in `int64`. -/
-@[expose] def bincountWeights? {β : Type} [Storage β] [AsType α Int64] [AsType β Float] (x : NDArray α)
+`x` and then returns `bincount? x minlength`, in `int64`. This is the specification; the code is
+`bincountWeightsImpl?` (`bincountWeights?_eq_bincountWeightsImpl?`). -/
+@[expose] noncomputable def bincountWeights? {β : Type} [Storage β] [AsType α Int64] [AsType β Float] (x : NDArray α)
     (w : NDArray β) (minlength : Nat := 0) : Option (NDArray Float) := do
   let vs ← x.binValues?
   if w.ndim ≠ 1 ∨ w.toList.length ≠ vs.length then none
@@ -109,6 +115,48 @@ NumPy raises, or if the weights do not have the length of `x`. NumPy ignores the
       (by
         rw [weightedCounts, List.size_foldl_eq_size_of_size_eq _ _ (fun _ _ => Array.size_modify ..),
           Array.size_replicate]; simp)
+
+/-- The code of `bincount?` computes `bincount?`. -/
+@[csimp] theorem bincount?_eq_bincountImpl? : @bincount? = @bincountImpl? := by
+  funext α _ _ x minlength
+  unfold bincount? bincountImpl? binValues?
+  have hb : (x.toList.map fun v => (AsType.cast v : Int64).toInt) = x.toList.map binInt := rfl
+  by_cases h1 : x.ndim ≠ 1
+  · simp [h1]
+  · simp only [h1, ↓reduceIte, hb, ← binsNonneg_eq]
+    split
+    · simp only [Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq]
+      refine ext_iff'.2 ⟨by dsimp only; rw [shape_ofArray, binsLength_eq]; rfl, ?_⟩
+      rw [toArray_ofArray]
+      show _ = Storage.toArray (binCountsBuf ..)
+      rw [toArray_binCountsBuf, binsLength_eq]
+      rfl
+    · simp
+
+/-- The code of `bincountWeights?` computes `bincountWeights?`. -/
+@[csimp] theorem bincountWeights?_eq_bincountWeightsImpl? :
+    @bincountWeights? = @bincountWeightsImpl? := by
+  funext α _ β _ _ _ x w minlength
+  unfold bincountWeights? bincountWeightsImpl? binValues?
+  have hb : (x.toList.map fun v => (AsType.cast v : Int64).toInt) = x.toList.map binInt := rfl
+  by_cases h1 : x.ndim ≠ 1
+  · simp [h1]
+  · simp only [h1, ↓reduceIte, hb, ← binsNonneg_eq]
+    split
+    · have hl : (List.map Int.toNat (List.map binInt x.toList)).length = x.shape.size := by
+        simp [toList]
+      have hw : w.toList.length = w.shape.size := by simp [toList]
+      simp only [Option.bind_eq_bind, Option.bind_some, hl, hw]
+      split
+      · rfl
+      · rename_i hcond
+        simp only [Option.pure_def, Option.some.injEq]
+        refine ext_iff'.2 ⟨by dsimp only; rw [shape_ofArray, binsLength_eq]; rfl, ?_⟩
+        rw [toArray_ofArray]
+        show _ = Storage.toArray (binWeightsBuf x w (by lia) _)
+        rw [toArray_binWeightsBuf, binsLength_eq]
+        rfl
+    · simp
 
 /-- NumPy's `digitize(x, bins, right)`. `none` where NumPy raises: `bins` not 1-dimensional or not
 monotonic. -/
