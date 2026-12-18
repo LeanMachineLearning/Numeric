@@ -46,10 +46,32 @@ is the specification, which sorts with `argsortListFuel`, which the kernel evalu
   keys.foldl (fun order k => (argsortListFuel SortOrder.le (order.filterMap fun p => k[p]?)).map
     fun r => order.getD r 0) (List.range n)
 
+omit [Storage α] in
+/-- `lexsortStep` is the step of `lexsortOrder`, on arrays. -/
+theorem toList_lexsortStep [SortOrder α] (order : Array Nat) (k : Array α) :
+    (lexsortStep order k).toList = (argsortList SortOrder.le (order.toList.filterMap fun p => k[p]?)).map
+      fun r => order.toList.getD r 0 := by
+  have hperm := @Storage.toList_argsortLanes_one α (Storage.array α) SortOrder.le true
+    (fun _ => SortOrder.isTotalPreorder_le)
+    (order.filterMap fun p => k[p]?).size (order.filterMap fun p => k[p]?) (by simp; rfl)
+  simp only [lexsortStep, Array.toList_map]
+  erw [hperm]
+  change List.map _ (argsortList SortOrder.le (order.filterMap fun p => k[p]?).toList) = _
+  rw [Array.toList_filterMap]
+  congr 1
+  funext r
+  rw [List.getD_eq_getElem?_getD, Array.getElem?_toList]
+
 /-- The code of `lexsortOrder` computes `lexsortOrder`. -/
 @[csimp] theorem lexsortOrder_eq_lexsortOrderImpl : @lexsortOrder = @lexsortOrderImpl := by
-  funext
+  funext α _ n keys
   simp only [lexsortOrder, lexsortOrderImpl, argsortListFuel_eq]
+  suffices h : ∀ o : Array Nat, (keys.foldl lexsortStep o).toList = keys.foldl (fun order k =>
+      (argsortList SortOrder.le (order.filterMap fun p => k[p]?)).map fun r => order.getD r 0) o.toList by
+    rw [h, Array.toList_range]
+  induction keys with
+  | nil => intro o; rfl
+  | cons k ks ih => intro o; rw [List.foldl_cons, List.foldl_cons, ih, toList_lexsortStep]
 
 /-- NumPy's `lexsort(keys)` for 1-dimensional keys of the same length. `none` where NumPy raises:
 no keys, or keys of different shapes. -/

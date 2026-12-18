@@ -815,4 +815,29 @@ theorem all_zip_eq_true_iff {δ : Type u} {ε : Type v} (l : List δ) (l' : List
     rw [List.getElem_zip]
     exact H k (by lia)
 
+/-- For a total preorder, `mergeSort` reverses a list whose entries strictly decrease: no two of
+its entries compare both ways, so its only sorted permutation is its reverse. -/
+theorem mergeSort_eq_reverse {le : α → α → Bool}
+    (trans : ∀ a b c, le a b = true → le b c = true → le a c = true)
+    (total : ∀ a b, (le a b || le b a) = true) {l : List α}
+    (h : l.Pairwise fun a b => le a b = false) : l.mergeSort le = l.reverse := by
+  have hrefl : ∀ a, le a a = true := fun a => by simpa using total a a
+  refine Perm.eq_of_pairwise (le := fun a b => le a b = true) ?_ (pairwise_mergeSort trans total l)
+    ?_ ((mergeSort_perm l le).trans (reverse_perm l).symm)
+  · intro a b ha hb hab hba
+    rw [mem_mergeSort] at ha
+    rw [mem_reverse] at hb
+    obtain ⟨i, hi, rfl⟩ := getElem_of_mem ha
+    obtain ⟨j, hj, rfl⟩ := getElem_of_mem hb
+    rcases Nat.lt_trichotomy i j with hij | rfl | hij
+    · have := pairwise_iff_getElem.1 h i j hi hj hij
+      simp_all
+    · rfl
+    · have := pairwise_iff_getElem.1 h j i hj hi hij
+      simp_all
+  · rw [pairwise_reverse]
+    refine h.imp fun {a b} hab => ?_
+    have := total a b
+    simp_all
+
 end List

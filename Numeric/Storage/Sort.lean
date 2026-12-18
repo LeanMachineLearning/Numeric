@@ -12,10 +12,13 @@ public import Numeric.Properties.Storage
 /-!
 # Sorting buffers
 
-The kernels of `NDArray.sortBy` and `NDArray.argsortBy`: `Storage.sortLanes` sorts every lane of a
-buffer with the merge sort of `List.mergeSort` (the same splits and merges, in place), and
-`Storage.argsortLanes` sorts the positions of every lane in the same way (`argsortList`). Their
-properties are in `Numeric.Properties.Storage.Sort`.
+The kernels of `NDArray.sortBy`, `NDArray.argsortBy`, `NDArray.sort` and `NDArray.argsort`:
+`Storage.sortLanes` sorts every lane of a buffer with the merge sort of `List.mergeSort` (the same
+splits and merges, in place), and `Storage.argsortLanes` sorts the positions of every lane in the
+same way (`argsortList`), comparing the entries at these positions. With `lawful`, for a comparison that is a total preorder
+(`IsTotalPreorder`), whose stable sort is determined, they skip the merges of runs already in order,
+leave a lane in order as it is (`chainLe`) and reverse a lane whose entries strictly decrease
+(`chainGt`, `reverseLoop`). Their properties are in `Numeric.Properties.Storage.Sort`.
 -/
 
 public section
@@ -58,6 +61,11 @@ copied to scratch positions of the same buffer, then merged with the second half
 namespace Storage
 
 variable {α : Type u} [Storage α]
+
+/-- `le` is a total preorder: transitive, and total in the sense of `List.pairwise_mergeSort`. The
+merge sorts may then skip the merges of runs already in order. -/
+@[expose] def IsTotalPreorder (le : α → α → Bool) : Prop :=
+  (∀ a b c, le a b = true → le b c = true → le a c = true) ∧ ∀ a b, (le a b || le b a) = true
 
 /-- The entry at position `i`, or `d` if there is none. -/
 @[inline] def getD (b : Buf α) (i : Nat) (d : α) : α :=
@@ -163,44 +171,85 @@ half into the positions from `p` on. -/
     (by lia) (by lia) (by lia) c3.1 c3.2
 
 /-- The merge of the two sorted halves of a segment (see `mergeFrom`): the entries of the first half
-that come before the first entry `y` of the second half (`scanLe`) stay in place. -/
-@[inline] def mergeHalves (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
-    (hsn : s + (n + 1) / 2 ≤ sz) (c : Buf α) (hc : size c = sz) : {c : Buf α // size c = sz} :=
+that come before the first entry `y` of the second half (`scanLe`) stay in place. When `lawful` (the
+comparison is a total preorder, so that the halves are sorted), the merge is skipped if the last entry
+of the first half comes before `y`: the halves are then in order. -/
+@[inline] def mergeHalves (le : α → α → Bool) (lawful : Bool) (s sz lo n : Nat) (h4 : 4 ≤ n)
+    (hn : lo + n ≤ s) (hsn : s + (n + 1) / 2 ≤ sz) (c : Buf α) (hc : size c = sz) :
+    {c : Buf α // size c = sz} :=
   let y := get c (lo + (n + 1) / 2) (by rw [hc]; lia)
-  have hp := scanLe_bounds le c y (lo + (n + 1) / 2) (by rw [hc]; lia) lo
-    (Nat.le_add_right lo ((n + 1) / 2))
-  mergeFrom le s sz lo n (scanLe le c y (lo + (n + 1) / 2) (by rw [hc]; lia) lo) h4 hn hsn
-    hp.1 hp.2 c hc
+  if lawful && le (get c (lo + (n + 1) / 2 - 1) (by rw [hc]; lia)) y then ⟨c, hc⟩
+  else
+    have hp := scanLe_bounds le c y (lo + (n + 1) / 2) (by rw [hc]; lia) lo
+      (Nat.le_add_right lo ((n + 1) / 2))
+    mergeFrom le s sz lo n (scanLe le c y (lo + (n + 1) / 2) (by rw [hc]; lia) lo) h4 hn hsn
+      hp.1 hp.2 c hc
+
+/-- Whether the entries at positions `i, …, e - 1` are in order for `le`: `le` holds between
+consecutive ones. -/
+@[specialize] def chainLe (le : α → α → Bool) (b : Buf α) (e : Nat) (he : e ≤ size b) (i : Nat) :
+    Bool :=
+  if h : i + 1 < e then
+    le (get b i (by lia)) (get b (i + 1) (by lia)) && chainLe le b e he (i + 1)
+  else true
+termination_by e - i
+
+/-- Whether the entries at positions `i, …, e - 1` strictly decrease for `le`: `le` fails between
+consecutive ones. -/
+@[specialize] def chainGt (le : α → α → Bool) (b : Buf α) (e : Nat) (he : e ≤ size b) (i : Nat) :
+    Bool :=
+  if h : i + 1 < e then
+    !le (get b i (by lia)) (get b (i + 1) (by lia)) && chainGt le b e he (i + 1)
+  else true
+termination_by e - i
+
+/-- Reverses the entries at positions `i, …, j` in place. -/
+@[specialize] def reverseLoop {sz : Nat} (i j : Nat) (hj : j < sz) (b : Buf α) (hb : size b = sz) :
+    {c : Buf α // size c = sz} :=
+  if h : i < j then
+    let x := get b i (by lia)
+    let y := get b j (by lia)
+    reverseLoop (i + 1) (j - 1) (by lia) (set (set b i y (by lia)) j x (by simp only [size_set]; lia))
+      (by simp only [size_set, hb])
+  else ⟨b, hb⟩
+termination_by j - i
 
 /-- `List.mergeSort` on the positions `lo, …, lo + n - 1` of a buffer of size `sz`, for `n ≥ 4`,
-with the scratch positions `s, …, s + (n + 1) / 2 - 1` after the segment. -/
-@[specialize] def sortSeg (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
-    (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) : {c : Buf α // size c = sz} :=
+with the scratch positions `s, …, s + (n + 1) / 2 - 1` after the segment. With `lawful`, for a total
+preorder, merges of halves already in order are skipped (`mergeHalves`). -/
+@[specialize] def sortSeg (le : α → α → Bool) (lawful : Bool) (s sz lo n : Nat) (h4 : 4 ≤ n)
+    (hn : lo + n ≤ s) (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) :
+    {c : Buf α // size c = sz} :=
   let m := (n + 1) / 2
   let c1 : {c : Buf α // size c = sz} :=
     if h : 4 ≤ m then
-      sortSeg le s sz lo m h (by lia) (by lia) b hb
+      sortSeg le lawful s sz lo m h (by lia) (by lia) b hb
     else sortSmall le sz lo m (by lia) b hb
   let c2 : {c : Buf α // size c = sz} :=
     if h : 4 ≤ n - m then
-      sortSeg le s sz (lo + m) (n - m) h (by lia) (by lia) c1.1 c1.2
+      sortSeg le lawful s sz (lo + m) (n - m) h (by lia) (by lia) c1.1 c1.2
     else sortSmall le sz (lo + m) (n - m) (by lia) c1.1 c1.2
-  mergeHalves le s sz lo n h4 hn hsn c2.1 c2.2
+  mergeHalves le lawful s sz lo n h4 hn hsn c2.1 c2.2
 termination_by n
 decreasing_by all_goals lia
 
 /-- `List.mergeSort` on the positions `lo, …, lo + n - 1` of a buffer of size `sz`, with the scratch
-positions `s, …, s + (n + 1) / 2 - 1` after the segment. -/
-@[inline] def sortSeg' (le : α → α → Bool) (s sz lo n : Nat) (hn : lo + n ≤ s)
+positions `s, …, s + (n + 1) / 2 - 1` after the segment. With `lawful`, for a total preorder, a
+segment already in order is left as it is, and one whose entries strictly decrease is reversed. -/
+@[inline] def sortSeg' (le : α → α → Bool) (lawful : Bool) (s sz lo n : Nat) (hn : lo + n ≤ s)
     (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) : {c : Buf α // size c = sz} :=
-  if h : 4 ≤ n then sortSeg le s sz lo n h hn hsn b hb
+  if lawful && chainLe le b (lo + n) (by rw [hb]; lia) lo then ⟨b, hb⟩
+  else if h0 : 0 < n ∧ (lawful && chainGt le b (lo + n) (by rw [hb]; lia) lo) = true then
+    reverseLoop lo (lo + n - 1) (by lia) b hb
+  else if h : 4 ≤ n then sortSeg le lawful s sz lo n h hn hsn b hb
   else sortSmall le sz lo n (by lia) b hb
 
 /-- Sorts the segments of positions `p * L, …, p * L + L - 1` of a buffer of size `sz`, for
 `p < cnt`, segment `p` for the comparison `le (p * L)`, with the scratch positions from `s` on. -/
-@[inline] def sortSegs (le : Nat → α → α → Bool) (s sz cnt L : Nat) (hs : cnt * L ≤ s)
-    (hsz : s + (L + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) : {c : Buf α // size c = sz} :=
-  ufold cnt (fun p hp c => sortSeg' (le (p * L)) s sz (p * L) L
+@[inline] def sortSegs (le : Nat → α → α → Bool) (lawful : Bool) (s sz cnt L : Nat)
+    (hs : cnt * L ≤ s) (hsz : s + (L + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) :
+    {c : Buf α // size c = sz} :=
+  ufold cnt (fun p hp c => sortSeg' (le (p * L)) lawful s sz (p * L) L
     (Nat.le_trans (by rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right L hp) hs) hsz c.1 c.2) ⟨b, hb⟩
 
 /-- The position of entry `k` of lane `(q, r)` of a buffer of `outer * L * inner` entries:
@@ -248,13 +297,28 @@ after the other, the buffer of `outer * L * inner` entries whose entry `k` of la
         {base : Nat // ∀ r, r < inner → base + r * L < size w}))
     (fun base r hr => get w (base.1 + r * L) (base.2 r hr))
 
+/-- Whether the lanes `q, …, outer - 1` of length `L`, one after the other in `b`, are in order for
+`le` (`chainLe`). -/
+@[specialize] def lanesInOrder (le : α → α → Bool) (b : Buf α) (outer L : Nat) (h : outer * L ≤ size b)
+    (q : Nat) : Bool :=
+  if hq : q < outer then
+    chainLe le b (q * L + L) (Nat.le_trans (by rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right L hq) h)
+      (q * L) && lanesInOrder le b outer L h (q + 1)
+  else true
+termination_by outer - q
+
 /-- Sorts every lane of a buffer of `outer * L * inner` entries (lane `(q, r)` is made of the
 entries at `lanePos L inner q r k` for `k < L`) with `List.mergeSort` for the comparison `le`.
 The lanes are gathered one after the other in a work buffer, with scratch space after them (when
-`inner = 1` the lanes are already one after the other), sorted there, and scattered back. -/
-@[specialize] def sortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
+`inner = 1` the lanes are already one after the other), sorted there, and scattered back. With
+`lawful`, for a total preorder, the merges of runs already in order are skipped, and a buffer whose
+lanes are one after the other and all in order is returned as it is (`lanesInOrder`). -/
+@[specialize] def sortLanes (le : α → α → Bool) (lawful : Bool) (outer L inner : Nat) (b : Buf α)
     (hb : size b = outer * L * inner) : Buf α :=
   if h0 : size b = 0 then b
+  else if lawful && inner == 1 && lanesInOrder le b outer L (by
+      rw [hb]; exact Nat.le_mul_of_pos_right _ (Nat.pos_of_ne_zero fun h => by simp [h] at hb; lia))
+      0 then b
   else
     let x0 := get b 0 (by lia)
     have hB : outer * inner * L ≤ size b := Nat.le_of_eq (by rw [hb, Nat.mul_right_comm])
@@ -262,24 +326,28 @@ The lanes are gathered one after the other in a work buffer, with scratch space 
       if inner = 1 then ⟨pushN b x0 ((L + 1) / 2), size_pushN ..⟩
       else ⟨pushN (gatherLanes outer L inner b hb) x0 ((L + 1) / 2), by
         rw [size_pushN, gatherLanes, size_ofFn2', hb, Nat.mul_right_comm]⟩
-    let w := sortSegs (fun _ => le) (size b) (size b + (L + 1) / 2) (outer * inner) L hB
+    let w := sortSegs (fun _ => le) lawful (size b) (size b + (L + 1) / 2) (outer * inner) L hB
       (Nat.le_refl _) w.1 w.2
     if inner = 1 then prefixBuf w.1 (size b) (by rw [w.2]; lia)
     else scatterLanes outer L inner w.1 (by rw [w.2]; exact Nat.le_trans hB (Nat.le_add_right _ _))
 
 /-- The positions of the entries of every lane of a buffer of `outer * L * inner` entries (see
 `sortLanes`), in the order of `List.mergeSort` for the comparison `le`: `argsortList`. The positions
-`0, …, L - 1` of every lane are sorted, comparing the entries at these positions. -/
-@[specialize] def argsortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
+`0, …, L - 1` of every lane are sorted, comparing the entries at these positions. With `lawful`, for a total preorder, the merges of runs already in order are skipped, and
+the positions of lanes one after the other and all in order are `0, …, L - 1`. -/
+@[specialize] def argsortLanes (le : α → α → Bool) (lawful : Bool) (outer L inner : Nat) (b : Buf α)
     (hb : size b = outer * L * inner) : Buf Nat :=
   if h0 : size b = 0 then empty 0
+  else if lawful && inner == 1 && lanesInOrder le b outer L (by
+      rw [hb]; exact Nat.le_mul_of_pos_right _ (Nat.pos_of_ne_zero fun h => by simp [h] at hb; lia))
+      0 then ofFn2 (outer * inner) L (fun _ _ => ()) (fun _ k _ => k)
   else
     let x0 := get b 0 (by lia)
     have hB : outer * inner * L ≤ size b := Nat.le_of_eq (by rw [hb, Nat.mul_right_comm])
     let v : Buf α := if inner = 1 then b else gatherLanes outer L inner b hb
     let w : Buf Nat :=
       pushN (ofFn2 (outer * inner) L (fun _ _ => ()) (fun _ k _ => k)) 0 ((L + 1) / 2)
-    let w := sortSegs (fun o i j => le (getD v (o + i) x0) (getD v (o + j) x0))
+    let w := sortSegs (fun o i j => le (getD v (o + i) x0) (getD v (o + j) x0)) lawful
       (size b) (size b + (L + 1) / 2) (outer * inner) L hB (Nat.le_refl _) w
       (by rw [size_pushN, size_ofFn2', hb, Nat.mul_right_comm])
     if inner = 1 then prefixBuf w.1 (size b) (by rw [w.2]; lia)
@@ -289,25 +357,29 @@ theorem size_scatterLanes (outer L inner : Nat) (w : Buf α) (hw : outer * inner
     size (scatterLanes outer L inner w hw) = outer * L * inner := by
   simp [scatterLanes, size_ofFn2']
 
-theorem size_sortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
-    (hb : size b = outer * L * inner) : size (sortLanes le outer L inner b hb) = size b := by
+theorem size_sortLanes (le : α → α → Bool) (lawful : Bool) (outer L inner : Nat) (b : Buf α)
+    (hb : size b = outer * L * inner) : size (sortLanes le lawful outer L inner b hb) = size b := by
   unfold sortLanes
   split
   · rfl
-  · dsimp only
-    split
-    · exact size_ofFn _ _
-    · rw [size_scatterLanes, hb]
+  · split
+    · rfl
+    · dsimp only
+      split
+      · exact size_ofFn _ _
+      · rw [size_scatterLanes, hb]
 
-theorem size_argsortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
-    (hb : size b = outer * L * inner) : size (argsortLanes le outer L inner b hb) = size b := by
+theorem size_argsortLanes (le : α → α → Bool) (lawful : Bool) (outer L inner : Nat) (b : Buf α)
+    (hb : size b = outer * L * inner) : size (argsortLanes le lawful outer L inner b hb) = size b := by
   unfold argsortLanes
   split
   · rename_i h; simp [size_eq, ← h]
-  · dsimp only
-    split
-    · exact size_ofFn _ _
-    · rw [size_scatterLanes, hb]
+  · split
+    · rw [size_ofFn2', hb, Nat.mul_right_comm]
+    · dsimp only
+      split
+      · exact size_ofFn _ _
+      · rw [size_scatterLanes, hb]
 
 end Storage
 

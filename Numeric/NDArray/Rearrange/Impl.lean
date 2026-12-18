@@ -13,10 +13,10 @@ public import Numeric.NDArray.Search
 # The code of `lexsort` and `resize`
 
 `lexsortOrderImpl` computes `NDArray.lexsortOrder` (`Numeric.NDArray.Rearrange`, where the
-`@[csimp]` theorem `lexsortOrder_eq_lexsortOrderImpl` substitutes it) with the sort of core
-(`argsortList`, `List.mergeSort`). `resizeImpl` computes `NDArray.resize`
-(`resize_eq_resizeImpl`): the buffer of `a` copied whole as many times as it fits, then its first
-entries, each copy a contiguous block (`Storage.cycle`). `nonzeroBoxImpl` computes
+`@[csimp]` theorem `lexsortOrder_eq_lexsortOrderImpl` substitutes it): the same stable sorts, on
+arrays (`lexsortStep`), with the merge sort of `Storage.argsortLanes`. `resizeImpl` computes
+`NDArray.resize` (`resize_eq_resizeImpl`): the buffer of `a` copied whole as many times as it fits,
+then its first entries, each copy a contiguous block (`Storage.cycle`). `nonzeroBoxImpl` computes
 `NDArray.nonzeroBox` (`nonzeroBox_eq_nonzeroBoxImpl`) from the positions of the nonzero entries in
 the buffer (`Storage.positions`), without building their multi-indices.
 -/
@@ -69,10 +69,18 @@ namespace NDArray
 
 variable {α : Type u}
 
-/-- The code of `lexsortOrder`: the same, sorted with `argsortList`. -/
-def lexsortOrderImpl [SortOrder α] (n : Nat) (keys : List (Array α)) : List Nat :=
-  keys.foldl (fun order k => (argsortList SortOrder.le (order.filterMap fun p => k[p]?)).map
-    fun r => order.getD r 0) (List.range n)
+/-- One stable sort of `lexsortOrderImpl`: the positions `order` sorted stably by the entries of `k`
+at these positions, with `Storage.argsortLanes` on an `Array` (`argsortList`), which skips the merges
+of runs already in order since NumPy's orders are total preorders. -/
+@[specialize] def lexsortStep [SortOrder α] (order : Array Nat) (k : Array α) : Array Nat :=
+  let vals : Array α := order.filterMap fun p => k[p]?
+  let perm : Array Nat :=
+    @Storage.argsortLanes α (Storage.array α) SortOrder.le true 1 vals.size 1 vals (by simp; rfl)
+  perm.map fun r => order[r]?.getD 0
+
+/-- The code of `lexsortOrder`: the same stable sorts, on arrays (`lexsortStep`). -/
+@[specialize] def lexsortOrderImpl [SortOrder α] (n : Nat) (keys : List (Array α)) : List Nat :=
+  (keys.foldl lexsortStep (Array.range n)).toList
 
 variable [Storage α]
 

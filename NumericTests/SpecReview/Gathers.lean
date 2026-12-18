@@ -91,6 +91,8 @@ def kernels : List Name := [
   -- In `rollFrom`; it returns `a` itself for a shift of `0`.
   ``Numeric.NDArray.rollAxis,
   -- In `rollFlatImpl`.
-  ``Numeric.NDArray.rollFlatBy]
+  ``Numeric.NDArray.rollFlatBy,
+  -- In `lexsortOrderImpl`: one stable sort, by `Storage.argsortLanes`.
+  ``Numeric.NDArray.lexsortStep]
 
 end NumericTests.SpecReview.Gathers

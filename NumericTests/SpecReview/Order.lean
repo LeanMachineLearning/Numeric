@@ -32,9 +32,7 @@ open Lean
 
 /-- The operations of the family that are compositions of specifications. -/
 def compositions : List Name := [
-  -- `Sort`: the `if` chooses the comparison (`SortOrder.cmp`), so that the twin is specialized
-  -- for each order; NumPy's axis checks, and its 0-dimensional case of `argsort`.
-  ``Numeric.NDArray.sort, ``Numeric.NDArray.argsort,
+  -- `Sort`: NumPy's axis checks, and its 0-dimensional case of `argsort`.
   ``Numeric.NDArray.sort?, ``Numeric.NDArray.argsort?,
   -- `Search`.
   ``Numeric.NDArray.searchsorted, ``Numeric.NDArray.searchsorted?,
@@ -44,14 +42,15 @@ def compositions : List Name := [
   -- `ofArray` under another name, kept for the statements of `ofArrayLoop_eq` and `ofArrayMap_eq`.
   ``Numeric.NDArray.ofArrayLoop,
   -- `Set`. `uniqueInverse` reads two fields of `uniqueAll`, whose twin sorts once.
-  ``Numeric.NDArray.uniqueValues, ``Numeric.NDArray.uniqueInverse, ``Numeric.NDArray.isin,
+  ``Numeric.NDArray.uniqueValues, ``Numeric.NDArray.uniqueInverse,
   -- `Histogram`: folds of lists (`counts`, `weightedCounts`), `searchsorted`, `linspace` and the
   -- reductions `min?` and `max?`. The blocks of `65536` entries of the weighted histograms are
   -- NumPy's order of the sums, not a speed-up. `bincount?`, `bincountWeights?`, `histogram?` and
   -- `histogramInt?` have twins.
   ``Numeric.NDArray.digitize?,
   ``Numeric.NDArray.histogramOf, ``Numeric.NDArray.histogramWeightedOf,
-  -- `Quantile`: `reduce` of the fibers sorted by `sortedList` (`flatten`, then `sortBy`). The
+  -- `Quantile`: `reduceSorted` (the fibers sorted by `sortedList`: `flatten`, then `sortBy`) of the
+  -- statistics of sorted lists, with the same statistics read in place for its code. The
   -- branch of the nan-quantiles on empty arrays is NumPy's early return, and gives the NaNs that
   -- the reduction gives.
   ``Numeric.NDArray.median?, ``Numeric.NDArray.quantile?, ``Numeric.NDArray.percentile?,
@@ -62,15 +61,21 @@ def compositions : List Name := [
 /-- The buffer kernels of the family, each called only by the twins named in its comment and by the
 kernels of this list. -/
 def kernels : List Name := [
-  -- `sortByImpl`, and `Storage.uniqueValuesBuf`.
+  -- The sorts of the lanes of an array along an axis, in `sortByImpl` and `sortImpl`, and in
+  -- `argsortByImpl` and `argsortImpl`.
+  ``Numeric.NDArray.sortLanesImpl, ``Numeric.NDArray.argsortLanesImpl,
+  -- In `reduceSortedImpl`, for the fibers along axes that are not consecutive.
+  ``Numeric.NDArray.sortedApply,
+  -- `sortLanesImpl`, `isinImpl`, `reduceSortedImpl`, `sortedApply` and `Storage.uniqueValuesBuf`.
   ``Numeric.Storage.sortLanes,
-  -- `argsortByImpl`, and `Storage.uniqueBuf`.
+  -- `argsortLanesImpl` (for `argsortByImpl` and `argsortImpl`), `lexsortStep`, and
+  -- `Storage.uniqueBuf`.
   ``Numeric.Storage.argsortLanes,
   -- `uniqueIndicesByImpl`, `uniqueInverseByImpl` and `uniqueAllImpl`.
   ``Numeric.Storage.uniqueBuf,
   -- `uniqueValuesByImpl`, `uniqueCountsByImpl` and `uniqueCountsImpl`.
   ``Numeric.Storage.uniqueValuesBuf,
-  -- `searchsortedByImpl`.
+  -- `searchsortedByImpl` and `isinImpl`.
   ``Numeric.Storage.bisectBuf,
   -- `searchsortedSorterByImpl?`.
   ``Numeric.searchLoop, ``Numeric.NDArray.sortedEntryD,

@@ -210,18 +210,20 @@ theorem getElem_isinBy (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : 
   exact getElem_map _ x1 j hj
 
 /-- `isin` is `isinBy` for `==`. -/
-theorem isin_eq [BEq α] (x1 x2 : NDArray α) (invert : Bool) :
+theorem isin_eq [BEq α] [SortOrder α] [LawfulSortBEq α] (x1 x2 : NDArray α) (invert : Bool) :
     isin x1 x2 invert = isinBy (· == ·) x1 x2 invert := by
   rfl
 
 /-- `isin` has the shape of `x1`. -/
-@[simp] theorem shape_isin [BEq α] (x1 x2 : NDArray α) (invert : Bool) :
+@[simp] theorem shape_isin [BEq α] [SortOrder α] [LawfulSortBEq α] (x1 x2 : NDArray α)
+    (invert : Bool) :
     (isin x1 x2 invert).shape = x1.shape := by
   rfl
 
 /-- The entry of `isin x1 x2` at `j` tells whether the entry of `x1` at `j` is `==` to some entry
 of `x2` (or, if `invert`, to none). -/
-theorem getElem_isin [BEq α] (x1 x2 : NDArray α) (invert : Bool) (j : List Nat)
+theorem getElem_isin [BEq α] [SortOrder α] [LawfulSortBEq α] (x1 x2 : NDArray α) (invert : Bool)
+    (j : List Nat)
     (hj : InBounds j (isin x1 x2 invert).shape) :
     (isin x1 x2 invert)[j] =
       (x2.toList.any ((x1[j]'(by simpa using hj)) == ·) != invert) := by
