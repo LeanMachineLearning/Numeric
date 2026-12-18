@@ -94,7 +94,7 @@ macro "cli_listOp " name:term:max nargs:term:max f:term : term =>
   `((
   ⟨$name, 0, fun out _ args => do
     let paths := args.take (args.length - $nargs)
-    let ins ← paths.mapM fun (p : String) => AnyNDArray.load p
+    let ins ← paths.mapM fun (p : String) => loadArray p
     withAll ins fun xs => ($f : {α : Type} → [Storage α] → [HasDType α] → Out → List (NDArray α) → List String → IO UInt32) out xs (args.drop (args.length - $nargs))⟩ : Op))
 
 /-- The operations of `Numeric.NDArray.Join`. -/

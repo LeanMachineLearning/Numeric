@@ -38,6 +38,24 @@ def saveAny : Out → AnyNDArray → IO Unit
 
 end Out
 
+/-- The arrays read from files so far, while `numeric-bench` keeps them (`some`). An operation that
+reads its own inputs (one taking a list of arrays, whose paths are among its arguments) then reads
+them from memory when it is timed, as the other operations get theirs. -/
+initialize loadedArrays : IO.Ref (Option (List (String × AnyNDArray))) ← IO.mkRef none
+
+/-- Reads an array from a `.npy` file, or from memory if `numeric-bench` keeps the arrays read and has
+read this one. -/
+def loadArray (path : String) : IO AnyNDArray := do
+  match ← loadedArrays.get with
+  | none => AnyNDArray.load path
+  | some kept =>
+    match kept.lookup path with
+    | some a => pure a
+    | none =>
+      let a ← AnyNDArray.load path
+      loadedArrays.set (some ((path, a) :: kept))
+      pure a
+
 /-- An operation of `numeric-cli`. -/
 structure Op where
   /-- The name of the operation on the command line. -/

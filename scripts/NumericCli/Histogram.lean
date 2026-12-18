@@ -82,7 +82,7 @@ where
 def ops : List Op := [
   ⟨"histogram", 0, fun out _ args => do
     let (paths, rest) := (args.take (args.length - 2), args.drop (args.length - 2))
-    let ins ← paths.mapM fun (p : String) => AnyNDArray.load p
+    let ins ← paths.mapM fun (p : String) => loadArray p
     match ins, rest with
     | a :: ws, [bins, range] => do
       let some n := bins.toNat? | reject s!"bad number of bins {bins}"

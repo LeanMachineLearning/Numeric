@@ -44,7 +44,7 @@ def ops : List Op := [
       | none => reject "mask of another size, or no values"
     | _, _ => reject "expected three inputs"⟩,
   ⟨"ix_", 0, fun out _ args => do
-    let ins ← args.mapM fun (p : String) => AnyNDArray.load p
+    let ins ← args.mapM fun (p : String) => loadArray p
     match AnyNDArray.ix? ins with
     | some rs => do
       for (r, k) in rs.zipIdx do

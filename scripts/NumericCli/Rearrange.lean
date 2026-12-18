@@ -20,7 +20,7 @@ namespace NumericCli.Rearrange
 /-- The operations of `Numeric.NDArray.Rearrange`. -/
 def ops : List Op := [
   ⟨"lexsort", 0, fun out _ args => do
-    let ins ← args.mapM fun (p : String) => AnyNDArray.load p
+    let ins ← args.mapM fun (p : String) => loadArray p
     match ins with
     | [] => reject "need at least one key"
     | a :: _ => withOrd a fun x => do

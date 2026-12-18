@@ -194,9 +194,9 @@ def ops : List Op := [
       let some n := n.toInt? | reject s!"bad order {n}"
       if n < 0 then reject "negative order" else
       let some axis := axis.toInt? | reject s!"bad axis {axis}"
-      let a ← AnyNDArray.load a
-      let pre ← if pre == "none" then pure none else some <$> AnyNDArray.load pre
-      let app ← if app == "none" then pure none else some <$> AnyNDArray.load app
+      let a ← loadArray a
+      let pre ← if pre == "none" then pure none else some <$> loadArray pre
+      let app ← if app == "none" then pure none else some <$> loadArray app
       withDiff a fun f x => do
         let some pre := pre.mapM (sameTypeAs? x) | reject "prepend: other data type"
         let some app := app.mapM (sameTypeAs? x) | reject "append: other data type"

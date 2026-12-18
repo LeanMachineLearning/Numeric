@@ -26,7 +26,8 @@ numeric-bench reference NAME N BUDGET_MS
 
 The inputs are read through a reference at each repetition, so that the compiler cannot compute the
 operation once for all repetitions, and the results are kept in a reference, so that it cannot drop
-them.
+them. The operations that read their own inputs (those taking a list of arrays) read them from
+memory after the first run (`NumericCli.loadArray`), so that no timing includes reading files.
 -/
 
 open Numeric NumericCli
@@ -98,6 +99,8 @@ def main (args : List String) : IO UInt32 := do
   | "time" :: op :: budget :: out :: rest =>
     let some budget := budget.toNat? | reject s!"budget {budget} is not a number of milliseconds"
     let some (o, inputs, extra) ← prepare op rest | reject s!"unknown operation {op}"
+    -- An operation reading its own inputs reads them from memory after this first run.
+    loadedArrays.set (some [])
     let code ← o.run (.file out) inputs extra
     if code != 0 then return code
     let ins ← IO.mkRef inputs

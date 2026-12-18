@@ -9,8 +9,8 @@ here (the inputs are kept for the next repetition): NumPy's side assigns into a 
 So every benchmark takes a time linear in the number `n` of entries of the array, except indexing
 one entry.
 
-`ix_` takes any number of arrays, so it reads its input files inside the operation; it is not
-benchmarked (`UNBENCHMARKED`).
+`ix_` takes any number of arrays, whose files are among its arguments; `numeric-bench` reads them at
+the first run only, so that the timing excludes reading files.
 """
 
 import numpy as np
@@ -20,11 +20,14 @@ from ..core import Case, benchmark
 
 DENSITIES = (0.01, 0.5, 0.99)
 
-UNBENCHMARKED = {
-    "ix_": "takes any number of arrays, so `numeric-bench` passes their files as arguments and the "
-           "operation reads them in each repetition; reshaping them is negligible next to reading "
-           "them (about 0.1 µs per entry here), so the time would be that of the file reading",
-}
+
+
+@benchmark("ix_", complexity="n", arrays=(2, 3))
+def ix_(n, arrays):
+    """`arrays` index vectors of `n / arrays` entries each, reshaped to broadcast against each other.
+    NumPy returns views; its side copies them, as Numeric's results are copies."""
+    vs = [data.indices(max(1, n // arrays), 1000, seed=k) for k in range(arrays)]
+    return Case(vs, [], lambda: [np.array(v) for v in np.ix_(*vs)])
 
 
 def mask(shape, density, seed=3):

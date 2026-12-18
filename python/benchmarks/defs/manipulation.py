@@ -17,9 +17,9 @@ only `float64` and `int64` in `reshape`, `expand_dims`, `broadcast_to`, `permute
 `transpose`), so none is measured.
 
 The operations on a list of arrays (`concat`, `stack`, `vstack`, `hstack`, `dstack`,
-`column_stack`, `append`, `insert`) take the paths of their inputs among their arguments, and
-`numeric-bench` loads those files at every repetition: until it loads them once, their Numeric
-times include reading the `.npy` files, which dominates.
+`column_stack`, `append`, `insert`) take the paths of their inputs among their arguments;
+`numeric-bench` reads those files at the first run only (`NumericCli.loadArray`), so that their
+timings, like the others, exclude reading files.
 """
 
 import numpy as np

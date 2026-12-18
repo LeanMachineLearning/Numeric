@@ -71,11 +71,9 @@ def lexsort(n, keys, dtype):
     """One random key, or a second key of 10 distinct values that decides first (NumPy's last key),
     so that the first one breaks its ties.
 
-    `lexsort` takes any number of keys, so `numeric-bench` passes their files as arguments and
-    Numeric reads them in each repetition: its time includes reading the keys (about 0.1 µs per
-    entry and key here, measured through `ix_`), which NumPy's does not. Numeric's `lexsort` is
-    quadratic today, which makes the reading negligible; the declared complexity is that of a sort,
-    so the report flags it."""
+    `lexsort` takes any number of keys, whose files are among its arguments; `numeric-bench` reads
+    them at the first run only, so that the timing excludes reading files. Numeric's `lexsort` is
+    quadratic today; the declared complexity is that of a sort, so the report flags it."""
     ks = [data.random(n, dtype, seed=0)]
     if keys == 2:
         ks.append(data.few_values(n, 10, dtype, seed=1))

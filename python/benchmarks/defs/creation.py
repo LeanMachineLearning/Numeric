@@ -9,9 +9,9 @@ NumPy leaves the entries of `empty` and `empty_like` unspecified, while Numeric 
 zeros (`COVERAGE.md`): their NumPy side is `zeros` and `zeros_like`, whose results are fixed, and
 which `calloc` makes about as cheap as `empty`.
 
-`meshgrid`, `broadcast_arrays` and `diff` take the paths of their inputs among their arguments, and
-`numeric-bench` loads those files at every repetition: until it loads them once, their Numeric
-times include reading the `.npy` files, which dominates. `broadcast_arrays` returns views in NumPy
+`meshgrid`, `broadcast_arrays` and `diff` take the paths of their inputs among their arguments;
+`numeric-bench` reads those files at the first run only (`NumericCli.loadArray`), so that their
+timings exclude reading files. `broadcast_arrays` returns views in NumPy
 and copies in Numeric: its NumPy side copies the views, as `manipulation.py` does.
 """
 
