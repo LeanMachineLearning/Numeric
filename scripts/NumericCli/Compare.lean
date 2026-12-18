@@ -16,31 +16,34 @@ open Numeric
 
 namespace NumericCli.Compare
 
-/-- Runs `k` on two arrays of the same real data type. -/
-def withSame (a b : AnyNDArray)
-    (k : {α β : Type} → [Storage α] → [BEq α] → [HasNaN α] → [IscloseType α β] → [NumOps β] →
-      [CloseFloat β] → [Sub β] → [Add β] → [Mul β] → [LE β] → [DecidableLE β] → [BEq β] →
-      NDArray α → NDArray α → IO UInt32) : IO UInt32 :=
-  let go (α : Type) [Storage α] [HasDType α] [BEq α] [HasNaN α] {β : Type} [IscloseType α β]
-      [NumOps β] [CloseFloat β] [Sub β] [Add β] [Mul β] [LE β] [DecidableLE β] [BEq β] :
-      Option (IO UInt32) := do
-    let x ← HasDType.ofAny? (α := α) a
-    let y ← HasDType.ofAny? (α := α) b
-    return k (β := β) x y
-  let r : Option (IO UInt32) := match a.dtype with
-    | .bool => go Bool
-    | .int8 => go Int8
-    | .int16 => go Int16
-    | .int32 => go Int32
-    | .int64 => go Int64
-    | .uint8 => go UInt8
-    | .uint16 => go UInt16
-    | .uint32 => go UInt32
-    | .uint64 => go UInt64
-    | .float32 => go Float32
-    | .float64 => go Float
-    | _ => none
-  r.getD (reject "expected two arrays of the same real data type")
+/-- The continuation of `withSame`. -/
+abbrev SameCont :=
+  {α β : Type} → [Storage α] → [BEq α] → [HasNaN α] → [IscloseType α β] → [NumOps β] →
+    [CloseFloat β] → [Sub β] → [Add β] → [Mul β] → [LE β] → [DecidableLE β] → [BEq β] →
+    NDArray α → NDArray α → IO UInt32
+
+/-- Runs `k` on the arrays if they both have the data type of `α`. -/
+@[specialize] def tryAs2 (α : Type) [Storage α] [HasDType α] (a b : AnyNDArray)
+    (k : NDArray α → NDArray α → IO UInt32) : Option (IO UInt32) := do
+  let x ← HasDType.ofAny? (α := α) a
+  let y ← HasDType.ofAny? (α := α) b
+  return k x y
+
+/-- Runs `k` on two arrays of the same real data type. A macro, so that `k` is compiled for each data
+type (see `withNum`). -/
+macro "withSame " a:term:max b:term:max k:term : term => `((
+  (tryAs2 Bool $a $b (fun x y => (show SameCont from $k) x y) <|>
+    tryAs2 Int8 $a $b (fun x y => (show SameCont from $k) x y) <|>
+    tryAs2 Int16 $a $b (fun x y => (show SameCont from $k) x y) <|>
+    tryAs2 Int32 $a $b (fun x y => (show SameCont from $k) x y) <|>
+    tryAs2 Int64 $a $b (fun x y => (show SameCont from $k) x y) <|>
+    tryAs2 UInt8 $a $b (fun x y => (show SameCont from $k) x y) <|>
+    tryAs2 UInt16 $a $b (fun x y => (show SameCont from $k) x y) <|>
+    tryAs2 UInt32 $a $b (fun x y => (show SameCont from $k) x y) <|>
+    tryAs2 UInt64 $a $b (fun x y => (show SameCont from $k) x y) <|>
+    tryAs2 Float32 $a $b (fun x y => (show SameCont from $k) x y) <|>
+    tryAs2 Float $a $b (fun x y => (show SameCont from $k) x y)).getD
+    (reject "expected two arrays of the same real data type") : IO UInt32))
 
 /-- The operations of `Numeric.NDArray.Compare`. -/
 def ops : List Op := [

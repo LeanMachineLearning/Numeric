@@ -26,56 +26,69 @@ abbrev QuantileCont :=
   {α β : Type} → [Storage α] → [SortOrder α] → [Storage β] → [HasDType β] → [QuantileOps α β] →
     NDArray α → IO UInt32
 
-/-- Runs `k` on an array of any real data type, with its median arithmetic. -/
-def withMedian (a : AnyNDArray) (k : MedianCont) : IO UInt32 :=
-  let r : Option (IO UInt32) := match a.dtype with
-    | .bool => tryAs Bool a (k (α := Bool) (β := Float))
-    | .int8 => tryAs Int8 a (k (α := Int8) (β := Float))
-    | .int16 => tryAs Int16 a (k (α := Int16) (β := Float))
-    | .int32 => tryAs Int32 a (k (α := Int32) (β := Float))
-    | .int64 => tryAs Int64 a (k (α := Int64) (β := Float))
-    | .uint8 => tryAs UInt8 a (k (α := UInt8) (β := Float))
-    | .uint16 => tryAs UInt16 a (k (α := UInt16) (β := Float))
-    | .uint32 => tryAs UInt32 a (k (α := UInt32) (β := Float))
-    | .uint64 => tryAs UInt64 a (k (α := UInt64) (β := Float))
-    | .float32 => tryAs Float32 a (k (α := Float32) (β := Float32))
-    | .float64 => tryAs Float a (k (α := Float) (β := Float))
-    | _ => none
-  r.getD (reject s!"median of an array of data type {a.dtype.name}")
+/-- `k` at the types `α` and `β`. Inlined, so that `withMedian` compiles a copy of `k` for each data
+type. -/
+@[inline] def MedianCont.run (α β : Type) [Storage α] [SortOrder α] [Storage β] [HasDType β]
+    [MedianOps α β] (k : MedianCont) (x : NDArray α) : IO UInt32 :=
+  k x
 
-/-- Runs `k` on an array of a real numeric data type, with its quantile arithmetic. -/
-def withQuantile (a : AnyNDArray) (k : QuantileCont) : IO UInt32 :=
-  let r : Option (IO UInt32) := match a.dtype with
-    | .int8 => tryAs Int8 a (k (α := Int8) (β := Float))
-    | .int16 => tryAs Int16 a (k (α := Int16) (β := Float))
-    | .int32 => tryAs Int32 a (k (α := Int32) (β := Float))
-    | .int64 => tryAs Int64 a (k (α := Int64) (β := Float))
-    | .uint8 => tryAs UInt8 a (k (α := UInt8) (β := Float))
-    | .uint16 => tryAs UInt16 a (k (α := UInt16) (β := Float))
-    | .uint32 => tryAs UInt32 a (k (α := UInt32) (β := Float))
-    | .uint64 => tryAs UInt64 a (k (α := UInt64) (β := Float))
-    | .float32 => tryAs Float32 a (k (α := Float32) (β := Float32))
-    | .float64 => tryAs Float a (k (α := Float) (β := Float))
-    | _ => none
-  r.getD (reject s!"quantile of an array of data type {a.dtype.name}")
+/-- `k` at the types `α` and `β`, as `MedianCont.run`. -/
+@[inline] def QuantileCont.run (α β : Type) [Storage α] [SortOrder α] [Storage β] [HasDType β]
+    [QuantileOps α β] (k : QuantileCont) (x : NDArray α) : IO UInt32 :=
+  k x
+
+/-- Runs `k` on an array of any real data type, with its median arithmetic. A macro, so that `k` is
+compiled for each data type (see `withNum`). -/
+macro "withMedian " a:term:max k:term : term => `((
+  (tryAs Bool $a (MedianCont.run Bool Float $k) <|>
+    tryAs Int8 $a (MedianCont.run Int8 Float $k) <|>
+    tryAs Int16 $a (MedianCont.run Int16 Float $k) <|>
+    tryAs Int32 $a (MedianCont.run Int32 Float $k) <|>
+    tryAs Int64 $a (MedianCont.run Int64 Float $k) <|>
+    tryAs UInt8 $a (MedianCont.run UInt8 Float $k) <|>
+    tryAs UInt16 $a (MedianCont.run UInt16 Float $k) <|>
+    tryAs UInt32 $a (MedianCont.run UInt32 Float $k) <|>
+    tryAs UInt64 $a (MedianCont.run UInt64 Float $k) <|>
+    tryAs Float32 $a (MedianCont.run Float32 Float32 $k) <|>
+    tryAs Float $a (MedianCont.run Float Float $k)).getD
+    (reject s!"median of an array of data type {($a : AnyNDArray).dtype.name}") : IO UInt32))
+
+/-- Runs `k` on an array of a real numeric data type, with its quantile arithmetic. A macro, as
+`withMedian`. -/
+macro "withQuantile " a:term:max k:term : term => `((
+  (tryAs Int8 $a (QuantileCont.run Int8 Float $k) <|>
+    tryAs Int16 $a (QuantileCont.run Int16 Float $k) <|>
+    tryAs Int32 $a (QuantileCont.run Int32 Float $k) <|>
+    tryAs Int64 $a (QuantileCont.run Int64 Float $k) <|>
+    tryAs UInt8 $a (QuantileCont.run UInt8 Float $k) <|>
+    tryAs UInt16 $a (QuantileCont.run UInt16 Float $k) <|>
+    tryAs UInt32 $a (QuantileCont.run UInt32 Float $k) <|>
+    tryAs UInt64 $a (QuantileCont.run UInt64 Float $k) <|>
+    tryAs Float32 $a (QuantileCont.run Float32 Float32 $k) <|>
+    tryAs Float $a (QuantileCont.run Float Float $k)).getD
+    (reject s!"quantile of an array of data type {($a : AnyNDArray).dtype.name}") : IO UInt32))
 
 /-- Parses `f:B`, the `float64` with the bits `B`. -/
 def parseFloat (s : String) : Option Float :=
   if s.startsWith "f:" then (s.drop 2).toString.toNat?.map fun b => Float.ofBits b.toUInt64
   else none
 
-/-- A quantile operation: arguments `q`, `axes` and `keepdims`. -/
-def quantileOp (name : String)
-    (f : {α β : Type} → [Storage α] → [SortOrder α] → [Storage β] → [QuantileOps α β] →
-      NDArray α → Float → Option (List Int) → Bool → Option (NDArray β)) : Op :=
-  ⟨name, 1, fun out ins args => match ins, args with
+/-- The type of the function of `cli_quantileOp`. -/
+abbrev QuantileFn :=
+  {α β : Type} → [Storage α] → [SortOrder α] → [Storage β] → [QuantileOps α β] →
+    NDArray α → Float → Option (List Int) → Bool → Option (NDArray β)
+
+/-- A quantile operation: arguments `q`, `axes` and `keepdims`. A macro, so that `f` is compiled for
+each data type (see `withNum`). -/
+macro "cli_quantileOp " name:term:max f:term : term => `((
+  ⟨$name, 1, fun out ins args => match ins, args with
     | [a], [q, axes, keepdims] =>
       -- NumPy's `nanquantile` of an empty boolean array is NaN (its shortcut for empty arrays runs
       -- before the arithmetic that rejects booleans): the `nanmedian` of the empty array.
-      if name.startsWith "nan" && a.dtype == .bool && a.shape.size == 0 then
+      if ($name : String).startsWith "nan" && a.dtype == .bool && a.shape.size == 0 then
         withMedian a fun {α β} _ _ _ _ _ (x : NDArray α) => do
           let some q := parseFloat q | reject s!"bad quantile {q}"
-          let q := if name == "nanpercentile" then q / 100 else q
+          let q := if ($name : String) == "nanpercentile" then q / 100 else q
           let some axes := parseAxes axes | reject s!"bad axes {axes}"
           let some keepdims := parseBool keepdims | reject s!"bad flag {keepdims}"
           if !validQuantile q then reject "invalid quantile" else
@@ -87,10 +100,10 @@ def quantileOp (name : String)
       let some q := parseFloat q | reject s!"bad quantile {q}"
       let some axes := parseAxes axes | reject s!"bad axes {axes}"
       let some keepdims := parseBool keepdims | reject s!"bad flag {keepdims}"
-      match (f x q axes keepdims : Option (NDArray β)) with
+      match ((show QuantileFn from $f) x q axes keepdims : Option (NDArray β)) with
       | some r => write out r
       | none => reject "invalid quantile or axes, or no entries"
-    | _, _ => reject "expected one input and the arguments q, axes and keepdims"⟩
+    | _, _ => reject "expected one input and the arguments q, axes and keepdims"⟩ : Op))
 
 /-- The operations of `Numeric.NDArray.Quantile`. -/
 def ops : List Op := [
@@ -110,9 +123,9 @@ def ops : List Op := [
       | some r => write out r
       | none => reject s!"invalid axes {axes}"
     | _, _ => reject "expected one input and the arguments axes and keepdims"⟩,
-  quantileOp "quantile" fun x q axes keepdims => x.quantile? q axes keepdims,
-  quantileOp "percentile" fun x q axes keepdims => x.percentile? q axes keepdims,
-  quantileOp "nanquantile" fun x q axes keepdims => x.nanquantile? q axes keepdims,
-  quantileOp "nanpercentile" fun x q axes keepdims => x.nanpercentile? q axes keepdims]
+  cli_quantileOp "quantile" fun x q axes keepdims => x.quantile? q axes keepdims,
+  cli_quantileOp "percentile" fun x q axes keepdims => x.percentile? q axes keepdims,
+  cli_quantileOp "nanquantile" fun x q axes keepdims => x.nanquantile? q axes keepdims,
+  cli_quantileOp "nanpercentile" fun x q axes keepdims => x.nanpercentile? q axes keepdims]
 
 end NumericCli.Quantile
