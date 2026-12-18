@@ -7,7 +7,7 @@ module
 
 public import Numeric.Cast
 public import Numeric.NDArray.Sort
-public import Numeric.Spec.NDArray.Reduce
+public import Numeric.Properties.NDArray.Reduce
 import all Numeric.NDArray.Reduce
 import all Numeric.NDArray.Sort
 

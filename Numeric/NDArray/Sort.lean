@@ -7,10 +7,10 @@ module
 
 public import Numeric.ForLean.List
 public import Numeric.Storage.Sort
-public import Numeric.Spec.Storage.Sort
+public import Numeric.Properties.Storage.Sort
 public import Numeric.NDArray.Join
-public import Numeric.Spec.NDArray.Join
-public import Numeric.Spec.FloatOrder
+public import Numeric.Properties.NDArray.Join
+public import Numeric.Properties.FloatOrder
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Join
@@ -42,7 +42,7 @@ floats NaNs come last in both orders, as in NumPy. `LawfulSortOrder α` says tha
 total preorders: it provides the hypotheses of the theorems on the order of the results
 (`pairwise_lane_sort`, `sublist_lane_argsort`). Its instances are the integer types, `Bool`, and the
 floats `Float` and `Float32` (`LawfulSortOrder.ofFloat`): core defines the comparisons of floats
-through a logical model, from which `Numeric.Spec.FloatOrder` proves that `≤` is transitive, and
+through a logical model, from which `Numeric.Properties.FloatOrder` proves that `≤` is transitive, and
 total on the numbers that are not NaN; with NaNs last, the orders are then total preorders. So
 sorting an array of floats sorts each lane, NaNs last, and `argsort` is stable.
 

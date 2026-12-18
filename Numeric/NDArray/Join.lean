@@ -7,9 +7,9 @@ module
 
 public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Broadcast
-public import Numeric.Spec.NDArray.Broadcast
+public import Numeric.Properties.NDArray.Broadcast
 public import Numeric.NDArray.Reduce
-public import Numeric.Spec.NDArray.Reduce
+public import Numeric.Properties.NDArray.Reduce
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Manipulation

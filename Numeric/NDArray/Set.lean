@@ -6,9 +6,9 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Search
-public import Numeric.Spec.NDArray.Search
+public import Numeric.Properties.NDArray.Search
 public import Numeric.Storage.Unique
-public import Numeric.Spec.Storage.Unique
+public import Numeric.Properties.Storage.Unique
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Join

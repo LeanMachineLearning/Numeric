@@ -7,9 +7,9 @@ module
 
 public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Search
-public import Numeric.Spec.NDArray.Search
+public import Numeric.Properties.NDArray.Search
 public import Numeric.NDArray.Index
-public import Numeric.Spec.NDArray.Index
+public import Numeric.Properties.NDArray.Index
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Index

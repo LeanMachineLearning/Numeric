@@ -7,9 +7,9 @@ module
 
 public import Numeric.ForLean.Nat
 public import Numeric.NDArray.Join
-public import Numeric.Spec.NDArray.Join
+public import Numeric.Properties.NDArray.Join
 public import Numeric.NDArray.Elementwise
-public import Numeric.Spec.NDArray.Elementwise
+public import Numeric.Properties.NDArray.Elementwise
 
 /-!
 # Utility functions
@@ -26,7 +26,7 @@ concatenates `prepend`, `a` and `append`. Their code is in the twins `diffStepIm
 the input slab by slab, and `diffWithImpl?`, which skips the concatenation when there is nothing
 to concatenate, substituted by `@[csimp]` theorems. `diffIter`, `diff?` and `broadcastArrays?` are
 compositions of specifications, exposed so that the kernel evaluates them. The other theorems are
-in `Numeric.Spec.NDArray.Utility`.
+in `Numeric.Properties.NDArray.Utility`.
 -/
 
 public section

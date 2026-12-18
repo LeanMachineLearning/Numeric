@@ -6,11 +6,11 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Manipulation
-public import Numeric.Spec.NDArray.Manipulation
+public import Numeric.Properties.NDArray.Manipulation
 public import Numeric.NDArray.Affine
-public import Numeric.Spec.NDArray.Affine
+public import Numeric.Properties.NDArray.Affine
 public import Numeric.NDArray.Broadcast
-public import Numeric.Spec.NDArray.Broadcast
+public import Numeric.Properties.NDArray.Broadcast
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Manipulation

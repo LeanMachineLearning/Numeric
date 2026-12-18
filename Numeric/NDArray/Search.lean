@@ -6,7 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Sort
-public import Numeric.Spec.NDArray.Sort
+public import Numeric.Properties.NDArray.Sort
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Join

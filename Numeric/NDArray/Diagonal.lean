@@ -8,8 +8,8 @@ module
 public import Numeric.ForLean.Nat
 public import Numeric.AnyReduce
 public import Numeric.NDArray.Search
-public import Numeric.Spec.NDArray.Manipulation
-import Numeric.Spec.NDArray.Search
+public import Numeric.Properties.NDArray.Manipulation
+import Numeric.Properties.NDArray.Search
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Basic
 import all Numeric.NDArray.Manipulation

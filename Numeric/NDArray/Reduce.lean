@@ -8,7 +8,7 @@ module
 public import Numeric.ForLean.Nat
 public import Numeric.Pairwise
 public import Numeric.NDArray.Fiber
-public import Numeric.Spec.NDArray.Fiber
+public import Numeric.Properties.NDArray.Fiber
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Fiber
 import all Numeric.NDArray.Manipulation

@@ -6,7 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Join
-public import Numeric.Spec.NDArray.Join
+public import Numeric.Properties.NDArray.Join
 public import Numeric.Cast
 public import Numeric.Scalar.Float
 public import Numeric.Scalar.Ops
@@ -29,7 +29,7 @@ computes. Their code is a `*Impl` twin (buffer loops, with the quantities shared
 computed once), which a `@[csimp]` theorem substitutes in compiled code. The other functions are
 compositions of specifications, exposed so that the kernel evaluates them.
 
-The properties are in `Numeric.Spec.NDArray.Creation`.
+The properties are in `Numeric.Properties.NDArray.Creation`.
 -/
 
 public section

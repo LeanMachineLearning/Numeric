@@ -6,7 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.AdvancedIndex
-public import Numeric.Spec.NDArray.AdvancedIndex
+public import Numeric.Properties.NDArray.AdvancedIndex
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Index

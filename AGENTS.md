@@ -56,7 +56,7 @@ Settled by the pilot of `PLAN-specs-as-definitions.md` (`permuteDims`, `transpos
   (`foo?`, `foo!`) would each need a twin, and a module importing only the code module could not
   call `foo`. The proof uses lemmas available in the code module; a kernel whose proofs are long
   gets its own module pair below it (`Numeric/Storage/Sort.lean` and
-  `Numeric/Spec/Storage/Sort.lean` for `sortBy`), which the code module imports. The properties
+  `Numeric/Properties/Storage/Sort.lean` for `sortBy`), which the code module imports. The properties
   module keeps the public theorems about `foo`, statements unchanged, proved from the specification
   (`getElem_ofFn`, `getElem_gather`) or by rewriting with `foo_eq_fooImpl`. When the twin is built
   from its own module's operations and has long proofs, the twin stays in its module and the
@@ -122,7 +122,7 @@ Settled by the pilot of `PLAN-specs-as-definitions.md` (`permuteDims`, `transpos
 * `Numeric/<Area>.lean` and `Numeric/NDArray/<Area>.lean` hold the code: the definitions, and only
   the lemmas the code needs to compile (index bounds, affine certificates, sizes, and the
   `@[csimp]` theorems of twins with the lemmas they use).
-* `Numeric/Spec/<same path>` holds the properties of that code: the `shape_*` and `getElem_*`
+* `Numeric/Properties/<same path>` holds the properties of that code: the `shape_*` and `getElem_*`
   theorems, when `?` versions succeed, and the other properties (sorting permutes and sorts each
   lane, …). A simple definition used only to state or prove a property also goes there. The
   properties file starts with `public import Numeric.<Area>` and `import all Numeric.<Area>`, so
@@ -161,7 +161,7 @@ Settled by the pilot of `PLAN-specs-as-definitions.md` (`permuteDims`, `transpos
 * Theorems hold for every element type: never assume anything about `Float` arithmetic. Where the
   order of evaluation matters (folds), the specification fixes it. Properties that need an order
   (sorted, first maximum, NaN handling) take `[LawfulSortOrder α]` or `[LawfulNaNOrder α]`, which
-  hold for the floats: `Numeric/Spec/FloatOrder.lean` proves the laws of float comparisons from
+  hold for the floats: `Numeric/Properties/FloatOrder.lean` proves the laws of float comparisons from
   core's model of `Float`.
 * A panicking version `f!` gets `f!_eq (h : f? = some r) : f! = r` (or `.ok r`).
 * `lake test` runs `NumericTests/SpecCoverage.lean`, which fails when an array operation has no

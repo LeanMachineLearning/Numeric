@@ -7,9 +7,9 @@ module
 
 public import Numeric.ForLean.Nat
 public import Numeric.Storage.Reduce
-public import Numeric.Spec.Storage.Reduce
+public import Numeric.Properties.Storage.Reduce
 public import Numeric.NDArray.Manipulation
-public import Numeric.Spec.NDArray.Manipulation
+public import Numeric.Properties.NDArray.Manipulation
 import all Numeric.NDArray.Affine
 import all Numeric.Storage.Reduce
 import all Numeric.NDArray.Manipulation
@@ -28,7 +28,7 @@ When the reduced axes are consecutive (`blockMask`), the entries of `a` form `ou
 slices of `inner` entries, and the fiber of the output entry `o * inner + i` is the entry `i` of
 the slices of block `o`: `NDArray.reduceBlockWith` reduces the fibers with `Storage.reduceBlock`,
 reading the buffer of `a` in order, without building them. Their properties are in
-`Numeric.Spec.NDArray.Fiber`.
+`Numeric.Properties.NDArray.Fiber`.
 -/
 
 public section

@@ -7,7 +7,7 @@ module
 
 public import Numeric.ForLean.Nat
 public import Numeric.NDArray.Basic
-public import Numeric.Spec.NDArray.Basic
+public import Numeric.Properties.NDArray.Basic
 
 /-!
 # Affine gathers

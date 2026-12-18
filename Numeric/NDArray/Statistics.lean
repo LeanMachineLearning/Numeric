@@ -7,11 +7,11 @@ module
 
 public import Numeric.ForLean.Nat
 public import Numeric.NDArray.Reduce
-public import Numeric.Spec.NDArray.Reduce
+public import Numeric.Properties.NDArray.Reduce
 public import Numeric.NDArray.Scan
-public import Numeric.Spec.NDArray.Scan
+public import Numeric.Properties.NDArray.Scan
 public import Numeric.NDArray.Elementwise
-public import Numeric.Spec.NDArray.Elementwise
+public import Numeric.Properties.NDArray.Elementwise
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Elementwise

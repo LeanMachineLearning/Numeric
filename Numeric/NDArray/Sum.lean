@@ -7,7 +7,7 @@ module
 
 public import Numeric.Pairwise
 public import Numeric.NDArray.Reduce
-public import Numeric.Spec.NDArray.Reduce
+public import Numeric.Properties.NDArray.Reduce
 import all Numeric.NDArray.Reduce
 
 /-!
@@ -30,7 +30,7 @@ entries are added one by one.
 `sumMapImpl`, reduces with `reduceRuns`, which sums the contiguous fibers of a block of trailing
 axes in the buffer of `a` with `Storage.sumRunsRange`; the `@[csimp]` theorems `sum_eq_sumImpl`
 and `sumMap_eq_sumMapImpl` substitute them in compiled code, from `reduceRuns_eq`
-(`Numeric.Spec.NDArray.Reduce`). The other functions of this file, and the modules that import it,
+(`Numeric.Properties.NDArray.Reduce`). The other functions of this file, and the modules that import it,
 call the specifications.
 -/
 

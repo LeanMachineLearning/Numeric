@@ -6,7 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Fiber
-public import Numeric.Spec.NDArray.Fiber
+public import Numeric.Properties.NDArray.Fiber
 
 /-!
 # Lines along an axis
@@ -18,7 +18,7 @@ The line of an array `a` along the axis `k` through a multi-index `j` is the lis
 The entries of `a` form `outer` blocks of `a.shape[k]` rows of `inner` entries, and the lines along
 `k` are the columns of the blocks (`getElem_line_block`): `Storage.scanBlock` scans them in place.
 With `includeInitial`, it scans a copy of the buffer with a row of `init` at the start of each
-block (`NDArray.withInitialRows`). Their properties are in `Numeric.Spec.NDArray.Scan`.
+block (`NDArray.withInitialRows`). Their properties are in `Numeric.Properties.NDArray.Scan`.
 -/
 
 public section

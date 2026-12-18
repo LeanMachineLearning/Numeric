@@ -13,7 +13,7 @@ module
 
 public import Numeric.Pairwise
 public import Numeric.Storage
-public import Numeric.Spec.Storage
+public import Numeric.Properties.Storage
 
 /-!
 # Complex numbers

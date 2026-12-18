@@ -101,7 +101,7 @@ pattern; the answers are rules in `AGENTS.md`, "Specifications with a `@[csimp]`
    `@[csimp]` theorem: none for `permuteDims` (`getElem_gatherCert` is in `NDArray/Affine`), about
    70 lines of index-map lemmas for `transpose` and 100 for `setIndex`, and for `sortBy` the buffer
    sort (270 lines of code, 720 of proofs), which moved unchanged to the new pair `Numeric/Storage/Sort.lean`,
-   `Numeric/Spec/Storage/Sort.lean`. The pairwise sum would move `reduceRuns_eq` and the
+   `Numeric/Properties/Storage/Sort.lean`. The pairwise sum would move `reduceRuns_eq` and the
    `Reduce` lemmas it uses before `sum_eq_sumImpl`, or into a module pair below `Reduce`.
 2. **Compilation.** The specifications emit no code; every caller now calls the twin, and the C
    code of the twins and of their callers is the code they had before (the IR of `NumericBench`:
@@ -160,7 +160,7 @@ the same up to names (best-of-runs within ±1%). `AGENTS.md` records the proof p
 - `lexsort?` and `moveaxes?` go through `List.mergeSort`: use `List.mergeSortFuel`;
 - `conjugate` keeps a case split that exists only for speed; `eye` (in `Basic`) has no twin yet;
 - small cleanups: `MultiIndex.lean` should use `getElem_full`, and `Storage.toArray_foldl_push`
-  belongs in `Spec/Storage.lean`;
+  belongs in `Properties/Storage.lean`;
 - `python/bench.py` lacks `var`, `argmax`, `tensordot`, `searchsorted`, `unique` and `isin`; the
   families timed them with local copies of `NumericBench.lean`. Adding them would have caught the
   slow `var`.

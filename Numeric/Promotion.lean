@@ -6,7 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.DType
-public import Numeric.Spec.DType
+public import Numeric.Properties.DType
 
 /-!
 # Type promotion

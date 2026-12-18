@@ -16,7 +16,7 @@ import NumericTests.SpecReview.Linalg
 # Every operation has a specification
 
 The array operations are the public definitions of the code modules (`Numeric.*` outside
-`Numeric.Spec`) whose result type mentions `NDArray` or `AnyNDArray`. For each of them this file
+`Numeric.Properties`) whose result type mentions `NDArray` or `AnyNDArray`. For each of them this file
 finds the theorems whose statement mentions it, and sorts it into one of three levels:
 
 * `entries`: a theorem gives entries of its result (its statement uses `getElem`);
@@ -61,7 +61,7 @@ def moduleOf (env : Environment) (n : Name) : Name :=
 
 /-- Whether a module is a code module of the library, not a properties module. -/
 def isCodeModule (m : Name) : Bool :=
-  (`Numeric).isPrefixOf m && !(`Numeric.Spec).isPrefixOf m
+  (`Numeric).isPrefixOf m && !(`Numeric.Properties).isPrefixOf m
 
 /-- Whether a module belongs to the library. -/
 def isLibraryModule (m : Name) : Bool := (`Numeric).isPrefixOf m

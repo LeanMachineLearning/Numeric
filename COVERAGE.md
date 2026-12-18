@@ -161,7 +161,7 @@ stable, `lexsort` sorts lexicographically and stably, `argmax` is the first maxi
 if there is one), `nanmax` the maximum of the numbers, `unique` the entries without duplicates,
 `searchsorted` the insertion point, `trim_zeros` the slice between the first and the last nonzero
 entry. These hold for floats too: core v4.37.0 defines the comparisons of `Float` and `Float32`
-through a logical model, from which `Numeric/Spec/FloatOrder.lean` proves that `≤` is transitive,
+through a logical model, from which `Numeric/Properties/FloatOrder.lean` proves that `≤` is transitive,
 and total on the numbers that are not NaN.
 
 Theorems hold for every element type and say nothing about the rounding of float arithmetic: where

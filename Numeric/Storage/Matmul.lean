@@ -7,7 +7,7 @@ module
 
 public import Numeric.ForLean.Nat
 public import Numeric.Storage
-public import Numeric.Spec.Storage
+public import Numeric.Properties.Storage
 
 /-!
 # Matrix-product kernels
@@ -25,7 +25,7 @@ Buffers too large for `UInt32` positions go through `matmulRowNat`. For large pr
 column (`q = 1`: matrix-vector products, `vecdot` with a vector) compute four rows at a time instead
 (`matmulCol` and `dot4RowsLoop`).
 
-Their properties are in `Numeric.Spec.Storage.Matmul`.
+Their properties are in `Numeric.Properties.Storage.Matmul`.
 -/
 
 public section

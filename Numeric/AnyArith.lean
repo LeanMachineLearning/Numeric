@@ -6,9 +6,9 @@ Authors: Remy Degenne
 module
 
 public import Numeric.Cast
-public import Numeric.Spec.Cast
+public import Numeric.Properties.Cast
 public import Numeric.NDArray.Broadcast
-public import Numeric.Spec.NDArray.Broadcast
+public import Numeric.Properties.NDArray.Broadcast
 public import Numeric.Scalar.Complex
 import all Numeric.Cast
 import all Numeric.NDArray.Affine

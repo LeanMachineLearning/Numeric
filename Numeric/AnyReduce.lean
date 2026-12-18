@@ -6,11 +6,11 @@ Authors: Remy Degenne
 module
 
 public import Numeric.AnyArith
-public import Numeric.Spec.AnyArith
+public import Numeric.Properties.AnyArith
 public import Numeric.NDArray.Statistics
-public import Numeric.Spec.NDArray.Statistics
+public import Numeric.Properties.NDArray.Statistics
 public import Numeric.NDArray.Sum
-public import Numeric.Spec.NDArray.Sum
+public import Numeric.Properties.NDArray.Sum
 
 /-!
 # Sums and products with a data type

@@ -6,7 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.Promotion
-public import Numeric.Spec.Promotion
+public import Numeric.Properties.Promotion
 
 /-!
 # Casting

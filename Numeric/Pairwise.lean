@@ -31,7 +31,7 @@ algorithm, and `python/test_pairwise_model.py` checks a model of it bit for bit 
   consecutive entries, with a buffer of `B` entries.
 
 These definitions are specifications: lists, and recursions bounded by the length of the list,
-that the kernel can evaluate. Their characterizing equations are in `Numeric.Spec.Pairwise`.
+that the kernel can evaluate. Their characterizing equations are in `Numeric.Properties.Pairwise`.
 
 ## Computation
 
@@ -185,7 +185,7 @@ end
 
 /-! ### Computation
 
-The kernels are not exposed: other modules use their theorems (`Numeric.Spec.Pairwise`). -/
+The kernels are not exposed: other modules use their theorems (`Numeric.Properties.Pairwise`). -/
 
 public section
 

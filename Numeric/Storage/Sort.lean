@@ -7,7 +7,7 @@ module
 
 public import Numeric.ForLean.List
 public import Numeric.Storage
-public import Numeric.Spec.Storage
+public import Numeric.Properties.Storage
 
 /-!
 # Sorting buffers
@@ -15,7 +15,7 @@ public import Numeric.Spec.Storage
 The kernels of `NDArray.sortBy` and `NDArray.argsortBy`: `Storage.sortLanes` sorts every lane of a
 buffer with the merge sort of `List.mergeSort` (the same splits and merges, in place), and
 `Storage.argsortLanes` sorts the positions of every lane in the same way (`argsortList`). Their
-properties are in `Numeric.Spec.Storage.Sort`.
+properties are in `Numeric.Properties.Storage.Sort`.
 -/
 
 public section

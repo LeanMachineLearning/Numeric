@@ -7,7 +7,7 @@ module
 
 public import Numeric.ForLean.List
 public import Numeric.NDArray.Split
-public import Numeric.Spec.NDArray.Index
+public import Numeric.Properties.NDArray.Index
 import all Numeric.NDArray.Basic
 import all Numeric.NDArray.AdvancedIndex
 import all Numeric.NDArray.Index

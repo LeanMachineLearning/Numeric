@@ -6,7 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Affine
-public import Numeric.Spec.NDArray.Affine
+public import Numeric.Properties.NDArray.Affine
 import all Numeric.NDArray.Affine
 
 /-!

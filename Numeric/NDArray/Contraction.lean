@@ -6,7 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Linalg
-public import Numeric.Spec.NDArray.Linalg
+public import Numeric.Properties.NDArray.Linalg
 import all Numeric.NDArray.Linalg
 
 /-!
@@ -18,8 +18,8 @@ the sum of the products of the entries of `a` and `b` over the contracted axes, 
 from left to right, as `Fin.foldl`. Their code, `tensordotAxesImpl?` and `vecdotCoreImpl?`
 (`Numeric.NDArray.Linalg`), moves the contracted axes and runs a matrix product (`matmulCore`); the
 `@[csimp]` theorems `tensordotAxes?_eq_tensordotAxesImpl?` and `vecdotCore?_eq_vecdotCoreImpl?`
-substitute them in compiled code, from the theorems of `Numeric.Spec.NDArray.Linalg` about the
-twins. The properties of the specifications are in `Numeric.Spec.NDArray.Contraction`.
+substitute them in compiled code, from the theorems of `Numeric.Properties.NDArray.Linalg` about the
+twins. The properties of the specifications are in `Numeric.Properties.NDArray.Contraction`.
 -/
 
 public section

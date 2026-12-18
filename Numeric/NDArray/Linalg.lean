@@ -7,12 +7,12 @@ module
 
 public import Numeric.ForLean.Nat
 public import Numeric.Storage.Matmul
-public import Numeric.Spec.Storage.Matmul
+public import Numeric.Properties.Storage.Matmul
 public import Numeric.NDArray.Broadcast
 public import Numeric.Complex
-public import Numeric.Spec.NDArray.Broadcast
+public import Numeric.Properties.NDArray.Broadcast
 public import Numeric.NDArray.Manipulation
-public import Numeric.Spec.NDArray.Manipulation
+public import Numeric.Properties.NDArray.Manipulation
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Manipulation
@@ -42,7 +42,7 @@ All products (`matmul`, `tensordot`, `vecdot`) run through `matmulCore`.
 
 `tensordotAxesImpl?` and `vecdotCoreImpl?` are the code of the specifications `tensordotAxes?` and
 `vecdotCore?` of `Numeric.NDArray.Contraction`, whose `@[csimp]` theorems use their properties
-(`Numeric.Spec.NDArray.Linalg`).
+(`Numeric.Properties.NDArray.Linalg`).
 
 `conjugate` is the specification `a.mapSame Conjugate.conj`; its code `conjugateImpl` returns `a`
 itself on a real type (`conjugate_eq_conjugateImpl`).

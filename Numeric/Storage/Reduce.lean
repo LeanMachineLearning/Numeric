@@ -7,14 +7,14 @@ module
 
 public import Numeric.ForLean.Nat
 public import Numeric.Storage
-public import Numeric.Spec.Storage
+public import Numeric.Properties.Storage
 
 /-!
 # Reducing and scanning buffers
 
 The kernels of the reductions of `Numeric.NDArray.Reduce` and of the cumulative folds and the
 positions of the best entries of `Numeric.NDArray.Statistics`, on buffers, with the folds of lists
-that specify them. Their properties are in `Numeric.Spec.Storage.Reduce`.
+that specify them. Their properties are in `Numeric.Properties.Storage.Reduce`.
 
 * `Storage.reduceBlock` reduces a buffer viewed as `outer` blocks of `n` slices of `inner` entries
   along the slices, in place in an output buffer, reading the buffer in order: when `inner = 1`,

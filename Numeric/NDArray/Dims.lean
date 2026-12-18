@@ -6,8 +6,8 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Join
-public import Numeric.Spec.NDArray.Join
-public import Numeric.Spec.NDArray.Manipulation
+public import Numeric.Properties.NDArray.Join
+public import Numeric.Properties.NDArray.Manipulation
 public import Numeric.NDArray.Statistics
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast

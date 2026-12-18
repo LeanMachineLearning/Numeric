@@ -6,9 +6,9 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Basic
-public import Numeric.Spec.NDArray.Basic
+public import Numeric.Properties.NDArray.Basic
 public import Numeric.Complex
-public import Numeric.Spec.Complex
+public import Numeric.Properties.Complex
 
 /-!
 # Data types

@@ -45,7 +45,7 @@ proved; the elementary functions (`exp`, `log`, `sin`, `pow`, …) stay opaque c
 library. Verification targets everything around the arithmetic first, which is where array code
 goes wrong: index computations, strides, broadcasting, slicing, axis handling and the order of
 evaluation. Facts about float comparisons are proved from core's model
-(`Numeric/Spec/FloatOrder.lean`); facts about rounding are left to a library of float theory
+(`Numeric/Properties/FloatOrder.lean`); facts about rounding are left to a library of float theory
 (lean-hardware-float, to be adopted: an experiment proved with it that sums of small integer floats
 are exact in any order).
 
@@ -288,7 +288,7 @@ These are adapted from Hex.
   live in Numeric.
 - The array representation stays private. The `get` lemmas are the simp normal form.
 - Code and properties are separate: `Numeric/NDArray/<Area>.lean` holds the definitions and the
-  lemmas their code needs, and `Numeric/Spec/NDArray/<Area>.lean` the theorems about them. The
+  lemmas their code needs, and `Numeric/Properties/NDArray/<Area>.lean` the theorems about them. The
   operations on arrays are not exposed, so proofs elsewhere (NumericTheory included) use the
   properties and do not depend on how the code computes.
 - `native_decide` is banned in both repositories.

@@ -6,9 +6,9 @@ Authors: Remy Degenne
 module
 
 public import Numeric.DType
-public import Numeric.Spec.DType
+public import Numeric.Properties.DType
 public import Numeric.NDArray.Manipulation
-public import Numeric.Spec.NDArray.Manipulation
+public import Numeric.Properties.NDArray.Manipulation
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Manipulation
 

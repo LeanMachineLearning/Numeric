@@ -6,9 +6,9 @@ Authors: Remy Degenne
 module
 
 public import Numeric.Shape
-public import Numeric.Spec.Shape
+public import Numeric.Properties.Shape
 public import Numeric.Storage
-public import Numeric.Spec.Storage
+public import Numeric.Properties.Storage
 
 /-!
 # N-dimensional arrays

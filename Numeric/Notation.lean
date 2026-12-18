@@ -6,7 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.NDArray.Index
-public import Numeric.Spec.NDArray.Index
+public import Numeric.Properties.NDArray.Index
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Index
 import all Numeric.NDArray.Manipulation

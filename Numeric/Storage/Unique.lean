@@ -21,7 +21,7 @@ These lists (`uniqueValuesList`, …) are the specifications; the kernel evaluat
 `sortedEntries` sorts with `List.mergeSortFuel`.
 
 `Storage.uniqueBuf` and `Storage.uniqueValuesBuf` compute them on buffers. Their properties are in
-`Numeric.Spec.Storage.Unique`.
+`Numeric.Properties.Storage.Unique`.
 -/
 
 public section
