@@ -106,7 +106,7 @@ def binary(op, fn, dtypes, make=None, name=None):
 
 # --- `add` through each path, `exp` --------------------------------------------------------------
 
-@benchmark("add_promote", complexity="n", dtype=data.GRID)
+@benchmark("add_promote", complexity="n", name="add_promote (grid)", dtype=data.GRID)
 def add(n, dtype):
     x, y = data.random(n, dtype, 0), data.random(n, dtype, 1)
     return Case([x, y], [], lambda: np.add(x, y))
