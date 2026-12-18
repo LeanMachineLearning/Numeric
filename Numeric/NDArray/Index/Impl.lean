@@ -21,8 +21,9 @@ import all Numeric.NDArray.Manipulation
 The twins of the specifications of `Numeric.NDArray.Index`, which the `@[csimp]` theorems there
 substitute in compiled code, and the buffer kernels they use:
 
-* `indexImpl` computes `index` as an affine gather (`gatherCert`), or returns the array itself when
-  the index selects every entry in place;
+* `indexImpl` computes `index` without the new axes of the index, as an affine gather
+  (`indexGather`, with `gatherCert`), or the array itself when the index selects every entry in place,
+  then reshapes;
 * `setIndexImpl` and `fillIndexImpl` compute `setIndex` and `fillIndex`: they write the selected
   entries row by row (`scatterIndex`, with `Storage.scatterRows`), or the single selected entry
   (`setFlat`), in place when the buffer of the array is not shared.
@@ -69,9 +70,9 @@ namespace NDArray
 
 variable {α : Type u} [Storage α]
 
-/-- `index` as an affine gather (a strided view, in NumPy's terms), computed row by row, or `a`
-itself, without a copy, when `ops` selects every entry in place. -/
-@[specialize] def indexImpl (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) :
+/-- `index` of a resolved index, as an affine gather (a strided view, in NumPy's terms), computed
+row by row, or `a` itself, without a copy, when `ops` selects every entry in place. -/
+@[specialize] def indexGather (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) :
     NDArray α :=
   if AxisSel.isIdentity ops a.shape then a
   else
@@ -80,6 +81,23 @@ itself, without a copy, when `ops` selects every entry in place. -/
       (AxisSel.length_affine h (length_cstrides _)) fun _ hj => by
         rw [flatIndex_eq_dot]
         exact AxisSel.dot_source h hj (length_cstrides _)
+
+@[simp] theorem shape_indexGather (a : NDArray α) (ops : List AxisSel)
+    (h : AxisSel.Valid ops a.shape) : (a.indexGather ops h).shape = AxisSel.outShape ops := by
+  unfold indexGather
+  split
+  · rename_i hi
+    exact (AxisSel.outShape_of_isIdentity hi).symm
+  · exact shape_gatherCert ..
+
+/-- `index`: the selection without the new axes (`indexGather` of `AxisSel.dropNew`), reshaped. The
+new axes have length `1`, so the entries are the same, in the same order; without them, a trailing
+new axis (`a[..., None]`) does not cut the rows into rows of one entry, and an index made of full
+slices and new axes copies nothing. -/
+@[specialize] def indexImpl (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) :
+    NDArray α :=
+  (a.indexGather (AxisSel.dropNew ops) (AxisSel.valid_dropNew h)).reshape (AxisSel.outShape ops)
+    (by rw [shape_indexGather, AxisSel.size_outShape_dropNew])
 
 theorem index_cert {a : NDArray α} {ops : List AxisSel} (h : AxisSel.Valid ops a.shape) :
     ∀ j, InBounds j (AxisSel.outShape ops) →

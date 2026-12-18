@@ -91,6 +91,8 @@ def compositions : List Name := [
 /-- The buffer kernels of indexing and assignment, each called only by the twins listed in its
 comment and by other kernels of this list. -/
 def kernels : List Name := [
+  -- `indexImpl`: the affine gather of a resolved index without new axes, reshaped by `indexImpl`.
+  ``Numeric.NDArray.indexGather,
   -- `setIndexImpl`, `fillIndexImpl`.
   ``Numeric.NDArray.setFlat,
   ``Numeric.NDArray.scatterIndex,

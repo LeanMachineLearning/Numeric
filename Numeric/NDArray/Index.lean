@@ -341,10 +341,28 @@ theorem index_of_isIdentity (a : NDArray α) {ops : List AxisSel} (h : AxisSel.V
   rw [hj.length_eq]
   simp only [index, gather, shape_ofFn, AxisSel.outShape_of_isIdentity hi]
 
-/-- The code of `index` computes `index`. -/
-@[csimp] theorem index_eq_indexImpl : @index = @indexImpl := by
-  funext α _ a ops h
-  unfold indexImpl
+/-- The selection of a resolved index is that of the index without its new axes, reshaped. -/
+theorem index_eq_reshape_dropNew (a : NDArray α) {ops : List AxisSel}
+    (h : AxisSel.Valid ops a.shape) :
+    a.index ops h = (a.index (AxisSel.dropNew ops) (AxisSel.valid_dropNew h)).reshape
+      (AxisSel.outShape ops) (by simp only [index, gather, shape_ofFn, AxisSel.size_outShape_dropNew]) := by
+  apply NDArray.ext (by simp only [index, gather, shape_ofFn, shape_reshape])
+  intro j hj hj'
+  have hjo : InBounds j (AxisSel.outShape ops) := hj
+  rw [getElem_reshape]
+  unfold index
+  simp only [getElem_gather]
+  refine (getElem_gather ..).trans (getElem_congr ?_ _)
+  have e : Shape.unflattenIndex (AxisSel.outShape (AxisSel.dropNew ops))
+      (Shape.flatIndex (AxisSel.outShape ops) j) = AxisSel.dropNewIdx ops j := by
+    rw [← AxisSel.flatIndex_dropNewIdx hjo,
+      Shape.unflattenIndex_flatIndex (AxisSel.inBounds_dropNewIdx hjo)]
+  simp only [shape_gather, e, AxisSel.source_dropNewIdx hjo]
+
+/-- `index` of a resolved index is its affine gather, or the array itself. -/
+theorem index_eq_indexGather (a : NDArray α) {ops : List AxisSel} (h : AxisSel.Valid ops a.shape) :
+    a.index ops h = a.indexGather ops h := by
+  unfold indexGather
   split
   · rename_i hi
     exact index_of_isIdentity a h hi
@@ -352,6 +370,14 @@ theorem index_of_isIdentity (a : NDArray α) {ops : List AxisSel} (h : AxisSel.V
   intro j _ _
   simp only [index, gather, getElem_ofFn]
   exact (getElem_gatherCert ..).symm
+
+/-- The code of `index` computes `index`. -/
+@[csimp] theorem index_eq_indexImpl : @index = @indexImpl := by
+  funext α _ a ops h
+  rw [index_eq_reshape_dropNew]
+  unfold indexImpl
+  congr 1
+  exact index_eq_indexGather ..
 
 /-- Basic indexing, as in the array API: the entries of `a` selected by `items`, or an error
 message. -/
