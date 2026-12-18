@@ -10,6 +10,7 @@ public import Numeric.Cast
 public import Numeric.NDArray.Search
 public import Numeric.NDArray.Creation
 public import Numeric.NDArray.Statistics
+public import Numeric.NDArray.Histogram.Defs
 public import Numeric.NDArray.Histogram.Impl
 public import Numeric.Properties.NDArray.Histogram.Impl
 import all Numeric.NDArray.Search
@@ -37,8 +38,10 @@ import all Numeric.NDArray.Histogram.Impl
 These operations are compositions of specified operations (`ofArray`, `searchsorted`, `linspace`,
 `min?`, `max?`) with folds of lists, exposed so that the kernel evaluates them where their
 arithmetic reduces: on integers, `bincount?`, and `digitize?` with a conversion to `float64` that
-the kernel evaluates. `bincount?` and `bincountWeights?` are specifications with `@[csimp]` twins
-(`Numeric.NDArray.Histogram.Impl`), which read the buffers in place instead of lists of entries.
+the kernel evaluates. `bincount?`, `bincountWeights?`, `histogram?` and `histogramInt?` are
+specifications with `@[csimp]` twins (`Numeric.NDArray.Histogram.Impl`), which read the buffers in
+place instead of lists of entries. The edges and the bins of `histogram` are in
+`Numeric.NDArray.Histogram.Defs`.
 -/
 
 public section
@@ -171,20 +174,6 @@ monotonic. -/
       some ((searchsorted rev x !right).map (bins.toArray.size - ·))
     | _ => none
 
-/-- The bin of the entry `x` (in the range) among `n` bins of edges `edges`, as NumPy's
-`histogram` computes it. -/
-@[expose] def histBin (edges : Array Float) (first denom : Float) (n : Nat) (x : Float) : Nat :=
-  let i := (((x - first) / denom) * Float.ofNat n).toUInt64.toNat
-  let i := if i = n then n - 1 else i
-  let i := if x < edges.getD i 0 then i - 1 else i
-  if x ≥ edges.getD (i + 1) 0 && i ≠ n - 1 then i + 1 else i
-
-/-- The `n + 1` edges of `histogram` from the first and last edges (as NumPy's `_get_outer_edges`
-computes them). `none` where NumPy raises: too many bins for the range. -/
-@[expose] def histEdges (first last : Float) (n : Nat) : Option (Array Float) :=
-  let edges := (linspace first last (n + 1)).toArray
-  if (List.range n).any fun i => edges.getD i 0 ≥ edges.getD (i + 1) 0 then none else some edges
-
 /-- The counts (or weighted counts, by blocks of `65536`) of the bins of the entries `xs` (as
 `float64`), keeping only those in `[first, last]`. -/
 @[expose] def histCounts (edges : Array Float) (first last denom : Float) (n : Nat) (xs : List Float) :
@@ -202,39 +191,6 @@ computes them). `none` where NumPy raises: too many bins for the range. -/
     let kept := blk.filter fun p => first ≤ p.1 && p.1 ≤ last
     let w := weightedCounts (kept.map fun p => (histBin edges first denom n p.1, p.2)) n
     (Array.range n).map fun i => acc.getD i 0 + w.getD i 0) (Array.replicate n 0)
-
-/-- The first and last edges, and the width, of `histogram` on integer entries: the range if given,
-otherwise the smallest and largest entries; equal edges are widened by `0.5`. The width of a range
-of integers is their difference, converted to `float64`. -/
-@[expose] def histOuterInt (vs : List Int) (range : Option (Float × Float)) : Option (Float × Float × Float) :=
-  match range with
-  | some (f, l) =>
-    if f > l || !(f.isFinite && l.isFinite) then none
-    else if f == l then some (f - 0.5, l + 0.5, (l + 0.5) - (f - 0.5)) else some (f, l, l - f)
-  | none =>
-    match vs with
-    | [] => some (0, 1, 1)
-    | v :: rest =>
-      let mn := rest.foldl (fun a b => if b < a then b else a) v
-      let mx := rest.foldl (fun a b => if a < b then b else a) v
-      if mn = mx then some (Float.ofInt mn - 0.5, Float.ofInt mx + 0.5,
-        (Float.ofInt mx + 0.5) - (Float.ofInt mn - 0.5))
-      else some (Float.ofInt mn, Float.ofInt mx, Float.ofNat (mx - mn).toNat)
-
-/-- The first and last edges, and the width, of `histogram` on `float64` entries. -/
-@[expose] def histOuterFloat (a : NDArray Float) (range : Option (Float × Float)) :
-    Option (Float × Float × Float) :=
-  let fin (f l : Float) : Option (Float × Float × Float) :=
-    if !(f.isFinite && l.isFinite) then none
-    else if f == l then some (f - 0.5, l + 0.5, (l + 0.5) - (f - 0.5)) else some (f, l, l - f)
-  match range with
-  | some (f, l) => if f > l then none else fin f l
-  | none =>
-    if a.toArray.size = 0 then some (0, 1, 1)
-    else do
-      let mn ← a.min? none
-      let mx ← a.max? none
-      fin (mn.toArray.getD 0 0) (mx.toArray.getD 0 0)
 
 /-- NumPy's `histogram(a, n, range)` from the entries as `float64` and the outer edges: the counts
 and the edges. -/
@@ -255,19 +211,81 @@ and the edges. -/
 
 /-- NumPy's `histogram(a, n, range)` on `float64` entries. `none` where NumPy raises: no bins, an
 invalid range, a range that is not finite (also when an entry is NaN or infinite without a range),
-or too many bins. -/
-@[expose] def histogram? (a : NDArray Float) (n : Nat) (range : Option (Float × Float) := none) :
+or too many bins. This is the specification; the code is `histogramImpl?`
+(`histogram?_eq_histogramImpl?`). -/
+@[expose] noncomputable def histogram? (a : NDArray Float) (n : Nat) (range : Option (Float × Float) := none) :
     Option (NDArray Nat × NDArray Float) := do
   if n = 0 then none
   let outer ← histOuterFloat a range
   histogramOf a.toList outer n
 
-/-- NumPy's `histogram(a, n, range)` on integer entries. -/
-@[expose] def histogramInt? [AsType α Float] (a : NDArray α) (toInt : α → Int) (n : Nat)
+/-- NumPy's `histogram(a, n, range)` on integer entries. This is the specification; the code is
+`histogramIntImpl?` (`histogramInt?_eq_histogramIntImpl?`). -/
+@[expose] noncomputable def histogramInt? [AsType α Float] (a : NDArray α) (toInt : α → Int) (n : Nat)
     (range : Option (Float × Float) := none) : Option (NDArray Nat × NDArray Float) := do
   if n = 0 then none
   let outer ← histOuterInt (a.toList.map toInt) range
   histogramOf (a.toList.map AsType.cast) outer n
+
+/-- `histogramOf` of the entries of `a`, read as `float64` by `f`, is `histCountsBuf`. -/
+theorem histogramOf_map_eq (f : α → Float) (a : NDArray α) (first last denom : Float) (n : Nat) :
+    histogramOf (a.toList.map f) (first, last, denom) n =
+      match histEdges first last n with
+      | none => none
+      | some edges =>
+        some (⟨[n], histCountsBuf f a edges first last denom n, by
+            rw [size_histCountsBuf]; simp⟩,
+          ofArray [edges.size] edges (by simp)) := by
+  unfold histogramOf
+  dsimp only
+  cases histEdges first last n with
+  | none => rfl
+  | some edges =>
+    simp only [Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq,
+      Prod.mk.injEq, and_true]
+    have hc : (histCounts edges first last denom n (a.toList.map f)).size = n := by
+      rw [histCounts, counts, List.size_foldl_eq_size_of_size_eq _ _
+        (fun _ _ => Array.size_modify ..), Array.size_replicate]
+    refine ext_iff'.2 ⟨by simp [hc], ?_⟩
+    rw [toArray_ofArray]
+    show _ = Storage.toArray (histCountsBuf ..)
+    rw [toArray_histCountsBuf]
+    rfl
+
+/-- The code of `histogram?` computes `histogram?`. -/
+@[csimp] theorem histogram?_eq_histogramImpl? : @histogram? = @histogramImpl? := by
+  funext a n range
+  unfold histogram? histogramImpl?
+  by_cases hn : n = 0
+  · simp [hn]
+  · simp only [hn, ↓reduceIte, histOuterFloatImpl_eq]
+    cases histOuterFloat a range with
+    | none => rfl
+    | some o =>
+      obtain ⟨first, last, denom⟩ := o
+      simp only [Option.bind_eq_bind, Option.bind_some]
+      have := histogramOf_map_eq id a first last denom n
+      rw [List.map_id] at this
+      rw [this]
+      cases histEdges first last n <;> rfl
+
+/-- The code of `histogramInt?` computes `histogramInt?`. -/
+@[csimp] theorem histogramInt?_eq_histogramIntImpl? : @histogramInt? = @histogramIntImpl? := by
+  funext α _ _ a toInt n range
+  unfold histogramInt? histogramIntImpl?
+  have ho : histOuterInt (if range.isSome then [] else a.toList.map toInt) range =
+      histOuterInt (a.toList.map toInt) range := by
+    cases range <;> rfl
+  by_cases hn : n = 0
+  · simp [hn]
+  · simp only [hn, ↓reduceIte, ho]
+    cases histOuterInt (a.toList.map toInt) range with
+    | none => rfl
+    | some o =>
+      obtain ⟨first, last, denom⟩ := o
+      simp only [Option.bind_eq_bind, Option.bind_some]
+      rw [histogramOf_map_eq]
+      cases histEdges first last n <;> rfl
 
 end NDArray
 

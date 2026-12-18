@@ -79,6 +79,27 @@ where
     let ints := x.toList.map fun v => (AsType.cast v : Int64).toInt
     (NDArray.histOuterInt ints range).map (x.toList.map AsType.cast, ·)
 
+/-- `histogram` without weights of an array of `float64` or integers, from its buffer
+(`histogram?`, `histogramInt?`); `none` for another data type. -/
+def histNoWeights (a : AnyNDArray) (n : Nat) (range : Option (Float × Float)) :
+    Option (Option (NDArray Nat × NDArray Float)) :=
+  match a with
+  | ⟨.float64, x⟩ => some (NDArray.histogram? x n range)
+  | ⟨.int8, x⟩ => some (go x)
+  | ⟨.int16, x⟩ => some (go x)
+  | ⟨.int32, x⟩ => some (go x)
+  | ⟨.int64, x⟩ => some (go x)
+  | ⟨.uint8, x⟩ => some (go x)
+  | ⟨.uint16, x⟩ => some (go x)
+  | ⟨.uint32, x⟩ => some (go x)
+  | ⟨.uint64, x⟩ => some (go x)
+  | _ => none
+where
+  go {α : Type} [Storage α] [AsType α Int64] [AsType α Float] (x : NDArray α) :
+      Option (NDArray Nat × NDArray Float) :=
+    -- Exact for every integer type but `uint64`, which `histogram` rejects.
+    NDArray.histogramInt? x (fun v => (AsType.cast v : Int64).toInt) n range
+
 /-- The operations of `Numeric.NDArray.Histogram`. -/
 def ops : List Op := [
   ⟨"histogram", 0, fun out _ args => do
@@ -89,13 +110,15 @@ def ops : List Op := [
       let some n := bins.toNat? | reject s!"bad number of bins {bins}"
       let some range := parseRange range | reject s!"bad range {range}"
       if a.dtype == .uint64 then reject "uint64 entries are not supported" else
-      let some (xs, outer) := histOuter a range | reject "invalid entries or range"
       if n = 0 then reject "bins must be positive" else
       match ws with
-      | [] => match NDArray.histogramOf xs outer n with
-        | some r => writeHist out (toInt64 r.1, r.2)
-        | none => reject "too many bins for the range"
-      | [w] => match HasDType.ofAny? (α := Float) w with
+      | [] => match histNoWeights a n range with
+        | some (some r) => writeHist out (toInt64 r.1, r.2)
+        | some none => reject "invalid entries or range, or too many bins for the range"
+        | none => reject "invalid entries or range"
+      | [w] =>
+        let some (xs, outer) := histOuter a range | reject "invalid entries or range"
+        match HasDType.ofAny? (α := Float) w with
         | some wv =>
           if wv.shape != a.shape then reject "weights of another shape" else
           match NDArray.histogramWeightedOf xs wv.toList outer n with

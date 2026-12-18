@@ -96,10 +96,11 @@ theorem binsNonneg_eq [AsType α Int64] (x : NDArray α) :
 
 theorem binsLength_eq [AsType α Int64] (x : NDArray α) (minlength : Nat) :
     binsLength x minlength =
-      max (((x.toList.map binInt).map Int.toNat).foldl (fun m v => max m (v + 1)) 0) minlength := by
+      Max.max (((x.toList.map binInt).map Int.toNat).foldl (fun m v => Max.max m (v + 1)) 0)
+        minlength := by
   rw [binsLength, ufold_eq_fold,
     Storage.fold_get_eq_foldl x.buf x.shape.size x.size_buf (fun v => (binInt v).toNat)
-      (fun m v => max m (v + 1)) 0]
+      (fun m v => Max.max m (v + 1)) 0]
   simp [toList, toArray, List.map_map, Function.comp_def]
 
 theorem toArray_binCountsBuf [AsType α Int64] (x : NDArray α) (len : Nat) :
@@ -130,6 +131,25 @@ theorem toArray_binWeightsBuf {β : Type} [Storage β] [AsType α Int64] [AsType
   have e : (Array.ofFn fun (_ : Fin len) => (0 : Float)) = Array.replicate len 0 := by
     apply Array.ext <;> simp
   simp [toList, toArray, List.map_map, Function.comp_def, e]
+
+/-- `histCountsBuf` counts, in order, the bins of the entries in the range. -/
+theorem toArray_histCountsBuf (f : α → Float) (a : NDArray α) (edges : Array Float)
+    (first last denom : Float) (n : Nat) :
+    Storage.toArray (histCountsBuf f a edges first last denom n) =
+      ((((a.toList.map f).filter fun x => first ≤ x && x ≤ last).map
+        (histBin edges first denom n)).foldl (fun acc v => acc.modify v (· + 1))
+        (Array.replicate n 0)) := by
+  rw [histCountsBuf, ufold_eq_fold, Nat.apply_fold_eq_fold Storage.toArray _ _
+    (fun i hi acc =>
+      let x := f (Storage.get a.buf i (by rw [a.size_buf]; exact hi))
+      if first ≤ x && x ≤ last then acc.modify (histBin edges first denom n x) (· + 1) else acc)
+    (fun _ _ _ => by dsimp only; split <;> simp [Storage.toArray_modifyBuf]),
+    Storage.fold_get_eq_foldl a.buf a.shape.size a.size_buf f
+      (fun (acc : Array Nat) (x : Float) =>
+        if first ≤ x && x ≤ last then acc.modify (histBin edges first denom n x) (· + 1) else acc)]
+  have e : (Array.ofFn fun (_ : Fin n) => (0 : Nat)) = Array.replicate n 0 := by
+    apply Array.ext <;> simp
+  simp only [List.foldl_map, List.foldl_filter, toList, toArray, e, Storage.toArray_ofFn]
 
 end NDArray
 

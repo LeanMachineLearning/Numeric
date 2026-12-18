@@ -8,16 +8,21 @@ module
 public import Numeric.Cast
 public import Numeric.NDArray.Basic
 public import Numeric.Storage.All
+public import Numeric.NDArray.Histogram.Defs
 
 /-!
-# The code of `bincount`
+# The code of `bincount` and `histogram`
 
-The twins of the specifications `bincount?` and `bincountWeights?` of `Numeric.NDArray.Histogram`,
-which the `@[csimp]` theorems there substitute in compiled code. Instead of lists of entries, they
-read the buffer of `x` three times: whether every value is non-negative (`binsNonneg`, stopping at
-the first negative one), the number of bins (`binsLength`), and the counts (`binCountsBuf`) or the
-sums of the weights (`binWeightsBuf`), added in place into a buffer of the result's type
-(`Storage.modifyBuf`), unboxed for `float64`.
+The twins of the specifications `bincount?`, `bincountWeights?`, `histogram?` and `histogramInt?` of
+`Numeric.NDArray.Histogram`, which the `@[csimp]` theorems there substitute in compiled code. Instead
+of lists of entries, they read the buffers in place:
+
+* `bincount` reads `x` three times: whether every value is non-negative (`binsNonneg`, stopping at
+  the first negative one), the number of bins (`binsLength`), and the counts (`binCountsBuf`) or the
+  sums of the weights (`binWeightsBuf`), added in place into a buffer of the result's type
+  (`Storage.modifyBuf`), unboxed for `float64`;
+* `histogram` counts the entries in the range in one pass (`histCountsBuf`), after the outer edges
+  (`histOuterFloat`, `histOuterInt`) and the edges (`histEdges`) of `Numeric.NDArray.Histogram.Defs`.
 -/
 
 public section
@@ -54,8 +59,8 @@ negative one. -/
 
 /-- The number of bins of `bincount`: one more than the largest value, at least `minlength`. -/
 @[specialize] def binsLength [AsType α Int64] (x : NDArray α) (minlength : Nat) : Nat :=
-  max (ufold x.shape.size (fun i hi m =>
-    max m ((binInt (Storage.get x.buf i (by rw [x.size_buf]; exact hi))).toNat + 1)) 0) minlength
+  Max.max (ufold x.shape.size (fun i hi m =>
+    Max.max m ((binInt (Storage.get x.buf i (by rw [x.size_buf]; exact hi))).toNat + 1)) 0) minlength
 
 /-- The counts of `bincount` in `len` bins, added in place. -/
 @[specialize] def binCountsBuf [AsType α Int64] (x : NDArray α) (len : Nat) : Storage.Buf Nat :=
@@ -108,6 +113,83 @@ in a buffer of `float64`. -/
       let len := binsLength x minlength
       some ⟨[len], binWeightsBuf x w (by lia) len, by rw [size_binWeightsBuf]; simp⟩
   else none
+
+/-- The counts of `histogram` in `n` bins: for each entry `x` of `a`, read as `float64` by `f`, that
+lies in `[first, last]`, in order, one more in its bin `histBin`. -/
+@[specialize] def histCountsBuf (f : α → Float) (a : NDArray α) (edges : Array Float)
+    (first last denom : Float) (n : Nat) : Storage.Buf Nat :=
+  ufold a.shape.size (fun i hi acc =>
+    let x := f (Storage.get a.buf i (by rw [a.size_buf]; exact hi))
+    if first ≤ x && x ≤ last then Storage.modifyBuf acc (histBin edges first denom n x) (· + 1)
+    else acc)
+    (Storage.ofFn n fun _ => 0)
+
+theorem size_histCountsBuf (f : α → Float) (a : NDArray α) (edges : Array Float)
+    (first last denom : Float) (n : Nat) :
+    Storage.size (histCountsBuf f a edges first last denom n) = n := by
+  rw [histCountsBuf, ufold_eq_fold]
+  refine Nat.fold_induction _ _ (fun _ c => Storage.size c = n) (Storage.size_ofFn _ _) ?_
+  intro i hi c hc
+  dsimp only
+  split
+  · rw [Storage.size_modifyBuf, hc]
+  · exact hc
+
+/-- `histOuterFloat`, testing whether `a` is empty on its shape: `a.toArray` of a `float64` array
+copies its entries into an `Array`. -/
+def histOuterFloatImpl (a : NDArray Float) (range : Option (Float × Float)) :
+    Option (Float × Float × Float) :=
+  let fin (f l : Float) : Option (Float × Float × Float) :=
+    if !(f.isFinite && l.isFinite) then none
+    else if f == l then some (f - 0.5, l + 0.5, (l + 0.5) - (f - 0.5)) else some (f, l, l - f)
+  match range with
+  | some (f, l) => if f > l then none else fin f l
+  | none =>
+    if a.shape.size = 0 then some (0, 1, 1)
+    else do
+      let mn ← a.min? none
+      let mx ← a.max? none
+      fin (mn.toArray.getD 0 0) (mx.toArray.getD 0 0)
+
+theorem histOuterFloatImpl_eq (a : NDArray Float) (range : Option (Float × Float)) :
+    histOuterFloatImpl a range = histOuterFloat a range := by
+  unfold histOuterFloatImpl histOuterFloat
+  cases range with
+  | some r => rfl
+  | none => simp only [size_toArray]
+
+/-- `histogram?`, counting the entries in their bins in one pass over the buffer. Inlined, so that
+`histCountsBuf` is specialized where it is called: compiled here, without arguments to specialize
+on, it read the entries through the instance of `Storage Float`. -/
+@[inline] def histogramImpl? (a : NDArray Float) (n : Nat)
+    (range : Option (Float × Float) := none) : Option (NDArray Nat × NDArray Float) :=
+  if n = 0 then none
+  else
+    match histOuterFloatImpl a range with
+    | none => none
+    | some (first, last, denom) =>
+      match histEdges first last n with
+      | none => none
+      | some edges =>
+        some (⟨[n], histCountsBuf id a edges first last denom n, by
+            rw [size_histCountsBuf]; simp⟩,
+          ofArray [edges.size] edges (by simp))
+
+/-- `histogramInt?`, counting the entries in their bins in one pass over the buffer. With a range,
+the outer edges do not read the entries. -/
+@[specialize] def histogramIntImpl? [AsType α Float] (a : NDArray α) (toInt : α → Int) (n : Nat)
+    (range : Option (Float × Float) := none) : Option (NDArray Nat × NDArray Float) :=
+  if n = 0 then none
+  else
+    match histOuterInt (if range.isSome then [] else a.toList.map toInt) range with
+    | none => none
+    | some (first, last, denom) =>
+      match histEdges first last n with
+      | none => none
+      | some edges =>
+        some (⟨[n], histCountsBuf AsType.cast a edges first last denom n, by
+            rw [size_histCountsBuf]; simp⟩,
+          ofArray [edges.size] edges (by simp))
 
 end NDArray
 
