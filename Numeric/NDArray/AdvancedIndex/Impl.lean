@@ -273,20 +273,52 @@ def maskIndexImpl (a : NDArray α) (mask : NDArray Bool) (h : a.shape.take mask.
   a.maskIndexBy mask h (maskPositionsImpl mask) (maskPositionsImpl_lt mask)
     (Shape.size (a.shape.drop mask.ndim)) rfl
 
+end NDArray
+
+namespace Storage
+
+variable {α : Type u} [Storage α]
+
+/-- Writes, for each `q < Q` in order, the entry `val q` at the position `pos q` of `b`, in place
+when the buffer is not shared. -/
+@[inline] def scatterSingles (Q : Nat) (pos : (q : Nat) → q < Q → Nat)
+    (val : (q : Nat) → q < Q → α) (b : Buf α) (hpos : ∀ q hq, pos q hq < size b) :
+    {c : Buf α // size c = size b} :=
+  ufold Q (fun q hq (c : {c : Buf α // size c = size b}) =>
+    ⟨set c.1 (pos q hq) (val q hq) (by rw [c.2]; exact hpos q hq),
+      by rw [size_set, c.2]⟩) ⟨b, rfl⟩
+
+end Storage
+
+namespace NDArray
+
+variable {α : Type u} [Storage α]
+
 /-- Writes, for each block `q < Q` and each `l < R`, the entry `val q l` at the position
 `blk q * R + l` of `a`, whose entries are read as `C` blocks of `R` entries. Blocks are written in
 order; when two writes go to the same position, the last one stays. In place when the buffer of `a`
-is not shared. -/
+is not shared. Blocks of one entry (an index array selecting single entries) are written by one
+loop (`Storage.scatterSingles`) instead of a loop per block. -/
 @[inline] def scatterBlocks (a : NDArray α) (C Q R : Nat) (hC : a.shape.size = C * R)
     (blk : (q : Nat) → q < Q → {c : Nat // c < C}) (val : (q : Nat) → q < Q → (l : Nat) → l < R → α) :
     NDArray α where
   shape := a.shape
-  buf := Storage.scatterRows Q R (fun q hq => (blk q hq, (⟨q, hq⟩ : Fin Q)))
-    (fun r l _ => r.1.1 * R + l) (fun r l hl => val r.2.1 r.2.2 l hl) a.buf
-    (fun q hq l hl => by
-      have := Nat.mul_add_lt_mul_of_lt_of_lt' (blk q hq).2 hl
-      rw [a.size_buf, hC]; exact this)
-  size_buf := by rw [Storage.size_scatterRows, a.size_buf]
+  buf :=
+    if hR : R = 1 then
+      (Storage.scatterSingles Q (fun q hq => (blk q hq).1) (fun q hq => val q hq 0 (by lia)) a.buf
+        (fun q hq => by
+          have := (blk q hq).2
+          rw [a.size_buf, hC, hR, Nat.mul_one]; exact this)).1
+    else
+      Storage.scatterRows Q R (fun q hq => (blk q hq, (⟨q, hq⟩ : Fin Q)))
+        (fun r l _ => r.1.1 * R + l) (fun r l hl => val r.2.1 r.2.2 l hl) a.buf
+        (fun q hq l hl => by
+          have := Nat.mul_add_lt_mul_of_lt_of_lt' (blk q hq).2 hl
+          rw [a.size_buf, hC]; exact this)
+  size_buf := by
+    split
+    · rw [(Storage.scatterSingles ..).2, a.size_buf]
+    · rw [Storage.size_scatterRows, a.size_buf]
 
 theorem mask_size_eq {a : NDArray α} {mask : NDArray Bool} (h : a.shape.take mask.ndim = mask.shape) :
     a.shape.size = mask.shape.size * Shape.size (a.shape.drop mask.ndim) := by

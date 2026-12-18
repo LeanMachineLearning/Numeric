@@ -252,7 +252,25 @@ theorem toArray_scatterBlocks (a : NDArray α) (C Q R : Nat) (hC : a.shape.size 
       acc.setIfInBounds ((blk (k / R) (Nat.div_lt_of_lt_mul' hk)).1 * R + k % R)
         (val (k / R) (Nat.div_lt_of_lt_mul' hk) (k % R) (Nat.mod_lt_of_lt_mul hk)))
       a.toArray := by
-  simp only [toArray, scatterBlocks, Storage.toArray_scatterRows]
+  simp only [toArray, scatterBlocks]
+  split
+  · rename_i hR
+    subst hR
+    simp only [Storage.scatterSingles, ufold_eq_fold, Nat.mul_one, Nat.div_one, Nat.mod_one,
+      Nat.add_zero]
+    rw [Nat.fold_congr (Nat.mul_one Q)]
+    refine Nat.apply_fold_eq_fold
+      (fun c : {c : Storage.Buf α // Storage.size c = Storage.size a.buf} => Storage.toArray c.1)
+      _ _ _ ?_ _
+    intro k hk c
+    simp only [Storage.toArray_set, Array.setIfInBounds_def]
+    split
+    · rfl
+    · rename_i hn
+      exact absurd (by
+        have := (blk k hk).2
+        rw [← Storage.size_eq, c.2, a.size_buf, hC]; lia) hn
+  · simp only [Storage.toArray_scatterRows]
 
 /-- A `scatter` whose writes are those of `scatterBlocks`, in the same order: the entry `q * R + l` of
 the selection `t`, in row-major order, writes `val q l` at the position `blk q * R + l`. -/
