@@ -141,8 +141,9 @@ def rint (x : _root_.Float) : _root_.Float :=
   let a := x.abs
   if a < twoPow52 then copysign ((a + twoPow52) - twoPow52) x else x
 
-/-- The integer significand and the exponent of a finite float: `|x| = m * 2 ^ e`. -/
-def decompose (x : _root_.Float) : Nat × Int :=
+/-- The integer significand and the exponent of a finite float: `|x| = m * 2 ^ e`. Inlined, so that
+`fmod` allocates no pair. -/
+@[inline] def decompose (x : _root_.Float) : Nat × Int :=
   let b := x.toBits
   let e := ((b >>> 52) &&& 0x7FF).toNat
   let f := (b &&& 0xFFFFFFFFFFFFF).toNat
@@ -380,12 +381,15 @@ def divmod (a b : _root_.Float) : _root_.Float × _root_.Float :=
       else copysign 0 (a / b)
     (q, m)
 
-/-- NumPy's `floor_divide` on floats: the floor of `a / b`, as `npy_floor_divide`. -/
-def floorDivide (a b : _root_.Float) : _root_.Float := (divmod a b).1
+/-- NumPy's `floor_divide` on floats: the floor of `a / b`, as `npy_floor_divide`. This is the
+specification; the code is `floorDivideImpl` (`floorDivide_eq_floorDivideImpl`, in
+`Numeric.Scalar.Ops`), which computes the quotient alone, without allocating pairs. -/
+noncomputable def floorDivide (a b : _root_.Float) : _root_.Float := (divmod a b).1
 
 /-- NumPy's `remainder` on floats: `a - floorDivide a b * b`, with the sign of `b`, as
-`npy_remainder`. -/
-def remainder (a b : _root_.Float) : _root_.Float := (divmod a b).2
+`npy_remainder`. This is the specification; the code is `remainderImpl`
+(`remainder_eq_remainderImpl`, in `Numeric.Scalar.Ops`), which computes the remainder alone. -/
+noncomputable def remainder (a b : _root_.Float) : _root_.Float := (divmod a b).2
 
 end Float
 
@@ -510,11 +514,13 @@ def divmod (a b : _root_.Float32) : _root_.Float32 × _root_.Float32 :=
       else copysign 0 (a / b)
     (q, m)
 
-/-- NumPy's `floor_divide` on `Float32`. -/
-def floorDivide (a b : _root_.Float32) : _root_.Float32 := (divmod a b).1
+/-- NumPy's `floor_divide` on `Float32`. This is the specification; the code is
+`floorDivideImpl` (`floorDivide_eq_floorDivideImpl`, in `Numeric.Scalar.Ops`). -/
+noncomputable def floorDivide (a b : _root_.Float32) : _root_.Float32 := (divmod a b).1
 
-/-- NumPy's `remainder` on `Float32`. -/
-def remainder (a b : _root_.Float32) : _root_.Float32 := (divmod a b).2
+/-- NumPy's `remainder` on `Float32`. This is the specification; the code is `remainderImpl`
+(`remainder_eq_remainderImpl`, in `Numeric.Scalar.Ops`). -/
+noncomputable def remainder (a b : _root_.Float32) : _root_.Float32 := (divmod a b).2
 
 end Float32
 

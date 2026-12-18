@@ -276,6 +276,61 @@ instance : ShiftOps UInt16 := .ofInt 16
 instance : ShiftOps UInt32 := .ofInt 32
 instance : ShiftOps UInt64 := .ofInt 64
 
+/-- The code of `Float.floorDivide` computes `Float.floorDivide`. -/
+@[csimp] theorem Float.floorDivide_eq_floorDivideImpl :
+    @Float.floorDivide = @Float.floorDivideImpl := by
+  funext a b
+  simp only [Float.floorDivide, Float.divmod, Float.floorDivideImpl]
+  by_cases hb : (b == 0) = true
+  · simp only [hb, ↓reduceIte]
+  · simp only [hb, Bool.false_eq_true, ↓reduceIte]
+    by_cases hm : (Float.fmod a b == 0) = true
+    · simp [hm]
+    · by_cases hs : (decide (b < 0) != decide (Float.fmod a b < 0)) = true
+      · simp only [hm, hs, Bool.not_false, Bool.and_self, ↓reduceIte]
+      · simp only [hm, hs, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+
+/-- The code of `Float.remainder` computes `Float.remainder`. -/
+@[csimp] theorem Float.remainder_eq_remainderImpl : @Float.remainder = @Float.remainderImpl := by
+  funext a b
+  simp only [Float.remainder, Float.divmod, Float.remainderImpl]
+  by_cases hb : (b == 0) = true
+  · simp only [hb, ↓reduceIte]
+  · simp only [hb, Bool.false_eq_true, ↓reduceIte]
+    by_cases hm : (Float.fmod a b == 0) = true
+    · simp [hm]
+    · by_cases hs : (decide (b < 0) != decide (Float.fmod a b < 0)) = true
+      · simp only [hm, hs, Bool.not_false, ↓reduceIte]
+      · simp only [hm, hs, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+
+/-- The code of `Float32.floorDivide` computes `Float32.floorDivide`. -/
+@[csimp] theorem Float32.floorDivide_eq_floorDivideImpl :
+    @Float32.floorDivide = @Float32.floorDivideImpl := by
+  funext a b
+  simp only [Float32.floorDivide, Float32.divmod, Float32.floorDivideImpl]
+  by_cases hb : (b == 0) = true
+  · simp only [hb, ↓reduceIte]
+  · simp only [hb, Bool.false_eq_true, ↓reduceIte]
+    by_cases hm : (Float32.fmod a b == 0) = true
+    · simp [hm]
+    · by_cases hs : (decide (b < 0) != decide (Float32.fmod a b < 0)) = true
+      · simp only [hm, hs, Bool.not_false, Bool.and_self, ↓reduceIte]
+      · simp only [hm, hs, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+
+/-- The code of `Float32.remainder` computes `Float32.remainder`. -/
+@[csimp] theorem Float32.remainder_eq_remainderImpl :
+    @Float32.remainder = @Float32.remainderImpl := by
+  funext a b
+  simp only [Float32.remainder, Float32.divmod, Float32.remainderImpl]
+  by_cases hb : (b == 0) = true
+  · simp only [hb, ↓reduceIte]
+  · simp only [hb, Bool.false_eq_true, ↓reduceIte]
+    by_cases hm : (Float32.fmod a b == 0) = true
+    · simp [hm]
+    · by_cases hs : (decide (b < 0) != decide (Float32.fmod a b < 0)) = true
+      · simp only [hm, hs, Bool.not_false, ↓reduceIte]
+      · simp only [hm, hs, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+
 /-- The C library's functions on `Float`, completed by `Numeric.Float`. -/
 instance : FloatOps Float where
   abs := Float.abs

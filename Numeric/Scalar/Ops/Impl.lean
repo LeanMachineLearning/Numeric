@@ -5,14 +5,20 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.Scalar.Float
+
 /-!
-# The code of `sign` and `clip`
+# The code of `sign`, `clip`, `floor_divide` and `remainder`
 
 The comparisons of `Scalar.sign` and `Scalar.clip` (`Numeric.Scalar.Ops`) depend on the data, so that
 branches on them are often mispredicted. Their twins `signImpl` and `clipImpl` compute every
 candidate first and select one with `selectLt`, `selectEq` and `selectLeOrNaN`: these are not
 inlined by Lean, so that their arguments are computed before them, and the C compiler compiles them,
 once specialized for the element type, to selects without branches.
+
+The twins `Float.floorDivideImpl` and `Float.remainderImpl` (and those of `Float32`) compute the
+quotient and the remainder of `Numeric.Float.divmod` separately, without the pairs that `divmod`
+allocates, with boxed floats, at every call.
 -/
 
 @[expose] public section
@@ -49,5 +55,45 @@ its arguments (`clipImpl`). -/
   if decide (m ≤ hi) || !(m == m) then m else hi
 
 end Scalar
+
+/-- The code of `Float.floorDivide`: the quotient of `Float.divmod` alone. -/
+def Float.floorDivideImpl (a b : _root_.Float) : _root_.Float :=
+  let m := Float.fmod a b
+  if b == 0 then a / b
+  else
+    let d := (a - m) / b
+    let d := if !(m == 0) && decide (b < 0) != decide (m < 0) then d - 1 else d
+    if !(d == 0) then
+      let f := d.floor
+      if 0.5 < d - f then f + 1 else f
+    else Float.copysign 0 (a / b)
+
+/-- The code of `Float.remainder`: the remainder of `Float.divmod` alone. -/
+def Float.remainderImpl (a b : _root_.Float) : _root_.Float :=
+  let m := Float.fmod a b
+  if b == 0 then m
+  else if !(m == 0) then
+    if decide (b < 0) != decide (m < 0) then m + b else m
+  else Float.copysign 0 b
+
+/-- The code of `Float32.floorDivide`: the quotient of `Float32.divmod` alone. -/
+def Float32.floorDivideImpl (a b : _root_.Float32) : _root_.Float32 :=
+  let m := Float32.fmod a b
+  if b == 0 then a / b
+  else
+    let d := (a - m) / b
+    let d := if !(m == 0) && decide (b < 0) != decide (m < 0) then d - 1 else d
+    if !(d == 0) then
+      let f := d.floor
+      if 0.5 < d - f then f + 1 else f
+    else Float32.copysign 0 (a / b)
+
+/-- The code of `Float32.remainder`: the remainder of `Float32.divmod` alone. -/
+def Float32.remainderImpl (a b : _root_.Float32) : _root_.Float32 :=
+  let m := Float32.fmod a b
+  if b == 0 then m
+  else if !(m == 0) then
+    if decide (b < 0) != decide (m < 0) then m + b else m
+  else Float32.copysign 0 b
 
 end Numeric
