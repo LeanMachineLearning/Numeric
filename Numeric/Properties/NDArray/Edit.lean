@@ -152,14 +152,6 @@ theorem insertTable_eq (N : Nat) (pos : List Nat) :
     (NDArray.insertTable N pos).length = N + pos.length := by
   simp [insertTable_eq]
 
-theorem lastIdxOf?_append_singleton (p x : Nat) (l : List Nat) :
-    NDArray.lastIdxOf? p (l ++ [x]) = if x = p then some l.length else NDArray.lastIdxOf? p l := by
-  unfold NDArray.lastIdxOf?
-  rw [List.zipIdx_append]
-  by_cases hx : x = p
-  · simp [hx, List.filter_append]
-  · simp [hx, List.filter_append]
-
 /-! ### Ranks in a stable sort -/
 
 /-- The rank of entry `j` of `xs` in a stable sort: the number of entries smaller than `xs[j]`, plus

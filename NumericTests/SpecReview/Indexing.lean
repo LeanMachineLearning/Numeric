@@ -27,7 +27,11 @@ twin, and sorts each into one of three groups:
 
 One helper got a twin so that the kernel evaluates `insert?`: `insertPositions`, which is not an
 array operation, sorts with `argsortListFuel`, and its twin `insertPositionsImpl` with core's
-`List.mergeSort` (`argsortList`), as before.
+`List.mergeSort` (`argsortList`), as before. Two other helpers, not array operations, got a twin
+for speed: `deleteKeep` (`deleteKeepImpl` marks the deleted positions in a table once) and
+`insertTable` (`insertTableImpl` reads the inserted positions from a table and builds an array, in
+linear time); and so did the index array `keepIndices` of their positions (`keepIndicesImpl` builds
+its buffer in one pass).
 
 The names are written with double backticks, so that a misspelled or deleted name fails the build.
 -/
@@ -82,8 +86,6 @@ def compositions : List Name := [
   ``Numeric.NDArray.deleteTarget,
   ``Numeric.NDArray.delete?,
   ``Numeric.NDArray.deleteMask?,
-  -- `ofArray` of a list of positions.
-  ``Numeric.keepIndices,
   -- `insert?` is a `take` (along the table `insertTable`) of the `concat?` of the array and the
   -- values broadcast to their block (`insertValues`, `insertAssemble`): already a specification.
   -- Its case split (one position or several) is NumPy's. A `scatter` form would not be shorter,

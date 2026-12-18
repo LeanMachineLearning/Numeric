@@ -43,17 +43,33 @@ universe u
 namespace Numeric
 
 /-- The positions `p < n` that are not among the positions `obj` (negative positions count from
-the end). -/
-@[expose] def deleteKeep (n : Nat) (obj : List Int) : List Nat :=
+the end). This is the specification; the code is `deleteKeepImpl` (`deleteKeep_eq_deleteKeepImpl`),
+which marks the deleted positions in a table once. -/
+@[expose] noncomputable def deleteKeep (n : Nat) (obj : List Int) : List Nat :=
   (List.range n).filter fun p => !obj.any fun i => wrapIndex n i == p
+
+/-- The code of `deleteKeep` computes `deleteKeep`. -/
+@[csimp] theorem deleteKeep_eq_deleteKeepImpl : @deleteKeep = @deleteKeepImpl := by
+  funext n obj
+  simp only [deleteKeep, deleteKeepImpl]
+  apply List.filter_congr
+  intro p hp
+  rw [getD_deleteMarks obj (List.mem_range.1 hp)]
 
 /-- The positions `p < n` where the mask is false. -/
 @[expose] def maskKeep (mask : List Bool) : List Nat :=
   (List.range mask.length).filter fun p => !mask.getD p false
 
-/-- The positions of `keep` as an index array. -/
-@[expose] def keepIndices (keep : List Nat) : NDArray Int :=
+/-- The positions of `keep` as an index array. This is the specification; the code is
+`keepIndicesImpl` (`keepIndices_eq_keepIndicesImpl`), which builds the buffer in one pass. -/
+@[expose] noncomputable def keepIndices (keep : List Nat) : NDArray Int :=
   NDArray.ofArray [keep.length] (keep.map fun (p : Nat) => (p : Int)).toArray (by simp)
+
+/-- The code of `keepIndices` computes `keepIndices`. -/
+@[csimp] theorem keepIndices_eq_keepIndicesImpl : @keepIndices = @keepIndicesImpl := by
+  funext keep
+  exact NDArray.ext_iff'.2 ⟨(shape_keepIndicesImpl keep).symm,
+    by rw [toArray_keepIndicesImpl, keepIndices, NDArray.toArray_ofArray]⟩
 
 theorem keepIndices_valid {keep : List Nat} {n : Nat} (h : ∀ p ∈ keep, p < n) :
     IndicesIn (keepIndices keep) n := by
@@ -133,9 +149,78 @@ entry of `a` (it broadcasts `a`, which then has one entry along the axis). -/
 
 /-- The position of the axis of the result from which each of its positions comes: `N + r` for the
 `r`-th inserted value, the next entry of `a` otherwise (`N` entries of `a`, `pos` the positions of
-the inserted values). -/
-@[expose] def insertTable (N : Nat) (pos : List Nat) : List Nat :=
+the inserted values). This is the specification; the code is `insertTableImpl`
+(`insertTable_eq_insertTableImpl`), linear in `N` instead of quadratic. -/
+@[expose] noncomputable def insertTable (N : Nat) (pos : List Nat) : List Nat :=
   ((List.range (N + pos.length)).foldl (insertStep N pos) ([], 0)).1
+
+theorem _root_.Numeric.lastIdxOf?_append_singleton (p x : Nat) (l : List Nat) :
+    NDArray.lastIdxOf? p (l ++ [x]) = if x = p then some l.length else NDArray.lastIdxOf? p l := by
+  unfold NDArray.lastIdxOf?
+  rw [List.zipIdx_append]
+  by_cases hx : x = p
+  · simp [hx, List.filter_append]
+  · simp [hx, List.filter_append]
+
+/-- The table `lastIdxTable` gives the last position of each `p < M` in `pos`. -/
+theorem foldl_lastIdxStep (M : Nat) (pos : List Nat) :
+    (pos.foldl lastIdxStep (Array.replicate M none, 0)).1.size = M ∧
+      (pos.foldl lastIdxStep (Array.replicate M none, 0)).2 = pos.length ∧
+      ∀ p < M, (pos.foldl lastIdxStep (Array.replicate M none, 0)).1.getD p none =
+        lastIdxOf? p pos := by
+  obtain ⟨m, rfl⟩ : ∃ m : List Nat, pos = m.reverse := ⟨pos.reverse, by simp⟩
+  induction m with
+  | nil =>
+    refine ⟨by simp, by simp, fun p hp => ?_⟩
+    simp [lastIdxOf?, Array.getD_eq_getD_getElem?, hp]
+  | cons x m ih =>
+    rw [List.reverse_cons]
+    generalize m.reverse = l at ih ⊢
+    obtain ⟨h1, h2, h3⟩ := ih
+    rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+    refine ⟨?_, ?_, ?_⟩
+    · simp only [lastIdxStep]; split <;> simp [h1]
+    · simp [lastIdxStep, h2]
+    · intro p hp
+      rw [lastIdxOf?_append_singleton, ← h3 p hp]
+      simp only [lastIdxStep]
+      split
+      · by_cases hx : x = p
+        · subst hx; simp [Array.getD_eq_getD_getElem?, h2]
+        · simp [Array.getD_eq_getD_getElem?, hx]
+      · rename_i h
+        have hx : x ≠ p := by intro e; subst e; rw [h1] at h; exact h hp
+        simp [hx]
+
+theorem foldl_insertTableStep (N : Nat) (pos : List Nat) (last : Array (Option Nat))
+    (hlast : ∀ p < N + pos.length, last.getD p none = lastIdxOf? p pos) (init : Array Nat) :
+    ∀ m ≤ N + pos.length,
+      (Nat.fold m (fun p _ acc => insertTableStep N last (decide pos.Nodup) p acc) (init, 0)).1.toList =
+        init.toList ++ ((List.range m).foldl (insertStep N pos) ([], 0)).1 ∧
+      (Nat.fold m (fun p _ acc => insertTableStep N last (decide pos.Nodup) p acc) (init, 0)).2 =
+        ((List.range m).foldl (insertStep N pos) ([], 0)).2
+  | 0, _ => by simp
+  | m + 1, hm => by
+    obtain ⟨ih1, ih2⟩ := foldl_insertTableStep N pos last hlast init m (by lia)
+    rw [Nat.fold_succ, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    generalize Nat.fold m (fun p _ acc => insertTableStep N last (decide pos.Nodup) p acc)
+      (init, 0) = F at ih1 ih2 ⊢
+    generalize List.foldl (insertStep N pos) ([], 0) (List.range m) = G at ih1 ih2 ⊢
+    obtain ⟨arr, c⟩ := F
+    obtain ⟨l, c'⟩ := G
+    simp only at ih1 ih2
+    subst ih2
+    simp only [insertTableStep, insertStep, hlast m (by lia)]
+    cases lastIdxOf? m pos <;> simp [ih1]
+
+/-- The code of `insertTable` computes `insertTable`. -/
+@[csimp] theorem insertTable_eq_insertTableImpl : @insertTable = @insertTableImpl := by
+  funext N pos
+  obtain ⟨-, -, h3⟩ := foldl_lastIdxStep (N + pos.length) pos
+  simp only [insertTable, insertTableImpl, insertTableLoop, ufold_eq_fold]
+  rw [(foldl_insertTableStep N pos (lastIdxTable (N + pos.length) pos)
+    (fun p hp => by unfold lastIdxTable; exact h3 p hp) _ _ (Nat.le_refl _)).1]
+  simp
 
 /-- Assembles `insert`: the `take` along `k` of the concatenation of `arr` and the block `V`. -/
 @[expose] def insertAssemble (arr V : NDArray α) (k : Nat) (pos : List Nat) :
