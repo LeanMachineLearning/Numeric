@@ -5,6 +5,9 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.NDArray.MultiIndex.Defs
+public import Numeric.NDArray.MultiIndex.Impl
+public import Numeric.Properties.NDArray.MultiIndex.Impl
 public import Numeric.NDArray.AdvancedIndex
 public import Numeric.Properties.NDArray.AdvancedIndex
 public import Numeric.Properties.NDArray.Manipulation
@@ -18,6 +21,7 @@ import all Numeric.NDArray.Reduce
 import all Numeric.NDArray.Search
 import all Numeric.NDArray.Sort
 import all Numeric.NDArray.AdvancedIndex
+import all Numeric.NDArray.MultiIndex.Impl
 
 /-!
 # Indexing with several arrays
@@ -32,9 +36,10 @@ an array is present):
 * the other items act as in basic indexing.
 
 `takeAxes c p xs B` is the core: it replaces the adjacent axes `p, …, p + m - 1` of `c` by `B`
-(`getElem_takeAxes`). It is specified as a gather (`takeAxesSource`); its code, `takeAxesImpl`, is one
-gather along a merged axis (`take` of the flat positions `flatPositions`, which Horner's scheme
-computes once per entry of `B`). `indexArraysCore?` resolves the other items as a basic index, moves
+(`getElem_takeAxes`). It is specified as a gather (`takeAxesSource`); its code, `takeAxesImpl` in
+`Numeric.NDArray.MultiIndex.Impl`, is one gather along a merged axis (`take` of the flat positions
+`flatPositions`, which Horner's scheme computes once per entry of `B`). The indices that the
+broadcast arrays hold (`bcastIndices`) are in `Numeric.NDArray.MultiIndex.Defs`. `indexArraysCore?` resolves the other items as a basic index, moves
 the indexed axes to the front when the arrays are not adjacent, and calls `takeAxes?`.
 -/
 
@@ -50,212 +55,9 @@ namespace NDArray
 
 variable {α : Type u} [Storage α]
 
-theorem broadcastCombine_of_compat : {t r : Shape} → BroadcastCompat t r →
-    broadcastCombine r t = some r
-  | [], [], _ => rfl
-  | b :: t, a :: r, h => by
-    have h1 : a = b ∨ b = 1 := by
-      rcases h.1 with h' | h'
-      · exact Or.inl h'.symm
-      · exact Or.inr h'
-    simp only [broadcastCombine, h1, ↓reduceIte, broadcastCombine_of_compat h.2]
-    rfl
-  | [], _ :: _, h => by simp at h
-  | _ :: _, [], h => by simp at h
-
-/-- Broadcasting a shape `t` that broadcasts to `r` with `r` gives `r`. -/
-theorem broadcastShapes_of_broadcastsTo {t r : Shape} (h : BroadcastsTo t r) :
-    broadcastShapes r t = some r := by
-  have hl : max r.length t.length = r.length := by have := h.1; lia
-  have hr : padLeft r r.length = r := by simp [padLeft]
-  rw [broadcastShapes, hl, hr]
-  exact broadcastCombine_of_compat (broadcastsTo_iff_padLeft.1 h).2
-
 /-- One step of `flatPositions`: the position `p` so far times `n`, plus the index `v` along an
 axis of length `n`, counted from the end when negative. -/
 @[expose, inline] def hornerStep (n : Nat) (p v : Int) : Int := p * n + (wrapIndex n v : Int)
-
-/-- The index along an axis of length `n` that an index array `x`, broadcast to `B`, holds at
-`b ∈ B`, counted from the end when negative (`0` outside `x`). -/
-@[expose] def bcastIndexAt (x : NDArray Int) (n : Nat) (b : List Nat) : Nat :=
-  wrapIndex n (x.toArray.getD (flatIndex x.shape (broadcastIndex x.shape b)) 0)
-
-/-- The steps of Horner's scheme of `flatPositions`, one broadcasting step per array, in place. -/
-def hornerLoop : List (NDArray Int × Nat) → NDArray Int → NDArray Int
-  | [], acc => acc
-  | (x, n) :: L, acc =>
-    -- Wrap the indices of `x` once (`x` is usually much smaller than the result), then add.
-    hornerLoop L (zipWithSame! (fun p w => p * (n : Int) + w) acc
-      (x.mapSame fun v => (wrapIndex n v : Int)))
-
-/-- The flat positions in the shape `ns` selected by the index arrays `xs`, broadcast to `B`: the
-entry at `b` is the row-major position in `ns` of the multi-index whose entry along axis `t` is the
-entry of `xs[t]` at `b`, counted from the end when negative (`getElem_flatPositions`). Computed by
-Horner's scheme, one broadcasting step per array, in place. -/
-def flatPositions (xs : List (NDArray Int)) (ns : List Nat) (B : Shape) : NDArray Int :=
-  hornerLoop (xs.zip ns) (NDArray.full B 0)
-
-theorem shape_hornerLoop (B : Shape) : ∀ (L : List (NDArray Int × Nat)) (acc : NDArray Int),
-    (∀ xn ∈ L, BroadcastsTo xn.1.shape B) → acc.shape = B → (hornerLoop L acc).shape = B
-  | [], _, _, h => h
-  | (x, n) :: L, acc, hL, hacc => by
-    rw [hornerLoop]
-    apply shape_hornerLoop B L _ (fun y hy => hL y (List.mem_cons_of_mem _ hy))
-    have hb : broadcastShapes acc.shape (x.mapSame fun v => (wrapIndex n v : Int)).shape = some B := by
-      rw [hacc, shape_mapSame]; exact broadcastShapes_of_broadcastsTo (hL (x, n) List.mem_cons_self)
-    exact shape_zipWithSame! _ _ _ hb
-
-theorem getElem_hornerLoop (B : Shape) : ∀ (L : List (NDArray Int × Nat)) (acc : NDArray Int)
-    (hL : ∀ xn ∈ L, BroadcastsTo xn.1.shape B) (hacc : acc.shape = B) (b : List Nat)
-    (hb : InBounds b B),
-    (hornerLoop L acc)[b]'(by rw [shape_hornerLoop B L acc hL hacc]; exact hb) =
-      acc[b]'(by rw [hacc]; exact hb) * Shape.size (L.map (·.2)) +
-        flatIndex (L.map (·.2)) (L.map fun xn => bcastIndexAt xn.1 xn.2 b)
-  | [], acc, _, hacc, b, hb => by simp [hornerLoop]
-  | (x, n) :: L, acc, hL, hacc, b, hb => by
-    have hxB := hL (x, n) List.mem_cons_self
-    have hbr : broadcastShapes acc.shape (x.mapSame fun v => (wrapIndex n v : Int)).shape =
-        some B := by
-      rw [hacc, shape_mapSame]; exact broadcastShapes_of_broadcastsTo hxB
-    have hacc' : (zipWithSame! (fun p w => p * (n : Int) + w) acc
-        (x.mapSame fun v => (wrapIndex n v : Int))).shape = B := by
-      rw [shape_zipWithSame! _ _ _ hbr]
-    have ih := getElem_hornerLoop B L _ (fun y hy => hL y (List.mem_cons_of_mem _ hy)) hacc' b hb
-    simp only [hornerLoop]
-    rw [ih, getElem_zipWithSame! _ _ _ hbr, getElem_mapSame]
-    have hbi : InBounds b acc.shape := by rw [hacc]; exact hb
-    have hx := inBounds_broadcastIndex hxB hb
-    rw [_root_.getElem_congr_idx (c := acc) (broadcastIndex_self hbi)]
-    have hentry : x[broadcastIndex x.shape b]'hx =
-        x.toArray.getD (flatIndex x.shape (broadcastIndex x.shape b)) 0 := by
-      rw [getElem_eq_toArray, Array.getD_eq_getD_getElem?,
-        Array.getElem?_eq_getElem (flatIndex_lt_size_toArray hx), Option.getD_some]
-    simp only [shape_mapSame, hentry, List.map_cons, size_cons, flatIndex_cons_cons,
-      bcastIndexAt]
-    push_cast
-    rw [Int.add_mul, Int.mul_assoc, Int.add_assoc]
-
-theorem shape_flatPositions (xs : List (NDArray Int)) (ns : List Nat) (B : Shape)
-    (hB : ∀ x ∈ xs, BroadcastsTo x.shape B) : (flatPositions xs ns B).shape = B := by
-  rw [flatPositions]
-  exact shape_hornerLoop B _ _ (fun xn hxn => hB _ (List.of_mem_zip hxn).1) (shape_full B 0)
-
-/-- The entries of `flatPositions`: row-major positions in `ns`. -/
-theorem getElem_flatPositions (xs : List (NDArray Int)) (ns : List Nat) (B : Shape)
-    (hB : ∀ x ∈ xs, BroadcastsTo x.shape B) (b : List Nat)
-    (hb : InBounds b (flatPositions xs ns B).shape) :
-    (flatPositions xs ns B)[b] = (flatIndex ((xs.zip ns).map (·.2))
-      ((xs.zip ns).map fun xn => bcastIndexAt xn.1 xn.2 b) : Int) := by
-  have hb' : InBounds b B := by rwa [shape_flatPositions xs ns B hB] at hb
-  have := getElem_hornerLoop B (xs.zip ns) (NDArray.full B 0)
-    (fun xn hxn => hB _ (List.of_mem_zip hxn).1) (shape_full B 0) b hb'
-  refine this.trans ?_
-  rw [getElem_full]
-  simp
-
-theorem mem_toList_of_bcast {x : NDArray Int} {B : Shape} (h : BroadcastsTo x.shape B) {b : List Nat}
-    (hb : InBounds b B) :
-    x.toArray.getD (flatIndex x.shape (broadcastIndex x.shape b)) 0 ∈ x.toList := by
-  have hx := inBounds_broadcastIndex h hb
-  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (flatIndex_lt_size_toArray hx),
-    Option.getD_some, toList]
-  exact Array.getElem_mem_toList _
-
-/-- Every flat position lies in `[0, size ns)` when the index arrays hold valid indices. -/
-theorem flatPositions_valid (xs : List (NDArray Int)) (ns : List Nat) (B : Shape)
-    (hB : ∀ x ∈ xs, BroadcastsTo x.shape B) (hlen : xs.length = ns.length)
-    (hin : ∀ (t : Nat) (ht : t < xs.length), IndicesIn xs[t] (ns[t]'(hlen ▸ ht))) :
-    IndicesIn (flatPositions xs ns B) (Shape.size ns) := by
-  intro v hv
-  rw [toList, Array.mem_toList_iff, Array.mem_iff_getElem] at hv
-  obtain ⟨k, hk, rfl⟩ := hv
-  have hs := shape_flatPositions xs ns B hB
-  have hkB : k < Shape.size B := by rw [size_toArray, hs] at hk; exact hk
-  have hu' : InBounds (unflattenIndex B k) B := inBounds_unflattenIndex hkB
-  have hu : InBounds (unflattenIndex B k) (flatPositions xs ns B).shape := by rw [hs]; exact hu'
-  have e := getElem_flatPositions xs ns B hB _ hu
-  have hf : flatIndex (flatPositions xs ns B).shape (unflattenIndex B k) = k := by
-    rw [hs, flatIndex_unflattenIndex hkB]
-  rw [getElem_eq_toArray, _root_.getElem_congr_idx hf] at e
-  rw [e]
-  have hm : (xs.zip ns).map (·.2) = ns := by simp [List.map_snd_zip, hlen]
-  have hin' : InBounds ((xs.zip ns).map fun xn => bcastIndexAt xn.1 xn.2
-      (unflattenIndex B k)) ((xs.zip ns).map (·.2)) := by
-    refine inBounds_iff.2 ⟨by simp, fun t ht => ?_⟩
-    simp only [List.length_map, List.length_zip] at ht
-    have ht1 : t < xs.length := by lia
-    simp only [List.getElem_map, List.getElem_zip, bcastIndexAt]
-    have hmem := mem_toList_of_bcast (hB _ (List.getElem_mem ht1)) hu'
-    have := hin t ht1 _ hmem
-    exact wrapIndex_lt this.1 this.2
-  have hlt := flatIndex_lt hin'
-  rw [hm] at hlt
-  constructor <;> lia
-
-theorem size_three (c : NDArray α) (p m : Nat) :
-    Shape.size [Shape.size (c.shape.take p), Shape.size ((c.shape.drop p).take m),
-      Shape.size (c.shape.drop (p + m))] = c.shape.size := by
-  conv => rhs; rw [← List.take_append_drop p c.shape, ← List.take_append_drop m (c.shape.drop p)]
-  simp only [size_cons, size_nil, Nat.mul_one, size_append, List.drop_drop]
-
-/-- The indices that the arrays `xs`, broadcast to `B`, hold at `b ∈ B`, along the axes of lengths
-`ns`, counted from the end when negative. -/
-@[expose] def bcastIndices (xs : List (NDArray Int)) (ns : List Nat) (b : List Nat) : List Nat :=
-  (xs.zip ns).map fun xn => bcastIndexAt xn.1 xn.2 b
-
-theorem inBounds_bcastIndices {xs : List (NDArray Int)} {ns : List Nat} {B : Shape}
-    (hB : ∀ x ∈ xs, BroadcastsTo x.shape B) (hlen : xs.length = ns.length)
-    (hin : ∀ (t : Nat) (ht : t < xs.length), IndicesIn xs[t] (ns[t]'(hlen ▸ ht))) {b : List Nat}
-    (hb : InBounds b B) : InBounds (bcastIndices xs ns b) ns := by
-  refine inBounds_iff.2 ⟨by simp [bcastIndices, hlen], fun t ht => ?_⟩
-  simp only [bcastIndices, List.length_map, List.length_zip] at ht
-  have ht1 : t < xs.length := by lia
-  simp only [bcastIndices, List.getElem_map, List.getElem_zip, bcastIndexAt]
-  have hmem := mem_toList_of_bcast (hB _ (List.getElem_mem ht1)) hb
-  have := hin t ht1 _ hmem
-  exact wrapIndex_lt this.1 this.2
-
-theorem shape_split (s : Shape) (p m : Nat) : s.take p ++ (s.drop p).take m ++ s.drop (p + m) = s := by
-  rw [← List.drop_drop, List.append_assoc, List.take_append_drop, List.take_append_drop]
-
-theorem toArray_getElem_eq (a : NDArray α) {k : Nat} (hk : k < a.shape.size) :
-    a.toArray[k]'(by rw [size_toArray]; exact hk) =
-      a[unflattenIndex a.shape k]'(inBounds_unflattenIndex hk) := by
-  rw [getElem_eq_toArray]
-  exact getElem_congr_idx (flatIndex_unflattenIndex hk).symm
-
-/-- `take` along the middle axis of an array of shape `[n₀, n₁, n₂]`, as a position in its buffer. -/
-theorem getElem_take_mid (y : NDArray α) (pos : NDArray Int) (h1 : 1 < y.ndim)
-    (h2 : IndicesIn pos (y.shape.getD 1 0)) {n₀ n₁ n₂ : Nat} (hy : y.shape = [n₀, n₁, n₂])
-    {i₀ i₂ : Nat} {bb : List Nat} (hi₀ : i₀ < n₀) (hbb : InBounds bb pos.shape) (hi₂ : i₂ < n₂)
-    (hj : InBounds ([i₀] ++ (bb ++ [i₂])) (y.take pos 1 h1 h2).shape) :
-    (y.take pos 1 h1 h2)[[i₀] ++ (bb ++ [i₂])] =
-      y.toArray[(i₀ * n₁ + wrapIndex n₁ pos[bb]) * n₂ + i₂]'(by
-        have hw : wrapIndex n₁ pos[bb] < n₁ := by
-          have hm : pos[bb] ∈ pos.toList := by
-            rw [getElem_eq_toArray, toList]; exact Array.getElem_mem_toList _
-          have := h2 _ hm
-          rw [hy] at this
-          exact wrapIndex_lt this.1 this.2
-        rw [size_toArray, hy]
-        simp only [size_cons, size_nil, Nat.mul_one]
-        have := Nat.mul_add_lt_mul_of_lt_of_lt' (Nat.mul_add_lt_mul_of_lt_of_lt' hi₀ hw) hi₂
-        rwa [Nat.mul_assoc] at this) := by
-  rw [getElem_take]
-  have hl : bb.length = pos.ndim := hbb.length_eq
-  rw [getElem_eq_toArray]
-  have hd : ([i₀] ++ (bb ++ [i₂])).drop 1 = bb ++ [i₂] := rfl
-  have ht : (bb ++ [i₂]).take pos.ndim = bb := by rw [← hl]; simp
-  have hdd : ([i₀] ++ (bb ++ [i₂])).drop (1 + pos.ndim) = [i₂] := by
-    rw [← hl, Nat.add_comm, ← List.drop_drop]; simp
-  have htk : ([i₀] ++ (bb ++ [i₂])).take 1 = [i₀] := rfl
-  apply _root_.getElem_congr_idx
-  simp only [hd, ht, hdd, htk, hy]
-  simp only [List.singleton_append, List.getD_cons_succ, List.getD_cons_zero, flatIndex_cons_cons,
-    size_cons, size_nil, Nat.mul_one]
-  generalize wrapIndex n₁ pos[bb] = w
-  simp only [flatIndex, Nat.add_zero]
-  rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
 
 /-- The multi-index of `c` that `takeAxes c p xs B` reads at `j`: `j` with its coordinates `b` along
 the axes `p, …, p + B.length - 1` replaced by the indices that the arrays `xs` hold at `b`
@@ -314,117 +116,6 @@ specification; the code is `takeAxesImpl` (`takeAxes_eq_takeAxesImpl`). -/
   c.gather (c.shape.take p ++ B ++ c.shape.drop (p + xs.length))
     (takeAxesSource p xs ((c.shape.drop p).take xs.length) B)
     fun _ hj => inBounds_takeAxesSource hp hB hin hj
-
-/-- `takeAxes`, as one gather along a merged axis: the take of the flat positions `flatPositions`
-along the middle axis of `c` reshaped to three axes. -/
-@[specialize] def takeAxesImpl (c : NDArray α) (p : Nat) (xs : List (NDArray Int)) (B : Shape)
-    (hp : p + xs.length ≤ c.ndim) (hB : ∀ x ∈ xs, BroadcastsTo x.shape B)
-    (hin : ∀ (t : Nat) (ht : t < xs.length),
-      IndicesIn xs[t] (((c.shape.drop p).take xs.length)[t]'(by simp [ndim] at hp ⊢; lia))) :
-    NDArray α :=
-  let K := (c.shape.drop p).take xs.length
-  let pos := flatPositions xs K B
-  let y := c.reshape [Shape.size (c.shape.take p), Shape.size K,
-    Shape.size (c.shape.drop (p + xs.length))] (size_three c p xs.length)
-  let z := y.take pos 1 (by simp [y, ndim]) (by
-    have := flatPositions_valid xs K B hB (by simp [K, ndim] at hp ⊢; lia) hin
-    simpa [y] using this)
-  z.reshape (c.shape.take p ++ B ++ c.shape.drop (p + xs.length)) (by
-    simp only [shape_take, z, y, shape_reshape, takeShape, List.take_succ_cons, List.take_zero,
-      List.drop_succ_cons, List.drop_zero, size_append, size_cons, size_nil, Nat.mul_one, pos,
-      shape_flatPositions xs K B hB]
-    rw [Nat.mul_assoc])
-
-@[simp] theorem shape_takeAxesImpl (c : NDArray α) (p : Nat) (xs : List (NDArray Int)) (B : Shape)
-    (hp : p + xs.length ≤ c.ndim) (hB : ∀ x ∈ xs, BroadcastsTo x.shape B)
-    (hin : ∀ (t : Nat) (ht : t < xs.length),
-      IndicesIn xs[t] (((c.shape.drop p).take xs.length)[t]'(by simp [ndim] at hp ⊢; lia))) :
-    (c.takeAxesImpl p xs B hp hB hin).shape = c.shape.take p ++ B ++ c.shape.drop (p + xs.length) := by
-  rfl
-
-/-- The entries of `takeAxesImpl`: the entry at `jp ++ b ++ jq` is the entry of `c` at
-`jp ++ w ++ jq`, where `w` holds the indices of the arrays `xs` at `b`, counted from the end when
-negative. -/
-theorem getElem_takeAxesImpl (c : NDArray α) (p : Nat) (xs : List (NDArray Int)) (B : Shape)
-    (hp : p + xs.length ≤ c.ndim) (hB : ∀ x ∈ xs, BroadcastsTo x.shape B)
-    (hin : ∀ (t : Nat) (ht : t < xs.length),
-      IndicesIn xs[t] (((c.shape.drop p).take xs.length)[t]'(by simp [ndim] at hp ⊢; lia)))
-    {jp b jq : List Nat} (hjp : InBounds jp (c.shape.take p)) (hb : InBounds b B)
-    (hjq : InBounds jq (c.shape.drop (p + xs.length))) :
-    (c.takeAxesImpl p xs B hp hB hin)[jp ++ b ++ jq]'(by
-        rw [shape_takeAxesImpl]; exact inBounds_append (inBounds_append hjp hb) hjq) =
-      c[jp ++ bcastIndices xs ((c.shape.drop p).take xs.length) b ++ jq]'(by
-        have hK : xs.length = ((c.shape.drop p).take xs.length).length := by
-          simp [ndim] at hp ⊢; lia
-        have := inBounds_append (inBounds_append hjp (inBounds_bcastIndices hB hK hin hb)) hjq
-        rwa [shape_split] at this) := by
-  have hK : xs.length = ((c.shape.drop p).take xs.length).length := by
-    simp [ndim] at hp ⊢; lia
-  have hw := inBounds_bcastIndices hB hK hin hb
-  -- The positions in the buffer of `c`.
-  have hfP := flatIndex_lt hjp
-  have hfQ := flatIndex_lt hjq
-  have hfK := flatIndex_lt hw
-  have hfB := flatIndex_lt hb
-  have hjpl := hjp.length_eq
-  have hbl := hb.length_eq
-  have hwl := hw.length_eq
-  -- The entry of the flat positions at `b`.
-  have hpos : (flatPositions xs ((c.shape.drop p).take xs.length) B)[b]'(by
-      rw [shape_flatPositions _ _ B hB]; exact hb) =
-      (flatIndex ((c.shape.drop p).take xs.length)
-        (bcastIndices xs ((c.shape.drop p).take xs.length) b) : Int) := by
-    have hm : (xs.zip ((c.shape.drop p).take xs.length)).map (·.2) =
-        (c.shape.drop p).take xs.length := List.map_snd_zip (by lia)
-    rw [getElem_flatPositions _ _ B hB, hm]
-    rfl
-  -- The right-hand side as a position in the buffer of `c`.
-  rw [getElem_eq_toArray (a := c)]
-  have hc : flatIndex c.shape (jp ++ bcastIndices xs ((c.shape.drop p).take xs.length) b ++ jq) =
-      (flatIndex (c.shape.take p) jp * Shape.size ((c.shape.drop p).take xs.length) +
-        flatIndex ((c.shape.drop p).take xs.length)
-          (bcastIndices xs ((c.shape.drop p).take xs.length) b)) *
-        Shape.size (c.shape.drop (p + xs.length)) + flatIndex (c.shape.drop (p + xs.length)) jq := by
-    calc flatIndex c.shape (jp ++ bcastIndices xs ((c.shape.drop p).take xs.length) b ++ jq)
-        = flatIndex (c.shape.take p ++ (c.shape.drop p).take xs.length ++ c.shape.drop (p + xs.length))
-            (jp ++ bcastIndices xs ((c.shape.drop p).take xs.length) b ++ jq) := by
-          rw [shape_split]
-      _ = _ := by
-          rw [flatIndex_append (by simp only [List.length_append, hjpl, hwl]),
-            flatIndex_append hjpl]
-  rw [_root_.getElem_congr_idx hc]
-  -- The left-hand side: the final reshape keeps the buffer of the `take`.
-  rw [getElem_eq_toArray]
-  simp only [takeAxesImpl, toArray_reshape, shape_reshape]
-  -- The position in the buffer of the `take`, as an entry of it.
-  have hflat : flatIndex (c.shape.take p ++ B ++ c.shape.drop (p + xs.length)) (jp ++ b ++ jq) =
-      flatIndex ([Shape.size (c.shape.take p)] ++ (B ++ [Shape.size (c.shape.drop (p + xs.length))]))
-        ([flatIndex (c.shape.take p) jp] ++ (b ++ [flatIndex (c.shape.drop (p + xs.length)) jq])) := by
-    rw [flatIndex_append (by simp [hjpl, hbl]), flatIndex_append hjpl]
-    simp only [List.singleton_append, flatIndex_cons_cons, size_append, size_cons, size_nil,
-      Nat.mul_one, flatIndex_append hbl]
-    simp only [flatIndex, Nat.add_zero]
-    rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
-  rw [_root_.getElem_congr_idx hflat, toArray_getElem_eq]
-  rotate_left
-  · simp only [shape_take, shape_reshape, shape_flatPositions _ _ B hB, takeShape]
-    exact flatIndex_lt (inBounds_append ⟨hfP, trivial⟩ (inBounds_append hb ⟨hfQ, trivial⟩))
-  have hin3 : InBounds ([flatIndex (c.shape.take p) jp] ++
-      (b ++ [flatIndex (c.shape.drop (p + xs.length)) jq])) ([Shape.size (c.shape.take p)] ++
-        (B ++ [Shape.size (c.shape.drop (p + xs.length))])) :=
-    inBounds_append ⟨hfP, trivial⟩ (inBounds_append hb ⟨hfQ, trivial⟩)
-  simp only [shape_take, shape_reshape, shape_flatPositions _ _ B hB, takeShape,
-    List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero,
-    unflattenIndex_flatIndex hin3]
-  rw [getElem_take_mid _ _ _ _ (shape_reshape _ _ _) hfP
-    (by rw [shape_flatPositions _ _ B hB]; exact hb) hfQ]
-  simp only [toArray_reshape]
-  apply _root_.getElem_congr_idx
-  rw [hpos]
-  generalize flatIndex ((c.shape.drop p).take xs.length)
-    (bcastIndices xs ((c.shape.drop p).take xs.length) b) = k
-  have hk : ¬ ((k : Int) < 0) := by lia
-  simp [wrapIndex, hk]
 
 /-- The code of `takeAxes` computes `takeAxes`. -/
 @[csimp] theorem takeAxes_eq_takeAxesImpl : @takeAxes = @takeAxesImpl := by
