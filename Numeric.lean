@@ -15,6 +15,8 @@ public import Numeric.Storage
 public import Numeric.Storage.Sort
 public import Numeric.Storage.Unique
 public import Numeric.Storage.Matmul
+public import Numeric.NDArray.Basic.Defs
+public import Numeric.NDArray.Basic.Impl
 public import Numeric.NDArray.Basic
 public import Numeric.NDArray.Broadcast
 public import Numeric.NDArray.Manipulation
