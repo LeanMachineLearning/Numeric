@@ -7,10 +7,14 @@ module
 
 public import Numeric.AnyArith
 public import Numeric.Properties.AnyArith
+public import Numeric.AnyReduce.Defs
+public import Numeric.AnyReduce.Impl
 public import Numeric.NDArray.Statistics
 public import Numeric.Properties.NDArray.Statistics
 public import Numeric.NDArray.Sum
 public import Numeric.Properties.NDArray.Sum
+import all Numeric.AnyReduce.Defs
+import all Numeric.AnyReduce.Impl
 
 /-!
 # Sums and products with a data type
@@ -43,10 +47,14 @@ floating-point numbers out of the range of an integer type differ too (`Numeric.
 
 `AnyNDArray.sumIn?`, `AnyNDArray.reduceCast?` and `AnyNDArray.cumulativeCast?` are the general
 case, for any data type and any operation, and specify the functions on `AnyNDArray` (`sum?_eq`,
-…). They call the
-operations through closures. Without `dtype` (or with the default one), the functions dispatch on
-the data type to the typed functions (`sumDefault?`, …), which the compiler specializes, so that
-the default sums run at the speed of the typed sums.
+…). They call the operations through closures, at the type `dt.type` of a data type known when the
+program runs. Without `dtype` (or with the default one), the functions dispatch on the data type to
+the typed functions (`sumDefault?`, …), each branch viewing the array at the Lean type of its data
+type, so that the compiler specializes them and the default sums run at the speed of the typed
+sums. With another `dtype`, they call `sumIn?`, `prodIn?`, `cumulativeSumIn?` and
+`cumulativeProdIn?`, specifications whose twins (`Numeric.AnyReduce.Impl`, `sumIn?_eq_sumIn?Impl`,
+…) cast with the typed casts of `castToD`, then reduce the casts with a loop compiled for the data
+type `dtype`.
 -/
 
 public section
@@ -115,91 +123,10 @@ invalid. -/
 
 end NDArray
 
-/-! ### Data types -/
-
-namespace DType
-
-/-- NumPy's default data type of the sums and products of arrays of data type `dt` (and of their
-cumulative versions): `int64` for `bool` and the signed integer types of at most 32 bits, `uint64`
-for the unsigned integer types of at most 32 bits, and `dt` itself otherwise. -/
-@[expose] def sumType : DType → DType
-  | .bool | .int8 | .int16 | .int32 | .int64 => .int64
-  | .uint8 | .uint16 | .uint32 | .uint64 => .uint64
-  | dt => dt
-
-/-- NumPy's parameters of the pairwise sums of entries of data type `dt` (`PairwiseSumOps`). The sums
-of booleans are disjunctions, whose order does not matter. -/
-@[expose, instance_reducible] def pairwiseSumOps : (dt : DType) → PairwiseSumOps dt.type
-  | .bool => ⟨false, 8, by decide⟩
-  | .int8 => inferInstanceAs (PairwiseSumOps Int8)
-  | .int16 => inferInstanceAs (PairwiseSumOps Int16)
-  | .int32 => inferInstanceAs (PairwiseSumOps Int32)
-  | .int64 => inferInstanceAs (PairwiseSumOps Int64)
-  | .uint8 => inferInstanceAs (PairwiseSumOps UInt8)
-  | .uint16 => inferInstanceAs (PairwiseSumOps UInt16)
-  | .uint32 => inferInstanceAs (PairwiseSumOps UInt32)
-  | .uint64 => inferInstanceAs (PairwiseSumOps UInt64)
-  | .float32 => inferInstanceAs (PairwiseSumOps Float32)
-  | .float64 => inferInstanceAs (PairwiseSumOps Float)
-  | .complex64 => inferInstanceAs (PairwiseSumOps Complex64)
-  | .complex128 => inferInstanceAs (PairwiseSumOps Complex128)
-
-/-- The zero of the data type `dt`: `false` for booleans. -/
-@[expose] def zero : (dt : DType) → dt.type
-  | .bool => false
-  | .int8 => (0 : Int8)
-  | .int16 => (0 : Int16)
-  | .int32 => (0 : Int32)
-  | .int64 => (0 : Int64)
-  | .uint8 => (0 : UInt8)
-  | .uint16 => (0 : UInt16)
-  | .uint32 => (0 : UInt32)
-  | .uint64 => (0 : UInt64)
-  | .float32 => (0 : Float32)
-  | .float64 => (0 : Float)
-  | .complex64 => (0 : Complex64)
-  | .complex128 => (0 : Complex128)
-
-/-- The one of the data type `dt`: `true` for booleans. -/
-@[expose] def one : (dt : DType) → dt.type
-  | .bool => true
-  | .int8 => (1 : Int8)
-  | .int16 => (1 : Int16)
-  | .int32 => (1 : Int32)
-  | .int64 => (1 : Int64)
-  | .uint8 => (1 : UInt8)
-  | .uint16 => (1 : UInt16)
-  | .uint32 => (1 : UInt32)
-  | .uint64 => (1 : UInt64)
-  | .float32 => (1 : Float32)
-  | .float64 => (1 : Float)
-  | .complex64 => (1 : Complex64)
-  | .complex128 => (1 : Complex128)
-
-end DType
 
 /-! ### Arrays of any data type -/
 
 namespace AnyNDArray
-
-/-- The array of data type `dt` of a successful typed operation, or the error `msg`. -/
-@[inline] def okOr (dt : DType) (r : Option (NDArray dt.type)) (msg : String) :
-    Except String AnyNDArray :=
-  match r with
-  | some r => .ok ⟨dt, r⟩
-  | none => .error msg
-
-/-- The error message of a cast that `astype` rejects. -/
-def castError (src dst : DType) : String :=
-  s!"cannot cast {src} to {dst}: complex numbers cast only to complex types and bool"
-
-/-- The error message of invalid reduction axes. -/
-def axesError (axis : Option (List Int)) (ndim : Nat) : String :=
-  s!"invalid axes {axis} for an array with {ndim} axes"
-
-/-- The error message of an invalid axis of a cumulative operation. -/
-def axisError (axis : Option Int) (ndim : Nat) : String :=
-  s!"invalid axis {axis} for a cumulative operation on an array with {ndim} axes"
 
 /-- Casts the entries of `a` to the data type `dt` and reduces them along the axes `axis` (all of
 them if `none`): each fiber is folded with `op` from `init`, in row-major order, each entry being
@@ -216,8 +143,8 @@ def reduceCast? (dt : DType) (op : dt.type → dt.type → dt.type) (init : dt.t
 type of `a`, the entries are not cast and each fiber is summed as by `NDArray.sum`; otherwise NumPy
 casts them through its buffer, and each fiber is summed as by `NDArray.sumMap` (pieces of
 `bufferSize` entries). Fails if the cast is not allowed (`DType.cast?`) or an axis is out of range or
-repeated. -/
-def sumIn? (dt : DType) (a : AnyNDArray) (axis : Option (List Int) := none)
+repeated. This is the specification; the code is `sumIn?Impl` (`sumIn?_eq_sumIn?Impl`). -/
+noncomputable def sumIn? (dt : DType) (a : AnyNDArray) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : Except String AnyNDArray :=
   letI : Add dt.type := ⟨dt.add⟩
   letI : Zero dt.type := ⟨dt.zero⟩
@@ -228,6 +155,49 @@ def sumIn? (dt : DType) (a : AnyNDArray) (axis : Option (List Int) := none)
     match DType.cast? a.dtype dt with
     | none => .error (castError a.dtype dt)
     | some c => okOr dt (a.arr.sumMap? c axis keepdims) (axesError axis a.arr.ndim)
+
+theorem sumTyped_eq (d : DType) (x : NDArray d.type) (axis : Option (List Int)) (keepdims : Bool) :
+    sumTyped d x axis keepdims =
+      letI : Add d.type := ⟨d.add⟩
+      letI : Zero d.type := ⟨d.zero⟩
+      letI : PairwiseSumOps d.type := d.pairwiseSumOps
+      okOr d (x.sum? axis keepdims) (axesError axis x.ndim) := by
+  cases d <;>
+    (show okOrTyped _ _ = okOr _ _ _
+     unfold okOrTyped okOr
+     split <;> rename_i h <;> erw [h] <;> rfl)
+
+theorem sumMapTyped_eq (d : DType) (x : NDArray d.type) (axis : Option (List Int))
+    (keepdims : Bool) :
+    sumMapTyped d x axis keepdims =
+      letI : Add d.type := ⟨d.add⟩
+      letI : Zero d.type := ⟨d.zero⟩
+      letI : PairwiseSumOps d.type := d.pairwiseSumOps
+      okOr d (x.sumMap? id axis keepdims) (axesError axis x.ndim) := by
+  cases d <;>
+    (show okOrTyped _ _ = okOr _ _ _
+     unfold okOrTyped okOr
+     split <;> rename_i h <;> erw [h] <;> rfl)
+
+/-- The code of `sumIn?` computes `sumIn?`. -/
+@[csimp] theorem sumIn?_eq_sumIn?Impl : @sumIn? = @sumIn?Impl := by
+  funext dt a axis keepdims
+  unfold sumIn? sumIn?Impl
+  by_cases h : a.dtype = dt
+  · subst h
+    simp only [↓reduceDIte]
+    rw [sumTyped_eq]
+  · simp only [h, ↓reduceDIte]
+    rw [castToD_eq]
+    cases DType.cast? a.dtype dt with
+    | none => rfl
+    | some c =>
+      simp only [Option.map_some]
+      letI : Add dt.type := ⟨dt.add⟩
+      letI : Zero dt.type := ⟨dt.zero⟩
+      letI : PairwiseSumOps dt.type := dt.pairwiseSumOps
+      rw [sumMapTyped_eq, ← NDArray.sumMap?_eq_sumMap?_map]
+      rfl
 
 /-- Casts the entries of `a` to the data type `dt` and folds them cumulatively with `op` along the
 axis `axis` (`NDArray.cumulative?`), from `init` with `includeInitial`
@@ -241,25 +211,137 @@ def cumulativeCast? (dt : DType) (op : dt.type → dt.type → dt.type) (init : 
   | some c =>
     okOr dt ((a.arr.map c).cumulative? op init axis includeInitial) (axisError axis a.arr.ndim)
 
+/-- NumPy's product of the entries of `a` in the data type `dt`, along the axes `axis` (all of them
+if `none`), with `dt.mul` (`and` on booleans): `reduceCast? dt dt.mul dt.one`. This is the
+specification; the code is `prodIn?Impl` (`prodIn?_eq_prodIn?Impl`). -/
+noncomputable def prodIn? (dt : DType) (a : AnyNDArray) (axis : Option (List Int) := none)
+    (keepdims : Bool := false) : Except String AnyNDArray :=
+  a.reduceCast? dt dt.mul dt.one axis keepdims
+
+theorem prodTyped_eq (d : DType) (x : NDArray d.type) (axis : Option (List Int))
+    (keepdims : Bool) :
+    prodTyped d x axis keepdims =
+      okOr d (x.reduceAxesFoldMap? d.mul d.one id axis keepdims) (axesError axis x.ndim) := by
+  cases d <;>
+    (show okOrTyped _ _ = okOr _ _ _
+     unfold okOrTyped okOr
+     split <;> rename_i h <;> erw [h] <;> rfl)
+
+/-- The code of `prodIn?` computes `prodIn?`. -/
+@[csimp] theorem prodIn?_eq_prodIn?Impl : @prodIn? = @prodIn?Impl := by
+  funext dt a axis keepdims
+  unfold prodIn? prodIn?Impl reduceCast?
+  rw [castToD_eq]
+  cases DType.cast? a.dtype dt with
+  | none => rfl
+  | some c =>
+    simp only [Option.map_some]
+    rw [prodTyped_eq, ← NDArray.reduceAxesFoldMap?_eq_map]
+    rfl
+
+/-- NumPy's cumulative sum of the entries of `a` in the data type `dt`, along the axis `axis`, with
+`dt.add` (`or` on booleans): `cumulativeCast? dt dt.add dt.zero`. This is the specification; the
+code is `cumulativeSumIn?Impl` (`cumulativeSumIn?_eq_cumulativeSumIn?Impl`). -/
+noncomputable def cumulativeSumIn? (dt : DType) (a : AnyNDArray) (axis : Option Int := none)
+    (includeInitial : Bool := false) : Except String AnyNDArray :=
+  a.cumulativeCast? dt dt.add dt.zero axis includeInitial
+
+theorem cumulativeSumTyped_eq (d : DType) (x : NDArray d.type) (axis : Option Int)
+    (includeInitial : Bool) :
+    cumulativeSumTyped d x axis includeInitial =
+      okOr d (x.cumulative? d.add d.zero axis includeInitial) (axisError axis x.ndim) := by
+  cases d <;>
+    (show okOrTyped _ _ = okOr _ _ _
+     unfold okOrTyped okOr
+     split <;> rename_i h <;> erw [h] <;> rfl)
+
+/-- The code of `cumulativeSumIn?` computes `cumulativeSumIn?`. -/
+@[csimp] theorem cumulativeSumIn?_eq_cumulativeSumIn?Impl :
+    @cumulativeSumIn? = @cumulativeSumIn?Impl := by
+  funext dt a axis includeInitial
+  unfold cumulativeSumIn? cumulativeSumIn?Impl cumulativeCast?
+  rw [castToD_eq]
+  cases DType.cast? a.dtype dt with
+  | none => rfl
+  | some c =>
+    simp only [Option.map_some]
+    rw [cumulativeSumTyped_eq]
+    rfl
+
+/-- NumPy's cumulative product of the entries of `a` in the data type `dt`, along the axis `axis`,
+with `dt.mul` (`and` on booleans): `cumulativeCast? dt dt.mul dt.one`. This is the specification;
+the code is `cumulativeProdIn?Impl` (`cumulativeProdIn?_eq_cumulativeProdIn?Impl`). -/
+noncomputable def cumulativeProdIn? (dt : DType) (a : AnyNDArray) (axis : Option Int := none)
+    (includeInitial : Bool := false) : Except String AnyNDArray :=
+  a.cumulativeCast? dt dt.mul dt.one axis includeInitial
+
+theorem cumulativeProdTyped_eq (d : DType) (x : NDArray d.type) (axis : Option Int)
+    (includeInitial : Bool) :
+    cumulativeProdTyped d x axis includeInitial =
+      okOr d (x.cumulative? d.mul d.one axis includeInitial) (axisError axis x.ndim) := by
+  cases d <;>
+    (show okOrTyped _ _ = okOr _ _ _
+     unfold okOrTyped okOr
+     split <;> rename_i h <;> erw [h] <;> rfl)
+
+/-- The code of `cumulativeProdIn?` computes `cumulativeProdIn?`. -/
+@[csimp] theorem cumulativeProdIn?_eq_cumulativeProdIn?Impl :
+    @cumulativeProdIn? = @cumulativeProdIn?Impl := by
+  funext dt a axis includeInitial
+  unfold cumulativeProdIn? cumulativeProdIn?Impl cumulativeCast?
+  rw [castToD_eq]
+  cases DType.cast? a.dtype dt with
+  | none => rfl
+  | some c =>
+    simp only [Option.map_some]
+    rw [cumulativeProdTyped_eq]
+    rfl
+
 /-- `sumIn? a.dtype.sumType`, dispatched on the data type to the typed `sum?` and `sumAs?`, which
 the compiler specializes (`sumDefault?_eq`). -/
 def sumDefault? (a : AnyNDArray) (axis : Option (List Int) := none) (keepdims : Bool := false) :
     Except String AnyNDArray :=
   let msg := axesError axis a.arr.ndim
   match a with
-  | ⟨.bool, x⟩ => okOr .int64 (x.sumAs? Int64 axis keepdims) msg
-  | ⟨.int8, x⟩ => okOr .int64 (x.sumAs? Int64 axis keepdims) msg
-  | ⟨.int16, x⟩ => okOr .int64 (x.sumAs? Int64 axis keepdims) msg
-  | ⟨.int32, x⟩ => okOr .int64 (x.sumAs? Int64 axis keepdims) msg
-  | ⟨.int64, x⟩ => okOr .int64 (x.sum? axis keepdims) msg
-  | ⟨.uint8, x⟩ => okOr .uint64 (x.sumAs? UInt64 axis keepdims) msg
-  | ⟨.uint16, x⟩ => okOr .uint64 (x.sumAs? UInt64 axis keepdims) msg
-  | ⟨.uint32, x⟩ => okOr .uint64 (x.sumAs? UInt64 axis keepdims) msg
-  | ⟨.uint64, x⟩ => okOr .uint64 (x.sum? axis keepdims) msg
-  | ⟨.float32, x⟩ => okOr .float32 (x.sum? axis keepdims) msg
-  | ⟨.float64, x⟩ => okOr .float64 (x.sum? axis keepdims) msg
-  | ⟨.complex64, x⟩ => okOr .complex64 (x.sum? axis keepdims) msg
-  | ⟨.complex128, x⟩ => okOr .complex128 (x.sum? axis keepdims) msg
+  | ⟨.bool, x⟩ =>
+    let x : NDArray Bool := x
+    okOr .int64 (x.sumAs? Int64 axis keepdims : Option (NDArray Int64)) msg
+  | ⟨.int8, x⟩ =>
+    let x : NDArray Int8 := x
+    okOr .int64 (x.sumAs? Int64 axis keepdims : Option (NDArray Int64)) msg
+  | ⟨.int16, x⟩ =>
+    let x : NDArray Int16 := x
+    okOr .int64 (x.sumAs? Int64 axis keepdims : Option (NDArray Int64)) msg
+  | ⟨.int32, x⟩ =>
+    let x : NDArray Int32 := x
+    okOr .int64 (x.sumAs? Int64 axis keepdims : Option (NDArray Int64)) msg
+  | ⟨.int64, x⟩ =>
+    let x : NDArray Int64 := x
+    okOr .int64 (x.sum? axis keepdims : Option (NDArray Int64)) msg
+  | ⟨.uint8, x⟩ =>
+    let x : NDArray UInt8 := x
+    okOr .uint64 (x.sumAs? UInt64 axis keepdims : Option (NDArray UInt64)) msg
+  | ⟨.uint16, x⟩ =>
+    let x : NDArray UInt16 := x
+    okOr .uint64 (x.sumAs? UInt64 axis keepdims : Option (NDArray UInt64)) msg
+  | ⟨.uint32, x⟩ =>
+    let x : NDArray UInt32 := x
+    okOr .uint64 (x.sumAs? UInt64 axis keepdims : Option (NDArray UInt64)) msg
+  | ⟨.uint64, x⟩ =>
+    let x : NDArray UInt64 := x
+    okOr .uint64 (x.sum? axis keepdims : Option (NDArray UInt64)) msg
+  | ⟨.float32, x⟩ =>
+    let x : NDArray Float32 := x
+    okOr .float32 (x.sum? axis keepdims : Option (NDArray Float32)) msg
+  | ⟨.float64, x⟩ =>
+    let x : NDArray Float := x
+    okOr .float64 (x.sum? axis keepdims : Option (NDArray Float)) msg
+  | ⟨.complex64, x⟩ =>
+    let x : NDArray Complex64 := x
+    okOr .complex64 (x.sum? axis keepdims : Option (NDArray Complex64)) msg
+  | ⟨.complex128, x⟩ =>
+    let x : NDArray Complex128 := x
+    okOr .complex128 (x.sum? axis keepdims : Option (NDArray Complex128)) msg
 
 /-- `reduceCast? a.dtype.sumType DType.mul DType.one`, dispatched on the data type to the typed
 `prodAs?`, which the compiler specializes (`prodDefault?_eq`). -/
@@ -267,19 +349,45 @@ def prodDefault? (a : AnyNDArray) (axis : Option (List Int) := none) (keepdims :
     Except String AnyNDArray :=
   let msg := axesError axis a.arr.ndim
   match a with
-  | ⟨.bool, x⟩ => okOr .int64 (x.prodAs? Int64 axis keepdims) msg
-  | ⟨.int8, x⟩ => okOr .int64 (x.prodAs? Int64 axis keepdims) msg
-  | ⟨.int16, x⟩ => okOr .int64 (x.prodAs? Int64 axis keepdims) msg
-  | ⟨.int32, x⟩ => okOr .int64 (x.prodAs? Int64 axis keepdims) msg
-  | ⟨.int64, x⟩ => okOr .int64 (x.prodAs? Int64 axis keepdims) msg
-  | ⟨.uint8, x⟩ => okOr .uint64 (x.prodAs? UInt64 axis keepdims) msg
-  | ⟨.uint16, x⟩ => okOr .uint64 (x.prodAs? UInt64 axis keepdims) msg
-  | ⟨.uint32, x⟩ => okOr .uint64 (x.prodAs? UInt64 axis keepdims) msg
-  | ⟨.uint64, x⟩ => okOr .uint64 (x.prodAs? UInt64 axis keepdims) msg
-  | ⟨.float32, x⟩ => okOr .float32 (x.prodAs? Float32 axis keepdims) msg
-  | ⟨.float64, x⟩ => okOr .float64 (x.prodAs? Float axis keepdims) msg
-  | ⟨.complex64, x⟩ => okOr .complex64 (x.prodAs? Complex64 axis keepdims) msg
-  | ⟨.complex128, x⟩ => okOr .complex128 (x.prodAs? Complex128 axis keepdims) msg
+  | ⟨.bool, x⟩ =>
+    let x : NDArray Bool := x
+    okOr .int64 (x.prodAs? Int64 axis keepdims : Option (NDArray Int64)) msg
+  | ⟨.int8, x⟩ =>
+    let x : NDArray Int8 := x
+    okOr .int64 (x.prodAs? Int64 axis keepdims : Option (NDArray Int64)) msg
+  | ⟨.int16, x⟩ =>
+    let x : NDArray Int16 := x
+    okOr .int64 (x.prodAs? Int64 axis keepdims : Option (NDArray Int64)) msg
+  | ⟨.int32, x⟩ =>
+    let x : NDArray Int32 := x
+    okOr .int64 (x.prodAs? Int64 axis keepdims : Option (NDArray Int64)) msg
+  | ⟨.int64, x⟩ =>
+    let x : NDArray Int64 := x
+    okOr .int64 (x.prodAs? Int64 axis keepdims : Option (NDArray Int64)) msg
+  | ⟨.uint8, x⟩ =>
+    let x : NDArray UInt8 := x
+    okOr .uint64 (x.prodAs? UInt64 axis keepdims : Option (NDArray UInt64)) msg
+  | ⟨.uint16, x⟩ =>
+    let x : NDArray UInt16 := x
+    okOr .uint64 (x.prodAs? UInt64 axis keepdims : Option (NDArray UInt64)) msg
+  | ⟨.uint32, x⟩ =>
+    let x : NDArray UInt32 := x
+    okOr .uint64 (x.prodAs? UInt64 axis keepdims : Option (NDArray UInt64)) msg
+  | ⟨.uint64, x⟩ =>
+    let x : NDArray UInt64 := x
+    okOr .uint64 (x.prodAs? UInt64 axis keepdims : Option (NDArray UInt64)) msg
+  | ⟨.float32, x⟩ =>
+    let x : NDArray Float32 := x
+    okOr .float32 (x.prodAs? Float32 axis keepdims : Option (NDArray Float32)) msg
+  | ⟨.float64, x⟩ =>
+    let x : NDArray Float := x
+    okOr .float64 (x.prodAs? Float axis keepdims : Option (NDArray Float)) msg
+  | ⟨.complex64, x⟩ =>
+    let x : NDArray Complex64 := x
+    okOr .complex64 (x.prodAs? Complex64 axis keepdims : Option (NDArray Complex64)) msg
+  | ⟨.complex128, x⟩ =>
+    let x : NDArray Complex128 := x
+    okOr .complex128 (x.prodAs? Complex128 axis keepdims : Option (NDArray Complex128)) msg
 
 /-- `cumulativeCast? a.dtype.sumType DType.add DType.zero`, dispatched on the data type to the typed
 `cumulativeSumAs?`, which the compiler specializes (`cumulativeSumDefault?_eq`). -/
@@ -287,19 +395,45 @@ def cumulativeSumDefault? (a : AnyNDArray) (axis : Option Int := none)
     (includeInitial : Bool := false) : Except String AnyNDArray :=
   let msg := axisError axis a.arr.ndim
   match a with
-  | ⟨.bool, x⟩ => okOr .int64 (x.cumulativeSumAs? Int64 axis includeInitial) msg
-  | ⟨.int8, x⟩ => okOr .int64 (x.cumulativeSumAs? Int64 axis includeInitial) msg
-  | ⟨.int16, x⟩ => okOr .int64 (x.cumulativeSumAs? Int64 axis includeInitial) msg
-  | ⟨.int32, x⟩ => okOr .int64 (x.cumulativeSumAs? Int64 axis includeInitial) msg
-  | ⟨.int64, x⟩ => okOr .int64 (x.cumulativeSumAs? Int64 axis includeInitial) msg
-  | ⟨.uint8, x⟩ => okOr .uint64 (x.cumulativeSumAs? UInt64 axis includeInitial) msg
-  | ⟨.uint16, x⟩ => okOr .uint64 (x.cumulativeSumAs? UInt64 axis includeInitial) msg
-  | ⟨.uint32, x⟩ => okOr .uint64 (x.cumulativeSumAs? UInt64 axis includeInitial) msg
-  | ⟨.uint64, x⟩ => okOr .uint64 (x.cumulativeSumAs? UInt64 axis includeInitial) msg
-  | ⟨.float32, x⟩ => okOr .float32 (x.cumulativeSumAs? Float32 axis includeInitial) msg
-  | ⟨.float64, x⟩ => okOr .float64 (x.cumulativeSumAs? Float axis includeInitial) msg
-  | ⟨.complex64, x⟩ => okOr .complex64 (x.cumulativeSumAs? Complex64 axis includeInitial) msg
-  | ⟨.complex128, x⟩ => okOr .complex128 (x.cumulativeSumAs? Complex128 axis includeInitial) msg
+  | ⟨.bool, x⟩ =>
+    let x : NDArray Bool := x
+    okOr .int64 (x.cumulativeSumAs? Int64 axis includeInitial : Option (NDArray Int64)) msg
+  | ⟨.int8, x⟩ =>
+    let x : NDArray Int8 := x
+    okOr .int64 (x.cumulativeSumAs? Int64 axis includeInitial : Option (NDArray Int64)) msg
+  | ⟨.int16, x⟩ =>
+    let x : NDArray Int16 := x
+    okOr .int64 (x.cumulativeSumAs? Int64 axis includeInitial : Option (NDArray Int64)) msg
+  | ⟨.int32, x⟩ =>
+    let x : NDArray Int32 := x
+    okOr .int64 (x.cumulativeSumAs? Int64 axis includeInitial : Option (NDArray Int64)) msg
+  | ⟨.int64, x⟩ =>
+    let x : NDArray Int64 := x
+    okOr .int64 (x.cumulativeSumAs? Int64 axis includeInitial : Option (NDArray Int64)) msg
+  | ⟨.uint8, x⟩ =>
+    let x : NDArray UInt8 := x
+    okOr .uint64 (x.cumulativeSumAs? UInt64 axis includeInitial : Option (NDArray UInt64)) msg
+  | ⟨.uint16, x⟩ =>
+    let x : NDArray UInt16 := x
+    okOr .uint64 (x.cumulativeSumAs? UInt64 axis includeInitial : Option (NDArray UInt64)) msg
+  | ⟨.uint32, x⟩ =>
+    let x : NDArray UInt32 := x
+    okOr .uint64 (x.cumulativeSumAs? UInt64 axis includeInitial : Option (NDArray UInt64)) msg
+  | ⟨.uint64, x⟩ =>
+    let x : NDArray UInt64 := x
+    okOr .uint64 (x.cumulativeSumAs? UInt64 axis includeInitial : Option (NDArray UInt64)) msg
+  | ⟨.float32, x⟩ =>
+    let x : NDArray Float32 := x
+    okOr .float32 (x.cumulativeSumAs? Float32 axis includeInitial : Option (NDArray Float32)) msg
+  | ⟨.float64, x⟩ =>
+    let x : NDArray Float := x
+    okOr .float64 (x.cumulativeSumAs? Float axis includeInitial : Option (NDArray Float)) msg
+  | ⟨.complex64, x⟩ =>
+    let x : NDArray Complex64 := x
+    okOr .complex64 (x.cumulativeSumAs? Complex64 axis includeInitial : Option (NDArray Complex64)) msg
+  | ⟨.complex128, x⟩ =>
+    let x : NDArray Complex128 := x
+    okOr .complex128 (x.cumulativeSumAs? Complex128 axis includeInitial : Option (NDArray Complex128)) msg
 
 /-- `cumulativeCast? a.dtype.sumType DType.mul DType.one`, dispatched on the data type to the typed
 `cumulativeProdAs?`, which the compiler specializes (`cumulativeProdDefault?_eq`). -/
@@ -307,19 +441,45 @@ def cumulativeProdDefault? (a : AnyNDArray) (axis : Option Int := none)
     (includeInitial : Bool := false) : Except String AnyNDArray :=
   let msg := axisError axis a.arr.ndim
   match a with
-  | ⟨.bool, x⟩ => okOr .int64 (x.cumulativeProdAs? Int64 axis includeInitial) msg
-  | ⟨.int8, x⟩ => okOr .int64 (x.cumulativeProdAs? Int64 axis includeInitial) msg
-  | ⟨.int16, x⟩ => okOr .int64 (x.cumulativeProdAs? Int64 axis includeInitial) msg
-  | ⟨.int32, x⟩ => okOr .int64 (x.cumulativeProdAs? Int64 axis includeInitial) msg
-  | ⟨.int64, x⟩ => okOr .int64 (x.cumulativeProdAs? Int64 axis includeInitial) msg
-  | ⟨.uint8, x⟩ => okOr .uint64 (x.cumulativeProdAs? UInt64 axis includeInitial) msg
-  | ⟨.uint16, x⟩ => okOr .uint64 (x.cumulativeProdAs? UInt64 axis includeInitial) msg
-  | ⟨.uint32, x⟩ => okOr .uint64 (x.cumulativeProdAs? UInt64 axis includeInitial) msg
-  | ⟨.uint64, x⟩ => okOr .uint64 (x.cumulativeProdAs? UInt64 axis includeInitial) msg
-  | ⟨.float32, x⟩ => okOr .float32 (x.cumulativeProdAs? Float32 axis includeInitial) msg
-  | ⟨.float64, x⟩ => okOr .float64 (x.cumulativeProdAs? Float axis includeInitial) msg
-  | ⟨.complex64, x⟩ => okOr .complex64 (x.cumulativeProdAs? Complex64 axis includeInitial) msg
-  | ⟨.complex128, x⟩ => okOr .complex128 (x.cumulativeProdAs? Complex128 axis includeInitial) msg
+  | ⟨.bool, x⟩ =>
+    let x : NDArray Bool := x
+    okOr .int64 (x.cumulativeProdAs? Int64 axis includeInitial : Option (NDArray Int64)) msg
+  | ⟨.int8, x⟩ =>
+    let x : NDArray Int8 := x
+    okOr .int64 (x.cumulativeProdAs? Int64 axis includeInitial : Option (NDArray Int64)) msg
+  | ⟨.int16, x⟩ =>
+    let x : NDArray Int16 := x
+    okOr .int64 (x.cumulativeProdAs? Int64 axis includeInitial : Option (NDArray Int64)) msg
+  | ⟨.int32, x⟩ =>
+    let x : NDArray Int32 := x
+    okOr .int64 (x.cumulativeProdAs? Int64 axis includeInitial : Option (NDArray Int64)) msg
+  | ⟨.int64, x⟩ =>
+    let x : NDArray Int64 := x
+    okOr .int64 (x.cumulativeProdAs? Int64 axis includeInitial : Option (NDArray Int64)) msg
+  | ⟨.uint8, x⟩ =>
+    let x : NDArray UInt8 := x
+    okOr .uint64 (x.cumulativeProdAs? UInt64 axis includeInitial : Option (NDArray UInt64)) msg
+  | ⟨.uint16, x⟩ =>
+    let x : NDArray UInt16 := x
+    okOr .uint64 (x.cumulativeProdAs? UInt64 axis includeInitial : Option (NDArray UInt64)) msg
+  | ⟨.uint32, x⟩ =>
+    let x : NDArray UInt32 := x
+    okOr .uint64 (x.cumulativeProdAs? UInt64 axis includeInitial : Option (NDArray UInt64)) msg
+  | ⟨.uint64, x⟩ =>
+    let x : NDArray UInt64 := x
+    okOr .uint64 (x.cumulativeProdAs? UInt64 axis includeInitial : Option (NDArray UInt64)) msg
+  | ⟨.float32, x⟩ =>
+    let x : NDArray Float32 := x
+    okOr .float32 (x.cumulativeProdAs? Float32 axis includeInitial : Option (NDArray Float32)) msg
+  | ⟨.float64, x⟩ =>
+    let x : NDArray Float := x
+    okOr .float64 (x.cumulativeProdAs? Float axis includeInitial : Option (NDArray Float)) msg
+  | ⟨.complex64, x⟩ =>
+    let x : NDArray Complex64 := x
+    okOr .complex64 (x.cumulativeProdAs? Complex64 axis includeInitial : Option (NDArray Complex64)) msg
+  | ⟨.complex128, x⟩ =>
+    let x : NDArray Complex128 := x
+    okOr .complex128 (x.cumulativeProdAs? Complex128 axis includeInitial : Option (NDArray Complex128)) msg
 
 /-- NumPy's `sum(a, axis, keepdims, dtype)`: the sum of the entries along the axes `axis` (all of
 them if `none`), accumulated in the data type `dtype`, by default `a.dtype.sumType` (`int64` or
@@ -342,7 +502,7 @@ def prod? (a : AnyNDArray) (axis : Option (List Int) := none) (keepdims : Bool :
     (dtype : Option DType := none) : Except String AnyNDArray :=
   let dt := dtype.getD a.dtype.sumType
   if dt = a.dtype.sumType then a.prodDefault? axis keepdims
-  else a.reduceCast? dt dt.mul dt.one axis keepdims
+  else a.prodIn? dt axis keepdims
 
 /-- NumPy's `cumulative_sum(a, axis, dtype, include_initial)`: the cumulative sum along the axis
 `axis`, accumulated in the data type `dtype`, by default `a.dtype.sumType` (`cumulativeSum?_eq`,
@@ -351,7 +511,7 @@ def cumulativeSum? (a : AnyNDArray) (axis : Option Int := none) (includeInitial 
     (dtype : Option DType := none) : Except String AnyNDArray :=
   let dt := dtype.getD a.dtype.sumType
   if dt = a.dtype.sumType then a.cumulativeSumDefault? axis includeInitial
-  else a.cumulativeCast? dt dt.add dt.zero axis includeInitial
+  else a.cumulativeSumIn? dt axis includeInitial
 
 /-- NumPy's `cumulative_prod(a, axis, dtype, include_initial)`: the cumulative product along the axis
 `axis`, accumulated in the data type `dtype`, by default `a.dtype.sumType` (`cumulativeProd?_eq`,
@@ -360,7 +520,7 @@ def cumulativeProd? (a : AnyNDArray) (axis : Option Int := none) (includeInitial
     (dtype : Option DType := none) : Except String AnyNDArray :=
   let dt := dtype.getD a.dtype.sumType
   if dt = a.dtype.sumType then a.cumulativeProdDefault? axis includeInitial
-  else a.cumulativeCast? dt dt.mul dt.one axis includeInitial
+  else a.cumulativeProdIn? dt axis includeInitial
 
 /-- NumPy's `sum`, as `sum?`. Panics if the cast is not allowed or an axis is invalid. -/
 def sum! (a : AnyNDArray) (axis : Option (List Int) := none) (keepdims : Bool := false)

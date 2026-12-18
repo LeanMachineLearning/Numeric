@@ -331,6 +331,30 @@ theorem reduceAxesFoldMap?_eq (op : β → β → β) (init : β) (f : α → β
   · rename_i h'
     exact absurd (h.symm.trans h') (by simp)
 
+/-- `reduceAxesFoldMap?` of the entries converted by `f` is `reduceAxesFoldMap?` of `a.map f`,
+converted by `id`. -/
+theorem reduceAxesFoldMap?_eq_map (op : β → β → β) (init : β) (f : α → β) (a : NDArray α)
+    (axis : Option (List Int)) (keepdims : Bool) :
+    a.reduceAxesFoldMap? op init f axis keepdims =
+      (a.map f).reduceAxesFoldMap? op init id axis keepdims := by
+  cases h : axisMask a.ndim axis with
+  | none =>
+    have h' : axisMask (a.map f).ndim axis = none := h
+    unfold reduceAxesFoldMap?
+    split
+    · rename_i m hm
+      rw [h] at hm
+      cases hm
+    · split
+      · rename_i m hm
+        rw [h'] at hm
+        cases hm
+      · rfl
+  | some m =>
+    have h' : axisMask (a.map f).ndim axis = some m := h
+    rw [reduceAxesFoldMap?_eq op init f a h, reduceAxesFoldMap?_eq op init id (a.map f) h',
+      map_eq_self (f := id) (fun _ => rfl)]
+
 /-- `reduceAxesFoldMap?` succeeds exactly when the axes are valid. -/
 theorem isSome_reduceAxesFoldMap? (op : β → β → β) (init : β) (f : α → β) (a : NDArray α)
     (axis : Option (List Int)) (keepdims : Bool) :

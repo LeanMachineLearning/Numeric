@@ -372,6 +372,26 @@ theorem sum?_eq (a : AnyNDArray) (axis : Option (List Int)) (keepdims : Bool)
     rw [h, sumDefault?_eq]
   · rfl
 
+/-- `prodIn?` is `reduceCast?` with the multiplication and the one of the data type. -/
+theorem prodIn?_eq (dt : DType) (a : AnyNDArray) (axis : Option (List Int)) (keepdims : Bool) :
+    a.prodIn? dt axis keepdims = a.reduceCast? dt (DType.mul _) (DType.one _) axis keepdims := by
+  rfl
+
+/-- `cumulativeSumIn?` is `cumulativeCast?` with the addition and the zero of the data type. -/
+theorem cumulativeSumIn?_eq (dt : DType) (a : AnyNDArray) (axis : Option Int)
+    (includeInitial : Bool) :
+    a.cumulativeSumIn? dt axis includeInitial =
+      a.cumulativeCast? dt (DType.add _) (DType.zero _) axis includeInitial := by
+  rfl
+
+/-- `cumulativeProdIn?` is `cumulativeCast?` with the multiplication and the one of the data
+type. -/
+theorem cumulativeProdIn?_eq (dt : DType) (a : AnyNDArray) (axis : Option Int)
+    (includeInitial : Bool) :
+    a.cumulativeProdIn? dt axis includeInitial =
+      a.cumulativeCast? dt (DType.mul _) (DType.one _) axis includeInitial := by
+  rfl
+
 /-- `prod?` casts the entries to `dtype`, by default `a.dtype.sumType`, and multiplies them in this
 data type (`reduceCast?_eq_ok`). -/
 theorem prod?_eq (a : AnyNDArray) (axis : Option (List Int)) (keepdims : Bool)

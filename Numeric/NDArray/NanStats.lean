@@ -145,15 +145,22 @@ end NDArray
 namespace AnyNDArray
 
 /-- The array with its NaNs replaced by `v` (for complex numbers: the entries with a NaN part,
-replaced by `v + 0i`). -/
+replaced by `v + 0i`). Each branch views the array at the Lean type of its data type, so that its
+`map` compiles for that type. -/
 def replaceNaN (a : AnyNDArray) (v : Float) : AnyNDArray :=
   match a with
-  | ⟨.float64, x⟩ => ⟨.float64, x.map (NanTo.nanTo v)⟩
-  | ⟨.float32, x⟩ => ⟨.float32, x.map (NanTo.nanTo v)⟩
+  | ⟨.float64, x⟩ =>
+    let x : NDArray Float := x
+    HasDType.toAny (x.map (NanTo.nanTo v))
+  | ⟨.float32, x⟩ =>
+    let x : NDArray Float32 := x
+    HasDType.toAny (x.map (NanTo.nanTo v))
   | ⟨.complex128, x⟩ =>
-    ⟨.complex128, x.map fun z => if z.re.isNaN || z.im.isNaN then ⟨v, 0⟩ else z⟩
+    let x : NDArray Complex128 := x
+    HasDType.toAny (x.map fun z => if z.re.isNaN || z.im.isNaN then ⟨v, 0⟩ else z)
   | ⟨.complex64, x⟩ =>
-    ⟨.complex64, x.map fun z => if z.re.isNaN || z.im.isNaN then ⟨v.toFloat32, 0⟩ else z⟩
+    let x : NDArray Complex64 := x
+    HasDType.toAny (x.map fun z => if z.re.isNaN || z.im.isNaN then ⟨v.toFloat32, 0⟩ else z)
   | a => a
 
 /-- The array flattened. -/
