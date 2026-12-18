@@ -66,9 +66,13 @@ theorem broadcastShapes_of_broadcastsTo {t r : Shape} (h : BroadcastsTo t r) :
 def hornerLoop : List (NDArray Int × Nat) → NDArray Int → NDArray Int
   | [], acc => acc
   | (x, n) :: L, acc =>
-    -- Wrap the indices of `x` once (`x` is usually much smaller than the result), then add.
-    hornerLoop L (zipWithSame! (fun p w => p * (n : Int) + w) acc
-      (x.mapSame fun v => (wrapIndex n v : Int)))
+    if h : acc.shape = x.shape then
+      -- `x` has the shape of the result: one pass, in place in `acc`.
+      hornerLoop L (zipWithSameShapeSame (fun p v => p * (n : Int) + (wrapIndex n v : Int)) acc x h)
+    else
+      -- Wrap the indices of `x` once (`x` is then usually much smaller than the result), then add.
+      hornerLoop L (zipWithSame! (fun p w => p * (n : Int) + w) acc
+        (x.mapSame fun v => (wrapIndex n v : Int)))
 
 /-- The flat positions in the shape `ns` selected by the index arrays `xs`, broadcast to `B`: the
 entry at `b` is the row-major position in `ns` of the multi-index whose entry along axis `t` is the
@@ -82,10 +86,15 @@ theorem shape_hornerLoop (B : Shape) : ∀ (L : List (NDArray Int × Nat)) (acc 
   | [], _, _, h => h
   | (x, n) :: L, acc, hL, hacc => by
     rw [hornerLoop]
-    apply shape_hornerLoop B L _ (fun y hy => hL y (List.mem_cons_of_mem _ hy))
-    have hb : broadcastShapes acc.shape (x.mapSame fun v => (wrapIndex n v : Int)).shape = some B := by
-      rw [hacc, shape_mapSame]; exact broadcastShapes_of_broadcastsTo (hL (x, n) List.mem_cons_self)
-    exact shape_zipWithSame! _ _ _ hb
+    split
+    · rename_i h
+      apply shape_hornerLoop B L _ (fun y hy => hL y (List.mem_cons_of_mem _ hy))
+      rw [shape_zipWithSameShapeSame, hacc]
+    · apply shape_hornerLoop B L _ (fun y hy => hL y (List.mem_cons_of_mem _ hy))
+      have hb : broadcastShapes acc.shape (x.mapSame fun v => (wrapIndex n v : Int)).shape =
+          some B := by
+        rw [hacc, shape_mapSame]; exact broadcastShapes_of_broadcastsTo (hL (x, n) List.mem_cons_self)
+      exact shape_zipWithSame! _ _ _ hb
 
 theorem getElem_hornerLoop (B : Shape) : ∀ (L : List (NDArray Int × Nat)) (acc : NDArray Int)
     (hL : ∀ xn ∈ L, BroadcastsTo xn.1.shape B) (hacc : acc.shape = B) (b : List Nat)
@@ -96,26 +105,39 @@ theorem getElem_hornerLoop (B : Shape) : ∀ (L : List (NDArray Int × Nat)) (ac
   | [], acc, _, hacc, b, hb => by simp [hornerLoop]
   | (x, n) :: L, acc, hL, hacc, b, hb => by
     have hxB := hL (x, n) List.mem_cons_self
-    have hbr : broadcastShapes acc.shape (x.mapSame fun v => (wrapIndex n v : Int)).shape =
-        some B := by
-      rw [hacc, shape_mapSame]; exact broadcastShapes_of_broadcastsTo hxB
-    have hacc' : (zipWithSame! (fun p w => p * (n : Int) + w) acc
-        (x.mapSame fun v => (wrapIndex n v : Int))).shape = B := by
-      rw [shape_zipWithSame! _ _ _ hbr]
-    have ih := getElem_hornerLoop B L _ (fun y hy => hL y (List.mem_cons_of_mem _ hy)) hacc' b hb
-    simp only [hornerLoop]
-    rw [ih, getElem_zipWithSame! _ _ _ hbr, getElem_mapSame]
     have hbi : InBounds b acc.shape := by rw [hacc]; exact hb
     have hx := inBounds_broadcastIndex hxB hb
-    rw [_root_.getElem_congr_idx (c := acc) (broadcastIndex_self hbi)]
     have hentry : x[broadcastIndex x.shape b]'hx =
         x.toArray.getD (flatIndex x.shape (broadcastIndex x.shape b)) 0 := by
       rw [getElem_eq_toArray, Array.getD_eq_getD_getElem?,
         Array.getElem?_eq_getElem (flatIndex_lt_size_toArray hx), Option.getD_some]
-    simp only [shape_mapSame, hentry, List.map_cons, size_cons, flatIndex_cons_cons,
-      bcastIndexAt]
-    push_cast
-    rw [Int.add_mul, Int.mul_assoc, Int.add_assoc]
+    by_cases h : acc.shape = x.shape
+    · have hacc' : (zipWithSameShapeSame (fun p v => p * (n : Int) + (wrapIndex n v : Int))
+          acc x h).shape = B := by
+        rw [shape_zipWithSameShapeSame, hacc]
+      have ih := getElem_hornerLoop B L _ (fun y hy => hL y (List.mem_cons_of_mem _ hy)) hacc' b hb
+      simp only [hornerLoop, h, ↓reduceDIte]
+      rw [ih, getElem_zipWithSameShapeSame]
+      have hxb : InBounds b x.shape := h ▸ hbi
+      rw [_root_.getElem_congr_idx (c := x) (broadcastIndex_self hxb).symm]
+      simp only [hentry, List.map_cons, size_cons, flatIndex_cons_cons, bcastIndexAt]
+      push_cast
+      rw [Int.add_mul, Int.mul_assoc, Int.add_assoc]
+      rfl
+    · have hbr : broadcastShapes acc.shape (x.mapSame fun v => (wrapIndex n v : Int)).shape =
+          some B := by
+        rw [hacc, shape_mapSame]; exact broadcastShapes_of_broadcastsTo hxB
+      have hacc' : (zipWithSame! (fun p w => p * (n : Int) + w) acc
+          (x.mapSame fun v => (wrapIndex n v : Int))).shape = B := by
+        rw [shape_zipWithSame! _ _ _ hbr]
+      have ih := getElem_hornerLoop B L _ (fun y hy => hL y (List.mem_cons_of_mem _ hy)) hacc' b hb
+      simp only [hornerLoop, h, ↓reduceDIte]
+      rw [ih, getElem_zipWithSame! _ _ _ hbr, getElem_mapSame]
+      rw [_root_.getElem_congr_idx (c := acc) (broadcastIndex_self hbi)]
+      simp only [shape_mapSame, hentry, List.map_cons, size_cons, flatIndex_cons_cons,
+        bcastIndexAt]
+      push_cast
+      rw [Int.add_mul, Int.mul_assoc, Int.add_assoc]
 
 theorem shape_flatPositions (xs : List (NDArray Int)) (ns : List Nat) (B : Shape)
     (hB : ∀ x ∈ xs, BroadcastsTo x.shape B) : (flatPositions xs ns B).shape = B := by
