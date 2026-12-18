@@ -582,7 +582,11 @@ theorem bitwiseAndTyped_eq {d : DType} {inst : BitOps d.type} (h : d.bitOps? = s
     (x y : NDArray d.type) :
     bitwiseAndTyped d x y = zipTyped (@BitOps.bitwiseAnd _ inst) (fun c => ⟨d, c⟩) x y := by
   cases d <;> simp only [DType.bitOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
-    first | rfl | (simp only [bitwiseAndTyped, boolAnd_eq]; rfl)
+    first | rfl | (simp only [bitwiseAndTyped, boolAnd_eq]; rfl) |
+      (simp only [bitwiseAndTyped, boolAnd_eq]
+       have hf : (BitOps.bitwiseAnd : Bool → Bool → Bool) = fun p q => p && q :=
+         funext fun p => funext fun q => by cases p <;> cases q <;> decide
+       rw [hf]; rfl)
 
 @[csimp] theorem bitwiseAnd?_eq_bitwiseAnd?Impl : @bitwiseAnd? = @bitwiseAnd?Impl := by
   funext a b
@@ -606,7 +610,11 @@ theorem bitwiseOrTyped_eq {d : DType} {inst : BitOps d.type} (h : d.bitOps? = so
     (x y : NDArray d.type) :
     bitwiseOrTyped d x y = zipTyped (@BitOps.bitwiseOr _ inst) (fun c => ⟨d, c⟩) x y := by
   cases d <;> simp only [DType.bitOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
-    first | rfl | (simp only [bitwiseOrTyped, boolOr_eq]; rfl)
+    first | rfl | (simp only [bitwiseOrTyped, boolOr_eq]; rfl) |
+      (simp only [bitwiseOrTyped, boolOr_eq]
+       have hf : (BitOps.bitwiseOr : Bool → Bool → Bool) = fun p q => p || q :=
+         funext fun p => funext fun q => by cases p <;> cases q <;> decide
+       rw [hf]; rfl)
 
 @[csimp] theorem bitwiseOr?_eq_bitwiseOr?Impl : @bitwiseOr? = @bitwiseOr?Impl := by
   funext a b
