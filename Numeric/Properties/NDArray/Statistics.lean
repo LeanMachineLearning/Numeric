@@ -769,6 +769,15 @@ theorem isSome_reduceNonempty? (φ : NDArray α → β) (a : NDArray α) (axis :
     rw [reduceNonempty?_eq φ a h hm]
     rfl
 
+/-- `reduceFoldFirstUntil?` is `reduceFoldFirstNonempty?`: its tests only speed up its code. -/
+theorem reduceFoldFirstUntil?_eq (f : α → α → α) (skip : α → α → Bool) (stop : α → Bool)
+    (hskip : ∀ acc x, skip acc x = true → f acc x = acc)
+    (hstop : ∀ acc x, stop acc = true → f acc x = acc) (init : α) (a : NDArray α)
+    (axis : Option (List Int)) (keepdims : Bool) :
+    a.reduceFoldFirstUntil? f skip stop hskip hstop init axis keepdims =
+      a.reduceFoldFirstNonempty? f init axis keepdims := by
+  rfl
+
 theorem reduceFoldFirstNonempty?_eq (f : α → α → α) (init : α) (a : NDArray α)
     {axis : Option (List Int)} {m : List Bool} (h : axisMask a.ndim axis = some m)
     (hm : (reducedShape m a.shape).size ≠ 0) (keepdims : Bool) :
@@ -1041,6 +1050,13 @@ theorem reduceArg?_eq (φ : NDArray α → Nat) (a : NDArray α) {axis : Option 
     rw [h] at h'
     cases h'
     simp only [hm, ↓reduceIte]
+
+/-- `reduceArgBestUntil?` is `reduceArgBest?`: its test only speeds up its code. -/
+theorem reduceArgBestUntil?_eq (better : α → α → Bool) (stop : α → Bool)
+    (hstop : ∀ x y, stop x = true → better y x = false) (a : NDArray α) (axis : Option Int)
+    (keepdims : Bool) :
+    a.reduceArgBestUntil? better stop hstop axis keepdims = a.reduceArgBest? better axis keepdims := by
+  rfl
 
 theorem reduceArgBest?_eq (better : α → α → Bool) (a : NDArray α) {axis : Option Int}
     {m : List Bool} (h : argAxisMask a.ndim axis = some m) (hm : (reducedShape m a.shape).size ≠ 0)

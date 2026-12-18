@@ -30,7 +30,8 @@ arrays of complex numbers.
   entry at `j` in terms of the entries at the broadcast indices `broadcastIndex a.shape j`, under
   the hypothesis that the shapes broadcast to `r`. The checked version of a binary function `f` with
   scalar function `g` is `zipWith? g`, specified by `zipWith?_eq` and `zipWith?_eq_none`.
-* `NDArray.where` and `NDArray.clip` broadcast three arrays together, with `zipWith3!`.
+* `NDArray.where` and `NDArray.clip` broadcast three arrays together, with `zipWith3!` and
+  `zipWith3Same!`.
   `zipWith3` is a specification, an `ofFn` over `broadcastIndex`; its code is `zipWith3Impl`
   (`zipWith3_eq_zipWith3Impl`), row by row with `zipWith3Rows`. The common shape of three arrays,
   `broadcastShapes3`, is in `Numeric.NDArray.Elementwise.Defs`, and the code in
@@ -117,6 +118,31 @@ the entry at `j` is `f` of the entries of `a`, `b` and `c` at their broadcast in
         rw [getElem_zipWith3Rows]
         simp only [zipWith3, getElem_ofFn]
 
+/-- `zipWith3` for a function whose result has the type of its arguments: the specification is
+`zipWith3`; the code, `zipWith3SameImpl` (`zipWith3Same_eq_zipWith3SameImpl`), writes the result
+in place in the buffer of `a` when the other two arrays have one entry each and that buffer is not
+shared. -/
+@[expose] noncomputable def zipWith3Same (f : α → α → α → α) (a b c : NDArray α) (r : Shape)
+    (h : broadcastShapes3 a.shape b.shape c.shape = some r) : NDArray α :=
+  zipWith3 f a b c r h
+
+/-- The code of `zipWith3Same` computes `zipWith3Same`. -/
+@[csimp] theorem zipWith3Same_eq_zipWith3SameImpl : @zipWith3Same = @zipWith3SameImpl := by
+  funext α _ f a b c r h
+  unfold zipWith3Same zipWith3SameImpl
+  split
+  · rename_i hs
+    apply NDArray.ext (by simp [zipWith3, zipWith3ScalarsSame])
+    intro j hj₁ hj₂
+    have hj : InBounds j r := by simpa [zipWith3] using hj₁
+    simp only [zipWith3, getElem_ofFn]
+    rw [getElem_zipWith3ScalarsSame f a b c r hs j hj₂ _ _
+      (inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes3 h).2.1 hj)
+      (inBounds_broadcastIndex (broadcastsTo_of_broadcastShapes3 h).2.2 hj)]
+    congr 1
+    exact getElem_congr (by rw [hs.1, broadcastIndex_self hj]) _
+  · rw [zipWith3_eq_zipWith3Impl]
+
 /-- Combines `a`, `b` and `c` entry by entry, after broadcasting them to their common shape, or
 returns `none` if their shapes do not broadcast together. -/
 @[expose, specialize] def zipWith3? (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ) :
@@ -132,6 +158,18 @@ if their shapes do not broadcast together. -/
   match h : broadcastShapes3 a.shape b.shape c.shape with
   | some r => zipWith3 f a b c r h
   | none => panic! s!"shapes {a.shape}, {b.shape} and {c.shape} do not broadcast together"
+
+/-- `zipWith3!` for a function whose result has the type of its arguments (`zipWith3Same!_eq`), in
+place when it can (`zipWith3Same`). Panics if the shapes do not broadcast together. -/
+@[expose, specialize] def zipWith3Same! (f : α → α → α → α) (a b c : NDArray α) : NDArray α :=
+  match h : broadcastShapes3 a.shape b.shape c.shape with
+  | some r => zipWith3Same f a b c r h
+  | none => panic! s!"shapes {a.shape}, {b.shape} and {c.shape} do not broadcast together"
+
+/-- `zipWith3Same!` is `zipWith3!`. -/
+theorem zipWith3Same!_eq (f : α → α → α → α) (a b c : NDArray α) :
+    zipWith3Same! f a b c = zipWith3! f a b c := by
+  rfl
 
 /-! ### Identity -/
 
@@ -574,7 +612,7 @@ they do not broadcast together.
 NaNs propagate. When `x` equals a bound, the result is `x`: `clip (-0.0) 0.0 1.0` is `-0.0`. This
 is what the array API specifies, and what NumPy computes when the bounds are scalars; when the
 bounds are arrays, NumPy's `clip` returns the bound instead, which differs on signed zeros. -/
-@[expose, inline] def clip (x lo hi : NDArray α) : NDArray α := zipWith3! Scalar.clip x lo hi
+@[expose, inline] def clip (x lo hi : NDArray α) : NDArray α := zipWith3Same! Scalar.clip x lo hi
 
 end
 

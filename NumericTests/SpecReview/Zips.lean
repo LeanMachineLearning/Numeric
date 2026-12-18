@@ -42,7 +42,7 @@ def compositions : List Lean.Name := [
   -- `Numeric.NDArray.Broadcast`: the `?` versions check the shapes, then call the specification.
   ``Numeric.NDArray.broadcastTo?, ``Numeric.NDArray.zipWith?, ``Numeric.NDArray.zipWithSame?,
   -- `Numeric.NDArray.Elementwise`: `zipWith3?` checks the shapes; `positive` is the identity.
-  ``Numeric.NDArray.zipWith3?, ``Numeric.NDArray.positive,
+  ``Numeric.NDArray.zipWith3?, ``Numeric.NDArray.zipWith3Same!, ``Numeric.NDArray.positive,
   -- Unary functions on real and boolean arrays: `map`s and `mapSame`s of scalar functions.
   ``Numeric.NDArray.abs, ``Numeric.NDArray.floor, ``Numeric.NDArray.ceil, ``Numeric.NDArray.trunc,
   ``Numeric.NDArray.round, ``Numeric.NDArray.isnan, ``Numeric.NDArray.isinf,
@@ -76,7 +76,7 @@ def compositions : List Lean.Name := [
   ``Numeric.NDArray.cacos, ``Numeric.NDArray.catan, ``Numeric.NDArray.casinh,
   ``Numeric.NDArray.cacosh, ``Numeric.NDArray.catanh, ``Numeric.NDArray.cpow,
   ``Numeric.NDArray.cmaximum, ``Numeric.NDArray.cminimum,
-  -- `where` and `clip`: `zipWith3!`s.
+  -- `where` and `clip`: a `zipWith3!` and a `zipWith3Same!`.
   ``Numeric.NDArray.«where», ``Numeric.NDArray.clip,
   -- `Numeric.NDArray.Utility`. `diffIter` is a structural recursion on the number of steps;
   -- `diffEdge` broadcasts a 0-dimensional `prepend` or `append`, as NumPy does, which is not a
@@ -102,6 +102,8 @@ def kernels : List Lean.Name := [
   -- of one entry.
   ``Numeric.NDArray.zipWith3SameShape,
   ``Numeric.NDArray.zipWith3Scalars,
+  -- In place in the first argument, in `zipWith3SameImpl`: an array and two arrays of one entry.
+  ``Numeric.NDArray.zipWith3ScalarsSame,
   -- The `ofFn` of `zipWith3`, which `zipWith3Impl` uses for a 0-dimensional result: a
   -- computable copy of the specification, which the twin cannot call.
   ``Numeric.NDArray.zipWith3Gen,

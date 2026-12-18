@@ -345,8 +345,9 @@ def ops : List Op := [
   op3 "clip" fun a lo hi => withReal a fun x => do
     let lo ← castLike x lo
     let hi ← castLike x hi
-    match NDArray.zipWith3? Scalar.clip x lo hi with
-    | some r => ok r
+    -- `NDArray.clip`, which writes in place in a copy of `x` when the bounds have one entry each.
+    match broadcastShapes3 x.shape lo.shape hi.shape with
+    | some _ => ok (x.clip lo hi)
     | none => .error s!"shapes {x.shape}, {lo.shape} and {hi.shape} do not broadcast together"
 ]
 

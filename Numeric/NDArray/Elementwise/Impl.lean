@@ -108,6 +108,26 @@ otherwise row by row (`zipWith3Rows`), or through `ofFn` for a 0-dimensional res
   else zipWith3Rows f a b c r (broadcastsTo_of_broadcastShapes3 h).1
     (broadcastsTo_of_broadcastShapes3 h).2.1 (broadcastsTo_of_broadcastShapes3 h).2.2 hr
 
+/-- `zipWith3Scalars` for a function whose result has the type of its arguments: the entries of
+`b` and `c` are read once, and the result is written in place in the buffer of `a`
+(`Storage.mapSame`), when that buffer is not shared. -/
+@[inline] def zipWith3ScalarsSame (f : α → α → α → α) (a b c : NDArray α) (r : Shape)
+    (hs : a.shape = r ∧ b.shape.size = 1 ∧ c.shape.size = 1) : NDArray α where
+  shape := r
+  buf :=
+    let y := Storage.get b.buf 0 (by rw [b.size_buf, hs.2.1]; exact Nat.one_pos)
+    let z := Storage.get c.buf 0 (by rw [c.size_buf, hs.2.2]; exact Nat.one_pos)
+    Storage.mapSame (fun x => f x y z) a.buf
+  size_buf := by rw [Storage.size_mapSame, a.size_buf, hs.1]
+
+/-- `zipWith3Impl` for a function whose result has the type of its arguments: in place in the
+buffer of `a` when the other two arrays have one entry each, as the bounds of `clip` often have
+(`zipWith3ScalarsSame`). -/
+@[specialize] def zipWith3SameImpl (f : α → α → α → α) (a b c : NDArray α) (r : Shape)
+    (h : broadcastShapes3 a.shape b.shape c.shape = some r) : NDArray α :=
+  if hs : a.shape = r ∧ b.shape.size = 1 ∧ c.shape.size = 1 then zipWith3ScalarsSame f a b c r hs
+  else zipWith3Impl f a b c r h
+
 end NDArray
 
 end Numeric
