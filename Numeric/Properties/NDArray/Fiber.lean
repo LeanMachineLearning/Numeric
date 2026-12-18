@@ -8,6 +8,7 @@ module
 public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Fiber
 import all Numeric.NDArray.Fiber
+import all Numeric.NDArray.Fiber.Impl
 public import Numeric.Properties.Storage.Reduce
 public import Numeric.Properties.NDArray.Manipulation
 import all Numeric.NDArray.Affine
