@@ -247,13 +247,14 @@ structure UniqueBuf (α : Type u) [Storage α] (n : Nat) where
   counts : Array Nat
   size_inverse : inverse.size = n
 
-/-- The four results of `unique_all` for the stable sort by `le` (`uniqueValuesList`, …). -/
-@[specialize] def uniqueBuf (le : α → α → Bool) (b : Buf α) : UniqueBuf α (size b) :=
+/-- The four results of `unique_all` for the stable sort by `le` (`uniqueValuesList`, …). With
+`lawful`, for a total preorder, the sort skips the merges of runs already in order. -/
+@[specialize] def uniqueBuf (le : α → α → Bool) (lawful : Bool) (b : Buf α) : UniqueBuf α (size b) :=
   if h : size b = 0 then ⟨empty 0, #[], #[], #[], by simp [h]⟩
   else
     let n := size b
     let x0 := get b 0 (by lia)
-    let perm : Array Nat := argsortLanes le 1 n 1 b (by simp [n])
+    let perm : Array Nat := argsortLanes le lawful 1 n 1 b (by simp [n])
     let st := walkRuns b x0 perm
     let r := st.1.cnts.size
     { values := ofFn r fun j => getD st.1.vals (r - 1 - j) x0
@@ -288,12 +289,14 @@ joins the run after it if it is `==` to the next entry, or starts a new run. -/
 
 /-- The unique values and their numbers of occurrences, for the stable sort by `le`
 (`uniqueValuesList`, `uniqueCountsList`): the entries are sorted (`sortLanes`), then split into
-runs. Unlike `uniqueBuf`, the positions of the entries are not needed. -/
-@[specialize] def uniqueValuesBuf (le : α → α → Bool) (b : Buf α) : Buf α × Array Nat :=
+runs. Unlike `uniqueBuf`, the positions of the entries are not needed. With `lawful`, for a total
+preorder, the sort skips the merges of runs already in order. -/
+@[specialize] def uniqueValuesBuf (le : α → α → Bool) (lawful : Bool) (b : Buf α) :
+    Buf α × Array Nat :=
   if h : size b = 0 then (empty 0, #[])
   else
     let x0 := get b 0 (by lia)
-    let st := walkVals (sortLanes le 1 (size b) 1 b (by simp)) x0
+    let st := walkVals (sortLanes le lawful 1 (size b) 1 b (by simp)) x0
     let r := st.cnts.size
     (ofFn r fun j => getD st.vals (r - 1 - j) x0,
       Array.ofFn fun j : Fin r => st.cnts[r - 1 - j]?.getD 0)

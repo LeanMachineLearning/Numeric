@@ -12,7 +12,8 @@ open Numeric
 namespace NumericCli
 
 /-- The element types of the operations that compare entries. -/
-class CliOrd (α : Type) extends Storage α, HasDType α, SortOrder α, BEq α, Truthy α
+class CliOrd (α : Type) extends Storage α, HasDType α, SortOrder α, BEq α, Truthy α,
+  LawfulSortBEq α
 
 instance : CliOrd Bool := {}
 instance : CliOrd Int8 := {}

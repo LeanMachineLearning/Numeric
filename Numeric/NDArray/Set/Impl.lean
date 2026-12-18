@@ -7,6 +7,7 @@ module
 
 public import Numeric.Storage.Unique
 public import Numeric.NDArray.Sort
+public import Numeric.NDArray.Search
 public import Numeric.NDArray.Set.Defs
 
 /-!
@@ -34,27 +35,27 @@ variable {α : Type u} [Storage α] [BEq α] (le : α → α → Bool) (a : NDAr
 /-- `uniqueValuesBy` on buffers: `Storage.uniqueValuesBuf` sorts the entries and splits them into
 runs. -/
 @[specialize] def uniqueValuesByImpl : NDArray α :=
-  let u := Storage.uniqueValuesBuf le a.buf
+  let u := Storage.uniqueValuesBuf le false a.buf
   ⟨[Storage.size u.1], u.1, by simp⟩
 
 /-- `uniqueIndicesBy` on buffers, with `Storage.uniqueBuf`. -/
 @[specialize] def uniqueIndicesByImpl : NDArray Nat :=
-  let u := Storage.uniqueBuf le a.buf
+  let u := Storage.uniqueBuf le false a.buf
   ⟨[u.indices.size], u.indices, by simp; rfl⟩
 
 /-- `uniqueCountsBy` on buffers, with `Storage.uniqueValuesBuf`. -/
 @[specialize] def uniqueCountsByImpl : NDArray Nat :=
-  let u := Storage.uniqueValuesBuf le a.buf
+  let u := Storage.uniqueValuesBuf le false a.buf
   ⟨[u.2.size], u.2, by simp; rfl⟩
 
 /-- `uniqueInverseBy` on buffers, with `Storage.uniqueBuf`. -/
 @[specialize] def uniqueInverseByImpl : NDArray Nat :=
-  let u := Storage.uniqueBuf le a.buf
+  let u := Storage.uniqueBuf le false a.buf
   ⟨a.shape, u.inverse, by rw [← a.size_buf]; exact u.size_inverse⟩
 
 /-- `uniqueAll` on buffers: one call of `Storage.uniqueBuf` gives the four results. -/
 @[specialize] def uniqueAllImpl [SortOrder α] : UniqueAll α :=
-  let u := Storage.uniqueBuf SortOrder.le a.buf
+  let u := Storage.uniqueBuf SortOrder.le true a.buf
   { values := ⟨[Storage.size u.values], u.values, by simp⟩
     indices := ⟨[u.indices.size], u.indices, by simp; rfl⟩
     inverseIndices := ⟨a.shape, u.inverse, by rw [← a.size_buf]; exact u.size_inverse⟩
@@ -62,7 +63,7 @@ runs. -/
 
 /-- `uniqueCounts` on buffers: one call of `Storage.uniqueValuesBuf` gives both results. -/
 @[specialize] def uniqueCountsImpl [SortOrder α] : NDArray α × NDArray Nat :=
-  let u := Storage.uniqueValuesBuf SortOrder.le a.buf
+  let u := Storage.uniqueValuesBuf SortOrder.le true a.buf
   (⟨[Storage.size u.1], u.1, by simp⟩, ⟨[u.2.size], u.2, by simp; rfl⟩)
 
 end NDArray
@@ -83,6 +84,22 @@ end Storage
 namespace NDArray
 
 variable {α : Type u} [Storage α]
+
+/-- `isin` with NumPy's order: the entries of `x2` are sorted once (`Storage.sortLanes`), and each
+entry `x` of `x1` is compared with the first sorted entry not below it, found by bisection
+(`Storage.bisectBuf`): `x` is `==` to an entry of `x2` exactly when it is `==` to that one
+(`LawfulSortBEq`). This takes a time `(n₁ + n₂) log n₂` instead of `n₁ n₂`. Against at most 32
+entries, the code compares each entry of `x1` with those of `x2` in turn, which is faster. -/
+@[specialize] def isinImpl [BEq α] [SortOrder α] [LawfulSortBEq α] (x1 x2 : NDArray α)
+    (invert : Bool := false) : NDArray Bool :=
+  let n := Storage.size x2.buf
+  if n ≤ 32 then x1.map fun x => Storage.anyFrom x2.buf (x == ·) 0 != invert
+  else
+    let s := Storage.sortLanes SortOrder.le true 1 n 1 x2.buf (by simp [n])
+    have hs : n ≤ Storage.size s := by rw [Storage.size_sortLanes]; exact Nat.le_refl _
+    x1.map fun x =>
+      let p := Storage.bisectBuf s (fun e => !SortOrder.le x e) 0 n hs
+      (if h : p < Storage.size s then x == Storage.get s p h else false) != invert
 
 /-- `isinBy`, reading the buffer of `x2` in place. -/
 @[specialize] def isinByImpl (eq : α → α → Bool) (x1 x2 : NDArray α) (invert : Bool := false) :

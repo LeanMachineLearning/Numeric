@@ -64,6 +64,11 @@ theorem sublist_argsortList (trans : ∀ a b c : α, le a b → le b c → le a 
   have := this.map (·.2)
   simpa [argsortList] using this
 
+/-- `argsortList` as the sort of the pairs of the entries and their positions. -/
+theorem argsortList_eq_zip_range {L : Nat} (hL : l.length = L) :
+    argsortList le l = ((l.zip (List.range L)).mergeSort fun p q => le p.1 q.1).map Prod.snd := by
+  rw [argsortList, List.zipIdx_eq_zip_range', hL, List.range_eq_range']
+
 end Lists
 
 /-! ### Sorting buffers -/
@@ -116,6 +121,14 @@ theorem seg_add (xs : Array α) (lo m k : Nat) :
     seg xs lo (m + k) = seg xs lo m ++ seg xs (lo + m) k := by
   simp only [seg, List.take_add, List.drop_drop]
 
+theorem seg_zip {β : Type v} (xs : Array α) (ys : Array β) (lo n : Nat) :
+    seg (xs.zip ys) lo n = (seg xs lo n).zip (seg ys lo n) := by
+  simp only [seg, Array.toList_zip, List.zip_eq_zipWith, List.drop_zipWith, List.take_zipWith]
+
+theorem length_seg_eq {β : Type v} {xs : Array α} {ys : Array β} (h : xs.size = ys.size)
+    (lo n : Nat) : (seg xs lo n).length = (seg ys lo n).length := by
+  simp [seg, h]
+
 /-- The merge of `mergeFrom`, on the models of the buffers: from `C2`, the first half after
 position `p` is copied to the scratch space (`C3`) and merged with the second half from position
 `p` on (`C4`). When the entries of the first half before `p` come before the first entry of the
@@ -150,6 +163,31 @@ theorem merge_skip {le : α → α → Bool} {lo n s m p : Nat} {C2 C3 C4 : Arra
   split at hkx
   · exact hpre (lo + k) (by lia) (by lia) x _ hkx (Array.getElem?_eq_getElem hy)
   · simp at hkx
+
+/-- When the first run is sorted for a transitive comparison and its last entry comes before the
+first entry of the second run, their merge is their concatenation. -/
+theorem merge_seg_of_le {le : α → α → Bool} (htrans : ∀ a b c, le a b = true → le b c = true →
+    le a c = true) {xs : Array α} {lo m k : Nat} (hm : 0 < m) (hk : 0 < k)
+    (hsz : lo + m + k ≤ xs.size) (hsorted : (seg xs lo m).Pairwise (fun a b => le a b = true))
+    (hle : le (xs[lo + m - 1]'(by lia)) (xs[lo + m]'(by lia)) = true) :
+    List.merge (seg xs lo m) (seg xs (lo + m) k) le = seg xs lo (m + k) := by
+  have e1 : seg xs lo m = seg xs lo (m - 1) ++ [xs[lo + m - 1]'(by lia)] := by
+    have := seg_add xs lo (m - 1) 1
+    rw [show m - 1 + 1 = m by lia] at this
+    rw [this, seg_succ (by lia), seg_zero]
+    have e : lo + (m - 1) = lo + m - 1 := by lia
+    simp only [e]
+  have e2 : seg xs (lo + m) k = xs[lo + m]'(by lia) :: seg xs (lo + m + 1) (k - 1) :=
+    seg_eq_cons (by lia) (by lia)
+  have hall : ∀ x ∈ seg xs lo m, le x (xs[lo + m]'(by lia)) = true := by
+    intro x hx
+    rw [e1] at hsorted hx
+    rcases List.mem_append.1 hx with hx | hx
+    · exact htrans _ _ _ ((List.pairwise_append.1 hsorted).2.2 x hx _ List.mem_cons_self) hle
+    · rw [List.mem_singleton.1 hx]; exact hle
+  have key := List.merge_append_cons_of_forall_le (Q := []) (ys := seg xs (lo + m + 1) (k - 1)) hall
+  rw [List.append_nil, List.nil_merge] at key
+  rw [seg_add, e2, key]
 
 /-- One step of the merge sort of `sortSeg`, on the models of the buffers: from `B0`, the first half
 is sorted (`C1`), then the second half (`C2`), and the halves are merged (`C4`). -/
@@ -432,22 +470,34 @@ theorem mergeFrom_spec (le : α → α → Bool) (s sz lo n p : Nat) (h4 : 4 ≤
     (copyLoop p s (lo + (n + 1) / 2) (by lia) (by lia) c hc).2 (by lia)
   exact merge_skip (by lia) hn hsz hp1 hp2 hpre i3.1 i3.2 i4.1 i4.2
 
-theorem mergeHalves_spec (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
-    (hsn : s + (n + 1) / 2 ≤ sz) (c : Buf α) (hc : size c = sz) :
+theorem mergeHalves_spec (le : α → α → Bool) (lawful : Bool) (s sz lo n : Nat) (h4 : 4 ≤ n)
+    (hn : lo + n ≤ s) (hsn : s + (n + 1) / 2 ≤ sz) (c : Buf α) (hc : size c = sz)
+    (hlaw : lawful = true → (∀ a b c, le a b = true → le b c = true → le a c = true) ∧
+      (seg (toArray c) lo ((n + 1) / 2)).Pairwise (fun a b => le a b = true)) :
     (∀ q, (q < lo ∨ lo + n ≤ q) → (q < s ∨ s + (n + 1) / 2 ≤ q) →
-      (toArray (mergeHalves le s sz lo n h4 hn hsn c hc).1)[q]? = (toArray c)[q]?) ∧
-    seg (toArray (mergeHalves le s sz lo n h4 hn hsn c hc).1) lo n =
+      (toArray (mergeHalves le lawful s sz lo n h4 hn hsn c hc).1)[q]? = (toArray c)[q]?) ∧
+    seg (toArray (mergeHalves le lawful s sz lo n h4 hn hsn c hc).1) lo n =
       List.merge (seg (toArray c) lo ((n + 1) / 2))
         (seg (toArray c) (lo + (n + 1) / 2) (n - (n + 1) / 2)) le := by
   unfold mergeHalves
-  refine mergeFrom_spec le s sz lo n _ h4 hn hsn _ _ c hc ?_
-  intro k hk1 hk2 x y hx hy
-  rw [Array.getElem?_eq_getElem (by rw [← size_eq]; lia), Option.some.injEq] at hy
-  rw [← hy, ← get_eq c _ (by lia)]
-  exact scanLe_spec le c _ _ _ lo k hk1 hk2 x hx
+  dsimp only
+  split
+  · rename_i hskip
+    simp only [Bool.and_eq_true, get_eq'] at hskip
+    obtain ⟨htrans, hsorted⟩ := hlaw hskip.1
+    refine ⟨fun _ _ _ => rfl, ?_⟩
+    have hsz : lo + n ≤ (toArray c).size := by rw [← size_eq]; lia
+    rw [merge_seg_of_le htrans (by lia) (by lia) (by lia) hsorted hskip.2,
+      show (n + 1) / 2 + (n - (n + 1) / 2) = n by lia]
+  · refine mergeFrom_spec le s sz lo n _ h4 hn hsn _ _ c hc ?_
+    intro k hk1 hk2 x y hx hy
+    rw [Array.getElem?_eq_getElem (by rw [← size_eq]; lia), Option.some.injEq] at hy
+    rw [← hy, ← get_eq c _ (by lia)]
+    exact scanLe_spec le c _ _ _ lo k hk1 hk2 x hx
 
-theorem sortSeg_step (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
-    (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (c1 c2 : {c : Buf α // size c = sz}) (k1 k2 : Nat)
+theorem sortSeg_step (le : α → α → Bool) (lawful : Bool) (s sz lo n : Nat) (h4 : 4 ≤ n)
+    (hn : lo + n ≤ s) (hsn : s + (n + 1) / 2 ≤ sz) (hlaw : lawful = true → IsTotalPreorder le)
+    (b : Buf α) (c1 c2 : {c : Buf α // size c = sz}) (k1 k2 : Nat)
     (hk1 : k1 ≤ (n + 1) / 2) (hk2 : k2 ≤ (n + 1) / 2)
     (h1f : ∀ p, (p < lo ∨ lo + (n + 1) / 2 ≤ p) → (p < s ∨ s + k1 ≤ p) →
       (toArray c1.1)[p]? = (toArray b)[p]?)
@@ -458,17 +508,22 @@ theorem sortSeg_step (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) 
       (seg (toArray c1.1) (lo + (n + 1) / 2) (n - (n + 1) / 2)).mergeSort le)
     (hsz : lo + n ≤ (toArray b).size) :
     (∀ p, (p < lo ∨ lo + n ≤ p) → (p < s ∨ s + (n + 1) / 2 ≤ p) →
-      (toArray (mergeHalves le s sz lo n h4 hn hsn c2.1 c2.2).1)[p]? = (toArray b)[p]?) ∧
-    seg (toArray (mergeHalves le s sz lo n h4 hn hsn c2.1 c2.2).1) lo n =
+      (toArray (mergeHalves le lawful s sz lo n h4 hn hsn c2.1 c2.2).1)[p]? = (toArray b)[p]?) ∧
+    seg (toArray (mergeHalves le lawful s sz lo n h4 hn hsn c2.1 c2.2).1) lo n =
       (seg (toArray b) lo n).mergeSort le := by
-  have h := mergeHalves_spec le s sz lo n h4 hn hsn c2.1 c2.2
+  have h := mergeHalves_spec le lawful s sz lo n h4 hn hsn c2.1 c2.2 fun hl => by
+    obtain ⟨htrans, htotal⟩ := hlaw hl
+    refine ⟨htrans, ?_⟩
+    rw [seg_congr (ys := toArray c1.1) (fun p _ _ => h2f p (by lia) (by lia)), h1s]
+    exact List.pairwise_mergeSort htrans htotal _
   exact sortSeg_combine rfl h4 hn hsz hk1 hk2 h1f h1s h2f h2s h.1 h.2
 
-theorem sortSeg_spec (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
+theorem sortSeg_spec (le : α → α → Bool) (lawful : Bool) (hlaw : lawful = true → IsTotalPreorder le)
+    (s sz lo n : Nat) (h4 : 4 ≤ n) (hn : lo + n ≤ s)
     (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) :
     (∀ p, (p < lo ∨ lo + n ≤ p) → (p < s ∨ s + (n + 1) / 2 ≤ p) →
-      (toArray (sortSeg le s sz lo n h4 hn hsn b hb).1)[p]? = (toArray b)[p]?) ∧
-    seg (toArray (sortSeg le s sz lo n h4 hn hsn b hb).1) lo n =
+      (toArray (sortSeg le lawful s sz lo n h4 hn hsn b hb).1)[p]? = (toArray b)[p]?) ∧
+    seg (toArray (sortSeg le lawful s sz lo n h4 hn hsn b hb).1) lo n =
       (seg (toArray b) lo n).mergeSort le := by
   induction n using Nat.strongRecOn generalizing lo b with
   | _ n ih =>
@@ -483,48 +538,182 @@ theorem sortSeg_spec (le : α → α → Bool) (s sz lo n : Nat) (h4 : 4 ≤ n) 
   · rename_i h2 h1
     have i1 := ih ((n + 1) / 2) hm3 lo h1 (by lia) (by lia) b hb
     have i2 := ih (n - (n + 1) / 2) (by lia) (lo + (n + 1) / 2) h2 (by lia) (by lia)
-      (sortSeg le s sz lo ((n + 1) / 2) h1 (by lia) (by lia) b hb).1
-      (sortSeg le s sz lo ((n + 1) / 2) h1 (by lia) (by lia) b hb).2
-    exact sortSeg_step le s sz lo n h4 hn hsn b _ _ _ _ (by lia) (by lia) i1.1 i1.2 i2.1 i2.2 hsz
+      (sortSeg le lawful s sz lo ((n + 1) / 2) h1 (by lia) (by lia) b hb).1
+      (sortSeg le lawful s sz lo ((n + 1) / 2) h1 (by lia) (by lia) b hb).2
+    exact sortSeg_step le lawful s sz lo n h4 hn hsn hlaw b _ _ _ _ (by lia) (by lia) i1.1 i1.2 i2.1 i2.2 hsz
   · rename_i h2 h1
     have i1 := sortSmall_spec le sz lo ((n + 1) / 2) (by lia) b hb (by lia)
     have i2 := ih (n - (n + 1) / 2) (by lia) (lo + (n + 1) / 2) h2 (by lia) (by lia)
       (sortSmall le sz lo ((n + 1) / 2) (by lia) b hb).1
       (sortSmall le sz lo ((n + 1) / 2) (by lia) b hb).2
-    exact sortSeg_step le s sz lo n h4 hn hsn b _ _ 0 _ (by lia) (by lia)
+    exact sortSeg_step le lawful s sz lo n h4 hn hsn hlaw b _ _ 0 _ (by lia) (by lia)
       (fun p hp _ => i1.1 p hp) i1.2 i2.1 i2.2 hsz
   · rename_i h2 h1
     have i1 := ih ((n + 1) / 2) hm3 lo h1 (by lia) (by lia) b hb
     have i2 := sortSmall_spec le sz (lo + (n + 1) / 2) (n - (n + 1) / 2) (by lia)
-      (sortSeg le s sz lo ((n + 1) / 2) h1 (by lia) (by lia) b hb).1
-      (sortSeg le s sz lo ((n + 1) / 2) h1 (by lia) (by lia) b hb).2 (by lia)
-    exact sortSeg_step le s sz lo n h4 hn hsn b _ _ _ 0 (by lia) (by lia) i1.1 i1.2
+      (sortSeg le lawful s sz lo ((n + 1) / 2) h1 (by lia) (by lia) b hb).1
+      (sortSeg le lawful s sz lo ((n + 1) / 2) h1 (by lia) (by lia) b hb).2 (by lia)
+    exact sortSeg_step le lawful s sz lo n h4 hn hsn hlaw b _ _ _ 0 (by lia) (by lia) i1.1 i1.2
       (fun p hp _ => i2.1 p hp) i2.2 hsz
   · rename_i h2 h1
     have i1 := sortSmall_spec le sz lo ((n + 1) / 2) (by lia) b hb (by lia)
     have i2 := sortSmall_spec le sz (lo + (n + 1) / 2) (n - (n + 1) / 2) (by lia)
       (sortSmall le sz lo ((n + 1) / 2) (by lia) b hb).1
       (sortSmall le sz lo ((n + 1) / 2) (by lia) b hb).2 (by lia)
-    exact sortSeg_step le s sz lo n h4 hn hsn b _ _ 0 0 (by lia) (by lia)
+    exact sortSeg_step le lawful s sz lo n h4 hn hsn hlaw b _ _ 0 0 (by lia) (by lia)
       (fun p hp _ => i1.1 p hp) i1.2 (fun p hp _ => i2.1 p hp) i2.2 hsz
 
-theorem sortSeg'_spec (le : α → α → Bool) (s sz lo n : Nat) (hn : lo + n ≤ s)
+theorem chainLe_pairwise (le : α → α → Bool)
+    (htrans : ∀ a b c, le a b = true → le b c = true → le a c = true) (b : Buf α) (e : Nat)
+    (he : e ≤ size b) (i : Nat) (h : chainLe le b e he i = true) :
+    (seg (toArray b) i (e - i)).Pairwise (fun x y => le x y = true) := by
+  fun_induction chainLe le b e he i with
+  | case1 i hi ih =>
+    simp only [Bool.and_eq_true, get_eq'] at h
+    have ih := ih h.2
+    rw [seg_eq_cons (by rw [← size_eq]; lia) (show e - i = (e - (i + 1)) + 1 by lia)]
+    rw [seg_eq_cons (by rw [← size_eq]; lia) (show e - (i + 1) = (e - (i + 1 + 1)) + 1 by lia)]
+      at ih ⊢
+    refine List.Pairwise.cons ?_ ih
+    intro y hy
+    rcases List.mem_cons.1 hy with rfl | hy
+    · exact h.1
+    · exact htrans _ _ _ h.1 (List.rel_of_pairwise_cons ih hy)
+  | case2 i hi =>
+    rcases Nat.lt_or_ge i e with h' | h'
+    · rw [seg_eq_cons (by rw [← size_eq]; lia) (show e - i = 0 + 1 by lia), seg_zero]
+      exact List.pairwise_singleton _ _
+    · rw [show e - i = 0 by lia, seg_zero]
+      exact List.Pairwise.nil
+
+theorem chainGt_pairwise (le : α → α → Bool) (hlaw : IsTotalPreorder le) (b : Buf α) (e : Nat)
+    (he : e ≤ size b) (i : Nat) (h : chainGt le b e he i = true) :
+    (seg (toArray b) i (e - i)).Pairwise (fun x y => le x y = false) := by
+  have htr : ∀ x y z, le x y = false → le y z = false → le x z = false := by
+    intro x y z hxy hyz
+    cases hxz : le x z
+    · rfl
+    · have h1 := hlaw.2 y z
+      simp only [hyz, Bool.false_or] at h1
+      have := hlaw.1 _ _ _ hxz h1
+      simp [hxy] at this
+  fun_induction chainGt le b e he i with
+  | case1 i hi ih =>
+    simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true, get_eq'] at h
+    have ih := ih h.2
+    rw [seg_eq_cons (by rw [← size_eq]; lia) (show e - i = (e - (i + 1)) + 1 by lia)]
+    rw [seg_eq_cons (by rw [← size_eq]; lia) (show e - (i + 1) = (e - (i + 1 + 1)) + 1 by lia)]
+      at ih ⊢
+    refine List.Pairwise.cons ?_ ih
+    intro y hy
+    rcases List.mem_cons.1 hy with rfl | hy
+    · exact h.1
+    · exact htr _ _ _ h.1 (List.rel_of_pairwise_cons ih hy)
+  | case2 i hi =>
+    rcases Nat.lt_or_ge i e with h' | h'
+    · rw [seg_eq_cons (by rw [← size_eq]; lia) (show e - i = 0 + 1 by lia), seg_zero]
+      exact List.pairwise_singleton _ _
+    · rw [show e - i = 0 by lia, seg_zero]
+      exact List.Pairwise.nil
+
+theorem reverseLoop_spec {sz : Nat} (i j : Nat) (hj : j < sz) (b : Buf α) (hb : size b = sz)
+    (hij : i ≤ j + 1) (p : Nat) :
+    (toArray (reverseLoop i j hj b hb).1)[p]? =
+      if i ≤ p ∧ p ≤ j then (toArray b)[i + j - p]? else (toArray b)[p]? := by
+  fun_induction reverseLoop i j hj b hb with
+  | case1 i j hj b hb h x y ih =>
+    rw [ih (by lia)]
+    have hjb : j < (toArray b).size := by rw [← size_eq]; lia
+    have hx : (toArray b)[i]? = some x := by
+      rw [Array.getElem?_eq_getElem (by lia)]; simp [x]
+    have hy : (toArray b)[j]? = some y := by
+      rw [Array.getElem?_eq_getElem hjb]; simp [y]
+    simp only [toArray_set_getElem?]
+    by_cases hA : i + 1 ≤ p ∧ p ≤ j - 1
+    · have hB : i ≤ p ∧ p ≤ j := by lia
+      have e : i + 1 + (j - 1) - p = i + j - p := by lia
+      have h3 : ¬ j = i + j - p := by lia
+      have h4 : ¬ i = i + j - p := by lia
+      simp only [hA, hB, e, h3, h4, and_self, ↓reduceIte]
+    · by_cases hpj : p = j
+      · rw [hpj]
+        have hA' : ¬(i + 1 ≤ j ∧ j ≤ j - 1) := by lia
+        have hB' : i ≤ j ∧ j ≤ j := by lia
+        have e : i + j - j = i := by lia
+        simp only [hA', hB', e, and_self, ↓reduceIte, hx]
+      · by_cases hpi : p = i
+        · rw [hpi]
+          have hA' : ¬(i + 1 ≤ i ∧ i ≤ j - 1) := by lia
+          have hB' : i ≤ i ∧ i ≤ j := by lia
+          have e : i + j - i = j := by lia
+          have h3 : ¬ j = i := by lia
+          simp only [hA', hB', e, h3, and_self, ↓reduceIte, hy]
+        · have hB : ¬ (i ≤ p ∧ p ≤ j) := by lia
+          have h3 : ¬ j = p := by lia
+          have h4 : ¬ i = p := by lia
+          simp only [hA, hB, h3, h4, ↓reduceIte]
+  | case2 i j hj b hb h =>
+    split
+    · rw [show i + j - p = p by lia]
+    · rfl
+
+theorem seg_reverseLoop {sz lo n : Nat} (hj : lo + n - 1 < sz) (b : Buf α) (hb : size b = sz)
+    (hn : 0 < n) (hsz : lo + n ≤ size b) :
+    seg (toArray (reverseLoop lo (lo + n - 1) hj b hb).1) lo n = (seg (toArray b) lo n).reverse := by
+  have hl : (seg (toArray b) lo n).length = n := length_seg (by rw [← size_eq]; exact hsz)
+  apply List.ext_getElem?
+  intro k
+  rw [getElem?_seg]
+  by_cases hk : k < n
+  · have h1 : lo ≤ lo + k ∧ lo + k ≤ lo + n - 1 := by lia
+    have h2 : n - 1 - k < n := by lia
+    rw [reverseLoop_spec _ _ _ _ _ (by lia), List.getElem?_reverse (by rw [hl]; exact hk), hl,
+      getElem?_seg]
+    simp only [hk, h1, h2, and_self, ↓reduceIte]
+    congr 1
+    lia
+  · simp only [hk, ↓reduceIte]
+    rw [List.getElem?_eq_none (by rw [List.length_reverse, hl]; lia)]
+
+theorem sortSeg'_spec (le : α → α → Bool) (lawful : Bool) (hlaw : lawful = true → IsTotalPreorder le)
+    (s sz lo n : Nat) (hn : lo + n ≤ s)
     (hsn : s + (n + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) :
     (∀ p, (p < lo ∨ lo + n ≤ p) → (p < s ∨ s + (n + 1) / 2 ≤ p) →
-      (toArray (sortSeg' le s sz lo n hn hsn b hb).1)[p]? = (toArray b)[p]?) ∧
-    seg (toArray (sortSeg' le s sz lo n hn hsn b hb).1) lo n =
+      (toArray (sortSeg' le lawful s sz lo n hn hsn b hb).1)[p]? = (toArray b)[p]?) ∧
+    seg (toArray (sortSeg' le lawful s sz lo n hn hsn b hb).1) lo n =
       (seg (toArray b) lo n).mergeSort le := by
   unfold sortSeg'
   split
-  · exact sortSeg_spec ..
-  · have := sortSmall_spec le sz lo n (by lia) b hb (by lia)
-    exact ⟨fun p hp _ => this.1 p hp, this.2⟩
+  · rename_i hc
+    simp only [Bool.and_eq_true] at hc
+    obtain ⟨htrans, _⟩ := hlaw hc.1
+    refine ⟨fun _ _ _ => rfl, ?_⟩
+    have hp := chainLe_pairwise le htrans b (lo + n) _ lo hc.2
+    rw [show lo + n - lo = n by lia] at hp
+    exact (List.mergeSort_of_pairwise hp).symm
+  · split
+    · rename_i _ hc
+      obtain ⟨hn0, hc⟩ := hc
+      simp only [Bool.and_eq_true] at hc
+      have hl := hlaw hc.1
+      have hp := chainGt_pairwise le hl b (lo + n) _ lo hc.2
+      rw [show lo + n - lo = n by lia] at hp
+      refine ⟨fun p hp1 _ => ?_, ?_⟩
+      · rw [reverseLoop_spec _ _ _ _ _ (by lia)]
+        simp only [show ¬(lo ≤ p ∧ p ≤ lo + n - 1) by lia, ↓reduceIte]
+      · rw [List.mergeSort_eq_reverse hl.1 hl.2 hp]
+        exact seg_reverseLoop _ b hb hn0 (by lia)
+    · split
+      · exact sortSeg_spec le lawful hlaw ..
+      · have := sortSmall_spec le sz lo n (by lia) b hb (by lia)
+        exact ⟨fun p hp _ => this.1 p hp, this.2⟩
 
 /-- `sortSegs` sorts segment `q` of length `L`, at position `q * L`, for the comparison
 `le (q * L)`, for every `q < cnt`. -/
-theorem sortSegs_spec (le : Nat → α → α → Bool) (s sz cnt L : Nat) (hs : cnt * L ≤ s)
+theorem sortSegs_spec (le : Nat → α → α → Bool) (lawful : Bool)
+    (hlaw : lawful = true → ∀ o, IsTotalPreorder (le o)) (s sz cnt L : Nat) (hs : cnt * L ≤ s)
     (hsz : s + (L + 1) / 2 ≤ sz) (b : Buf α) (hb : size b = sz) (q : Nat) (hq : q < cnt) :
-    seg (toArray (sortSegs le s sz cnt L hs hsz b hb).1) (q * L) L =
+    seg (toArray (sortSegs le lawful s sz cnt L hs hsz b hb).1) (q * L) L =
       (seg (toArray b) (q * L) L).mergeSort (le (q * L)) := by
   unfold sortSegs
   rw [ufold_eq_fold]
@@ -537,7 +726,7 @@ theorem sortSegs_spec (le : Nat → α → α → Bool) (s sz cnt L : Nat) (hs :
   intro k hk c ⟨ih1, ih2⟩
   have hkL : k * L + L ≤ s := by
     have := Nat.mul_le_mul_right L (Nat.succ_le_of_lt hk); rw [Nat.succ_mul] at this; lia
-  have h := sortSeg'_spec (le (k * L)) s sz (k * L) L hkL hsz c.1 c.2
+  have h := sortSeg'_spec (le (k * L)) lawful (fun hl => hlaw hl _) s sz (k * L) L hkL hsz c.1 c.2
   refine ⟨fun q hq => ?_, fun p hp hps => ?_⟩
   · rcases Nat.lt_succ_iff_lt_or_eq.1 hq with hq | rfl
     · have hqL : q * L + L ≤ k * L := by
@@ -655,9 +844,10 @@ theorem seg_pushN_one {outer L : Nat} (b : Buf α) (hb : size b = outer * L * 1)
   rfl
 
 /-- `sortLanes` sorts every lane with `List.mergeSort`. -/
-theorem laneA_sortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
+theorem laneA_sortLanes (le : α → α → Bool) (lawful : Bool) (hlaw : lawful = true → IsTotalPreorder le)
+    (outer L inner : Nat) (b : Buf α)
     (hb : size b = outer * L * inner) {q r : Nat} (hq : q < outer) (hr : r < inner) :
-    laneA (toArray (sortLanes le outer L inner b hb)) L inner q r =
+    laneA (toArray (sortLanes le lawful outer L inner b hb)) L inner q r =
       (laneA (toArray b) L inner q r).mergeSort le := by
   have hp := Nat.mul_add_lt_mul_of_lt_of_lt' hq hr
   unfold sortLanes
@@ -677,9 +867,11 @@ theorem laneA_sortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf
     · rename_i hi
       subst hi
       rw [laneA_prefixBuf _ _ _ (by rw [hb, Nat.mul_one]; exact Nat.le_refl _) hq hr,
-        sortSegs_spec _ _ _ _ _ _ _ _ _ _ hp, seg_pushN_one _ hb _ _ hp, Nat.mul_add_div_of_lt hr,
+        sortSegs_spec _ _ (fun hl _ => hlaw hl) _ _ _ _ _ _ _ _ _ hp, seg_pushN_one _ hb _ _ hp,
+        Nat.mul_add_div_of_lt hr,
         Nat.mul_add_mod_of_lt hr]
-    · rw [laneA_scatterLanes _ _ _ _ _ hq hr, sortSegs_spec _ _ _ _ _ _ _ _ _ _ hp,
+    · rw [laneA_scatterLanes _ _ _ _ _ hq hr,
+        sortSegs_spec _ _ (fun hl _ => hlaw hl) _ _ _ _ _ _ _ _ _ hp,
         seg_pushN_gatherLanes _ _ _ _ _ _ _ hp, Nat.mul_add_div_of_lt hr, Nat.mul_add_mod_of_lt hr]
 
 theorem getD_eq (b : Buf α) (i : Nat) (d : α) : getD b i d = ((toArray b)[i]?).getD d := by
@@ -729,34 +921,171 @@ theorem seg_pushN_ofFn2_range (cnt L W : Nat) {p : Nat} (hp : p < cnt) :
   simp only [hlt, ↓reduceDIte]
   rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hk]
 
-/-- Sorting the positions `0, …, L - 1` of a segment `l` of a buffer by comparing the entries at
-these positions is `argsortList`. -/
-theorem mergeSort_range_eq_argsortList (le : α → α → Bool) (v : Buf α) (x0 : α) {o L : Nat}
-    (hv : o + L ≤ size v) :
-    (List.range L).mergeSort (fun i j => le (getD v (o + i) x0) (getD v (o + j) x0)) =
-      argsortList le (seg (toArray v) o L) := by
-  have hl : (seg (toArray v) o L).length = L := length_seg (by rw [← size_eq]; exact hv)
-  unfold argsortList
-  rw [List.map_mergeSort (s := fun i j => le (getD v (o + i) x0) (getD v (o + j) x0)),
-    List.zipIdx_map_snd, hl,
-    List.range_eq_range']
-  intro a ha c hc
-  obtain ⟨ha1, ha2⟩ := List.mem_zipIdx' ha
-  obtain ⟨hc1, hc2⟩ := List.mem_zipIdx' hc
-  have e : ∀ i (hi : i < (seg (toArray v) o L).length),
-      getD v (o + i) x0 = (seg (toArray v) o L)[i] := by
-    intro i hi
-    rw [getD_eq, ← Option.getD_some (a := (seg (toArray v) o L)[i]) (b := x0),
-      ← List.getElem?_eq_getElem hi,
-      getElem?_seg]
-    rw [hl] at hi
-    simp [hi]
-  rw [e _ ha1, e _ hc1, ← ha2, ← hc2]
+/-- The second components of a segment of a buffer of pairs (`Storage.pair`). -/
+theorem seg_snd_pair {β : Type v} [Storage β] (w : PairBuf α β) (lo n : Nat) :
+    seg (toArray w.snd) lo n = (@seg (α × β) (@toArray _ (pair α β) w) lo n).map Prod.snd := by
+  have h : (toArray w.fst).size = (toArray w.snd).size := by
+    rw [← size_eq, ← size_eq, w.size_eq]
+  change _ = (seg ((toArray w.fst).zip (toArray w.snd)) lo n).map Prod.snd
+  rw [seg_zip, List.map_snd_zip (Nat.le_of_eq (length_seg_eq h lo n).symm)]
+
+/-! #### The kernels on buffers of pairs are the generic kernels on `Storage.pair` -/
+
+section Pairs
+
+variable {β : Type v} [Storage β]
+
+theorem copyLoopP_eq {sz : Nat} (src dst stop : Nat) (hstop : stop ≤ sz)
+    (hd : dst + (stop - src) ≤ sz) (b : PairBuf α β) (hb : size b.fst = sz) :
+    copyLoopP src dst stop hstop hd b hb =
+      @copyLoop (α × β) (pair α β) sz src dst stop hstop hd b hb := by
+  fun_induction copyLoopP src dst stop hstop hd b hb
+  · rename_i h ih
+    rw [ih]
+    conv => rhs; unfold copyLoop
+    simp only [h, ↓reduceDIte]
+    rfl
+  · rename_i h
+    conv => rhs; unfold copyLoop
+    simp only [h, ↓reduceDIte]
+
+theorem mergeGoP_eq (le : α → α → Bool) (sz el er : Nat) (hel : el ≤ sz) (her : er ≤ sz)
+    (pl pr po : Nat) (hpo : po + (el - pl) = pr) (hpl : pl ≤ el) (hpr : pr ≤ er) (b : PairBuf α β)
+    (hb : size b.fst = sz) :
+    mergeGoP le sz el er hel her pl pr po hpo hpl hpr b hb =
+      @mergeGo (α × β) (pair α β) (fun p q => le p.1 q.1) sz el er hel her pl pr po hpo hpl hpr b hb := by
+  fun_induction mergeGoP le sz el er hel her pl pr po hpo hpl hpr b hb
+  · rename_i h1 _ _ h2 _ hle ih
+    rw [ih]
+    conv => rhs; unfold mergeGo
+    simp only [h1, h2, ↓reduceDIte]
+    split
+    · rfl
+    · rename_i h; exact absurd hle h
+  · rename_i h1 _ _ h2 _ hle ih
+    rw [ih]
+    conv => rhs; unfold mergeGo
+    simp only [h1, h2, ↓reduceDIte]
+    split
+    · rename_i h; exact absurd h hle
+    · rfl
+  · rename_i h1 _ h2
+    conv => rhs; unfold mergeGo
+    simp only [h1, h2, ↓reduceDIte]
+    exact copyLoopP_eq ..
+  · rename_i h1 _
+    conv => rhs; unfold mergeGo
+    simp only [h1, ↓reduceDIte]
+
+theorem sortSmallP_eq (le : α → α → Bool) (sz lo n : Nat) (hlo : lo + n ≤ sz) (b : PairBuf α β)
+    (hb : size b.fst = sz) :
+    sortSmallP le sz lo n hlo b hb =
+      @sortSmall (α × β) (pair α β) (fun p q => le p.1 q.1) sz lo n hlo b hb := by
+  rfl
+
+theorem scanLeP_eq (le : α → α → Bool) (b : PairBuf α β) (y : α × β) (e : Nat)
+    (he : e ≤ size b.fst) (i : Nat) :
+    scanLeP le b y e he i = @scanLe (α × β) (pair α β) (fun p q => le p.1 q.1) b y e he i := by
+  fun_induction scanLeP le b y e he i
+  · rename_i h hle ih
+    rw [ih]
+    conv => rhs; unfold scanLe
+    simp only [h, ↓reduceDIte]
+    split
+    · rfl
+    · rename_i h'; exact absurd hle h'
+  · rename_i h hle
+    conv => rhs; unfold scanLe
+    simp only [h, ↓reduceDIte]
+    split
+    · rename_i h'; exact absurd h' hle
+    · rfl
+  · rename_i h
+    conv => rhs; unfold scanLe
+    simp only [h, ↓reduceDIte]
+
+theorem mergeHalvesP_eq (le : α → α → Bool) (lawful : Bool) (s sz lo n : Nat) (h4 : 4 ≤ n)
+    (hn : lo + n ≤ s) (hsn : s + (n + 1) / 2 ≤ sz) (c : PairBuf α β) (hc : size c.fst = sz) :
+    mergeHalvesP le lawful s sz lo n h4 hn hsn c hc =
+      @mergeHalves (α × β) (pair α β) (fun p q => le p.1 q.1) lawful s sz lo n h4 hn hsn c hc := by
+  unfold mergeHalvesP mergeHalves mergeFromP mergeFrom
+  dsimp only
+  split <;> split
+  · rfl
+  · rename_i h h'; exact absurd h h'
+  · rename_i h h'; exact absurd h' h
+  · simp only [scanLeP_eq, copyLoopP_eq, mergeGoP_eq]
+    rfl
+
+theorem sortSegP_eq (le : α → α → Bool) (lawful : Bool) (s sz lo n : Nat) (h4 : 4 ≤ n)
+    (hn : lo + n ≤ s) (hsn : s + (n + 1) / 2 ≤ sz) (b : PairBuf α β) (hb : size b.fst = sz) :
+    sortSegP le lawful s sz lo n h4 hn hsn b hb =
+      @sortSeg (α × β) (pair α β) (fun p q => le p.1 q.1) lawful s sz lo n h4 hn hsn b hb := by
+  induction n using Nat.strongRecOn generalizing lo b with
+  | _ n ih =>
+  have ih1 := ih ((n + 1) / 2) (by lia)
+  have ih2 := ih (n - (n + 1) / 2) (by lia)
+  rw [sortSegP]
+  conv => rhs; unfold sortSeg
+  dsimp only
+  by_cases h1 : 4 ≤ (n + 1) / 2 <;> by_cases h2 : 4 ≤ n - (n + 1) / 2 <;>
+    simp only [h1, h2, ↓reduceDIte, ih1, ih2, sortSmallP_eq, mergeHalvesP_eq]
+
+theorem chainLe_pair (le : α → α → Bool) (b : PairBuf α β) (e : Nat) (he : e ≤ size b.fst)
+    (i : Nat) :
+    chainLe le b.fst e he i = @chainLe (α × β) (pair α β) (fun p q => le p.1 q.1) b e he i := by
+  fun_induction chainLe le b.fst e he i
+  · rename_i h ih
+    rw [ih]
+    conv => rhs; unfold chainLe
+    simp only [h, ↓reduceDIte]
+    rfl
+  · rename_i h
+    conv => rhs; unfold chainLe
+    simp only [h, ↓reduceDIte]
+
+theorem chainGt_pair (le : α → α → Bool) (b : PairBuf α β) (e : Nat) (he : e ≤ size b.fst)
+    (i : Nat) :
+    chainGt le b.fst e he i = @chainGt (α × β) (pair α β) (fun p q => le p.1 q.1) b e he i := by
+  fun_induction chainGt le b.fst e he i
+  · rename_i h ih
+    rw [ih]
+    conv => rhs; unfold chainGt
+    simp only [h, ↓reduceDIte]
+    rfl
+  · rename_i h
+    conv => rhs; unfold chainGt
+    simp only [h, ↓reduceDIte]
+
+theorem reverseLoopP_eq {sz : Nat} (i j : Nat) (hj : j < sz) (b : PairBuf α β)
+    (hb : size b.fst = sz) :
+    reverseLoopP i j hj b hb = @reverseLoop (α × β) (pair α β) sz i j hj b hb := by
+  fun_induction reverseLoopP i j hj b hb
+  · rename_i h _ _ ih
+    rw [ih]
+    conv => rhs; unfold reverseLoop
+    simp only [h, ↓reduceDIte]
+    rfl
+  · rename_i h
+    conv => rhs; unfold reverseLoop
+    simp only [h, ↓reduceDIte]
+
+theorem sortSegsP_eq (le : α → α → Bool) (lawful : Bool) (s sz cnt L : Nat)
+    (hs : cnt * L ≤ s) (hsz : s + (L + 1) / 2 ≤ sz) (b : PairBuf α β) (hb : size b.fst = sz) :
+    sortSegsP le lawful s sz cnt L hs hsz b hb =
+      @sortSegs (α × β) (pair α β) (fun _ p q => le p.1 q.1) lawful s sz cnt L hs hsz b hb := by
+  unfold sortSegsP sortSegs sortSegP' sortSeg'
+  congr 1
+  funext p hp c
+  simp only [chainLe_pair, chainGt_pair, reverseLoopP_eq, sortSegP_eq, sortSmallP_eq]
+
+end Pairs
 
 /-- `argsortLanes` gives `argsortList` of every lane. -/
-theorem laneA_argsortLanes (le : α → α → Bool) (outer L inner : Nat) (b : Buf α)
+theorem laneA_argsortLanes (le : α → α → Bool) (lawful : Bool)
+    (hlaw : lawful = true → IsTotalPreorder le) (outer L inner : Nat) (b : Buf α)
     (hb : size b = outer * L * inner) {q r : Nat} (hq : q < outer) (hr : r < inner) :
-    laneA (toArray (argsortLanes le outer L inner b hb)) L inner q r =
+    laneA (toArray (argsortLanes le lawful outer L inner b hb)) L inner q r =
       argsortList le (laneA (toArray b) L inner q r) := by
   have hp1 := Nat.mul_add_mul_add_le_mul_mul (inner := L) hq hr
   have hp := Nat.mul_add_lt_mul_of_lt_of_lt' hq hr
@@ -773,18 +1102,48 @@ theorem laneA_argsortLanes (le : α → α → Bool) (outer L inner : Nat) (b : 
     subst hL; simp [laneA, argsortList]
   · rename_i h0
     dsimp only
+    -- The sorted pairs of lane `p = q * inner + r`, from the gathered entries `v`.
+    have key : ∀ (v : Buf α) (hv : size v = size b)
+        (hlane : seg (toArray (pushN v (get b 0 (by lia)) ((L + 1) / 2))) ((q * inner + r) * L) L =
+          laneA (toArray b) L inner q r) (hw0 : _),
+        seg (toArray (sortSegsP le lawful (size b)
+          (size b + (L + 1) / 2) (outer * inner) L (Nat.le_of_eq (by rw [hb, Nat.mul_right_comm]))
+          (Nat.le_refl _)
+          ⟨pushN v (get b 0 (by lia)) ((L + 1) / 2),
+            pushN (ofFn2 (outer * inner) L (fun _ _ => ()) (fun _ k _ => k)) 0 ((L + 1) / 2), hw0⟩
+          (by rw [size_pushN, hv])).1.snd) ((q * inner + r) * L) L =
+        argsortList le (laneA (toArray b) L inner q r) := by
+      intro v hv hlane hw0
+      have hlen : (laneA (toArray b) L inner q r).length = L := by
+        rw [← hlane]
+        refine length_seg ?_
+        rw [← size_eq, size_pushN, hv, hb, Nat.mul_right_comm]
+        exact Nat.le_trans hp1 (Nat.le_add_right _ _)
+      have hlaw' : lawful = true → ∀ o : Nat, IsTotalPreorder (fun p q : α × Nat => le p.1 q.1) :=
+        fun hl _ => ⟨fun a b c h1 h2 => (hlaw hl).1 a.1 b.1 c.1 h1 h2, fun a b => (hlaw hl).2 a.1 b.1⟩
+      rw [sortSegsP_eq, seg_snd_pair, @sortSegs_spec (α × Nat) (pair α Nat) _ _ hlaw' _ _ _ _ _ _ _ _ _ hp]
+      change (List.mergeSort (seg ((toArray (pushN v _ _)).zip (toArray (pushN _ 0 _))) _ L) _).map _ = _
+      rw [seg_zip, hlane, seg_pushN_ofFn2_range _ _ _ hp,
+        argsortList_eq_zip_range le _ hlen]
     split
     · rename_i hi
       subst hi
-      rw [laneA_prefixBuf _ _ _ (by rw [hb, Nat.mul_one]; exact Nat.le_refl _) hq hr,
-        sortSegs_spec _ _ _ _ _ _ _ _ _ _ hp, seg_pushN_ofFn2_range _ _ _ hp]
-      rw [mergeSort_range_eq_argsortList le b _ (by rw [hb]; lia), seg_one b hb hp,
-        Nat.mul_add_div_of_lt hr, Nat.mul_add_mod_of_lt hr]
+      rw [laneA_prefixBuf _ _ _ (by rw [hb, Nat.mul_one]; exact Nat.le_refl _) hq hr]
+      exact key b rfl (by rw [seg_pushN_one b hb _ _ hp, Nat.mul_add_div_of_lt hr,
+        Nat.mul_add_mod_of_lt hr]) _
     · rename_i hi
-      rw [laneA_scatterLanes _ _ _ _ _ hq hr, sortSegs_spec _ _ _ _ _ _ _ _ _ _ hp,
-        seg_pushN_ofFn2_range _ _ _ hp]
-      rw [mergeSort_range_eq_argsortList le _ _ (by rw [gatherLanes, size_ofFn2']; lia),
-        seg_gatherLanes _ _ _ _ _ hp, Nat.mul_add_div_of_lt hr, Nat.mul_add_mod_of_lt hr]
+      rw [laneA_scatterLanes _ _ _ _ _ hq hr]
+      exact key _ (by unfold gatherLanes; rw [size_ofFn2', hb, Nat.mul_right_comm])
+        (by rw [seg_pushN_gatherLanes _ _ _ _ _ _ _ hp, Nat.mul_add_div_of_lt hr,
+        Nat.mul_add_mod_of_lt hr]) _
+
+/-- `argsortLanes` on a single lane, the whole buffer, is `argsortList` of its entries. -/
+theorem toList_argsortLanes_one (le : α → α → Bool) (lawful : Bool)
+    (hlaw : lawful = true → IsTotalPreorder le) (n : Nat) (b : Buf α) (hb : size b = 1 * n * 1) :
+    (toArray (argsortLanes le lawful 1 n 1 b hb)).toList = argsortList le (toArray b).toList := by
+  have h := laneA_argsortLanes le lawful hlaw 1 n 1 b hb Nat.zero_lt_one Nat.zero_lt_one
+  rwa [laneA_flat _ (by rw [← size_eq, size_argsortLanes, hb]; simp),
+    laneA_flat _ (by rw [← size_eq, hb]; simp)] at h
 
 end Storage
 

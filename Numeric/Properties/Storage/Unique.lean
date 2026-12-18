@@ -734,11 +734,12 @@ theorem uniqueBuf_finish (le : α → α → Bool) (l : List α) (x0 : α) (perm
     lia
 
 /-- `uniqueBuf` computes the four results of `unique_all`. -/
-theorem uniqueBuf_spec (le : α → α → Bool) (b : Buf α) :
-    (toArray (uniqueBuf le b).values).toList = uniqueValuesList le (toArray b).toList ∧
-    (uniqueBuf le b).indices.toList = uniqueIndicesList le (toArray b).toList ∧
-    (uniqueBuf le b).counts.toList = uniqueCountsList le (toArray b).toList ∧
-    (uniqueBuf le b).inverse.toList = uniqueInverseList le (toArray b).toList := by
+theorem uniqueBuf_spec (le : α → α → Bool) (lawful : Bool)
+    (hlaw : lawful = true → IsTotalPreorder le) (b : Buf α) :
+    (toArray (uniqueBuf le lawful b).values).toList = uniqueValuesList le (toArray b).toList ∧
+    (uniqueBuf le lawful b).indices.toList = uniqueIndicesList le (toArray b).toList ∧
+    (uniqueBuf le lawful b).counts.toList = uniqueCountsList le (toArray b).toList ∧
+    (uniqueBuf le lawful b).inverse.toList = uniqueInverseList le (toArray b).toList := by
   unfold uniqueBuf
   split
   · rename_i h
@@ -753,18 +754,18 @@ theorem uniqueBuf_spec (le : α → α → Bool) (b : Buf α) :
     generalize hl : (toArray b).toList = l
     have hn : size b = l.length := by rw [← hl]; simp [hsb]
     have hb1 : size b = 1 * size b * 1 := by simp
-    have hpsize : (argsortLanes le 1 (size b) 1 b hb1 : Array Nat).size = size b :=
-      size_argsortLanes le 1 (size b) 1 b hb1
-    have hperm : (argsortLanes le 1 (size b) 1 b hb1 : Array Nat).toList =
+    have hpsize : (argsortLanes le lawful 1 (size b) 1 b hb1 : Array Nat).size = size b :=
+      size_argsortLanes le lawful 1 (size b) 1 b hb1
+    have hperm : (argsortLanes le lawful 1 (size b) 1 b hb1 : Array Nat).toList =
         (sortedEntries le l).map (·.2) := by
-      have := laneA_argsortLanes le 1 (size b) 1 b hb1 (q := 0) (r := 0) (by lia) (by lia)
-      rw [laneA_flat (toArray (argsortLanes le 1 (size b) 1 b hb1)) hpsize,
+      have := laneA_argsortLanes le lawful hlaw 1 (size b) 1 b hb1 (q := 0) (r := 0) (by lia) (by lia)
+      rw [laneA_flat (toArray (argsortLanes le lawful 1 (size b) 1 b hb1)) hpsize,
         laneA_flat _ hsb.symm, hl, argsortList, ← sortedEntries_eq] at this
       exact this
-    have hW := walkRuns_spec le b (get b 0 (by lia)) (argsortLanes le 1 (size b) 1 b hb1)
+    have hW := walkRuns_spec le b (get b 0 (by lia)) (argsortLanes le lawful 1 (size b) 1 b hb1)
       (by rw [hl]; exact hperm)
     rw [hl] at hW
-    generalize walkRuns b (get b 0 (by lia)) (argsortLanes le 1 (size b) 1 b hb1) = st at hW ⊢
+    generalize walkRuns b (get b 0 (by lia)) (argsortLanes le lawful 1 (size b) 1 b hb1) = st at hW ⊢
     exact uniqueBuf_finish le l (get b 0 (by lia)) _ st.1 st.2 hperm (by rw [hpsize, hn]) hW
 
 /-- The invariant of the walk of `uniqueValuesBuf`: `rs` are the runs of the entries processed so
@@ -842,9 +843,10 @@ theorem walkVals_spec (s : Buf α) (x0 : α) :
     exact valInv_valStep s x0 _ (by lia) st ih
 
 /-- `uniqueValuesBuf` computes the unique values and their numbers of occurrences. -/
-theorem uniqueValuesBuf_spec (le : α → α → Bool) (b : Buf α) :
-    (toArray (uniqueValuesBuf le b).1).toList = uniqueValuesList le (toArray b).toList ∧
-    (uniqueValuesBuf le b).2.toList = uniqueCountsList le (toArray b).toList := by
+theorem uniqueValuesBuf_spec (le : α → α → Bool) (lawful : Bool)
+    (hlaw : lawful = true → IsTotalPreorder le) (b : Buf α) :
+    (toArray (uniqueValuesBuf le lawful b).1).toList = uniqueValuesList le (toArray b).toList ∧
+    (uniqueValuesBuf le lawful b).2.toList = uniqueCountsList le (toArray b).toList := by
   unfold uniqueValuesBuf
   split
   · rename_i h
@@ -857,13 +859,13 @@ theorem uniqueValuesBuf_spec (le : α → α → Bool) (b : Buf α) :
     have hsb := size_eq b
     have hb1 : size b = 1 * size b * 1 := by simp
     have hsorted :
-        (toArray (sortLanes le 1 (size b) 1 b hb1)).toList = (toArray b).toList.mergeSort le := by
-      have := laneA_sortLanes le 1 (size b) 1 b hb1 (q := 0) (r := 0) (by lia) (by lia)
+        (toArray (sortLanes le lawful 1 (size b) 1 b hb1)).toList = (toArray b).toList.mergeSort le := by
+      have := laneA_sortLanes le lawful hlaw 1 (size b) 1 b hb1 (q := 0) (r := 0) (by lia) (by lia)
       rw [laneA_flat _ (by rw [← size_eq, size_sortLanes]), laneA_flat _ hsb.symm] at this
       exact this
-    have hW := walkVals_spec (sortLanes le 1 (size b) 1 b hb1) (get b 0 (by lia))
+    have hW := walkVals_spec (sortLanes le lawful 1 (size b) 1 b hb1) (get b 0 (by lia))
     rw [hsorted] at hW
-    generalize walkVals (sortLanes le 1 (size b) 1 b hb1) (get b 0 (by lia)) = st at hW ⊢
+    generalize walkVals (sortLanes le lawful 1 (size b) 1 b hb1) (get b 0 (by lia)) = st at hW ⊢
     obtain ⟨hv, hc⟩ := hW
     have hr : st.cnts.size = (runs (· == ·) ((toArray b).toList.mergeSort le)).length := by
       simpa using congrArg List.length hc

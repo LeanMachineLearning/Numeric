@@ -51,15 +51,19 @@ variable {α : Type u}
 
 /-- In NumPy's ascending order on floats, `x` comes before `y` when `y` is NaN, or `x` is a number
 `≤ y`. -/
-theorem ofFloat_le_iff [LE α] [DecidableLE α] (isNaN : α → Bool) (x y : α) :
-    (SortOrder.ofFloat α isNaN).le x y = true ↔ isNaN y = true ∨ (isNaN x = false ∧ x ≤ y) := by
+theorem ofFloat_le_iff [LE α] [DecidableLE α] (isNaN : α → Bool)
+    (le_trans : ∀ {x y z : α}, x ≤ y → y ≤ z → x ≤ z)
+    (le_total : ∀ {x y : α}, isNaN x = false → isNaN y = false → x ≤ y ∨ y ≤ x) (x y : α) :
+    (SortOrder.ofFloat α isNaN le_trans le_total).le x y = true ↔ isNaN y = true ∨ (isNaN x = false ∧ x ≤ y) := by
   show (if isNaN x then isNaN y else isNaN y || decide (x ≤ y)) = true ↔ _
   cases isNaN x <;> cases isNaN y <;> simp
 
 /-- In NumPy's descending order on floats, `x` comes before `y` when `y` is NaN, or `x` is a number
 `≥ y`. -/
-theorem ofFloat_ge_iff [LE α] [DecidableLE α] (isNaN : α → Bool) (x y : α) :
-    (SortOrder.ofFloat α isNaN).ge x y = true ↔ isNaN y = true ∨ (isNaN x = false ∧ y ≤ x) := by
+theorem ofFloat_ge_iff [LE α] [DecidableLE α] (isNaN : α → Bool)
+    (le_trans : ∀ {x y z : α}, x ≤ y → y ≤ z → x ≤ z)
+    (le_total : ∀ {x y : α}, isNaN x = false → isNaN y = false → x ≤ y ∨ y ≤ x) (x y : α) :
+    (SortOrder.ofFloat α isNaN le_trans le_total).ge x y = true ↔ isNaN y = true ∨ (isNaN x = false ∧ y ≤ x) := by
   show (if isNaN x then isNaN y else isNaN y || decide (y ≤ x)) = true ↔ _
   cases isNaN x <;> cases isNaN y <;> simp
 
@@ -125,13 +129,13 @@ variable {i : List Nat}
 theorem lane_sortBy (hi : InBounds i (a.shape.eraseIdx axis)) :
     (a.sortBy le axis hax).lane axis i = (a.lane axis i).mergeSort le := by
   rw [sortBy_eq_sortByImpl]
-  exact lane_sortByImpl le a axis hax hi
+  exact lane_sortLanesImpl le false (by simp) a axis hax hi
 
 /-- Every lane of `argsortBy` is `argsortList` of the lane. -/
 theorem lane_argsortBy (hi : InBounds i (a.shape.eraseIdx axis)) :
     (a.argsortBy le axis hax).lane axis i = argsortList le (a.lane axis i) := by
   rw [argsortBy_eq_argsortByImpl]
-  exact lane_argsortByImpl le a axis hax hi
+  exact lane_argsortLanesImpl le false (by simp) a axis hax hi
 
 theorem getElem_sortBy (j : List Nat) (hj : InBounds j (a.sortBy le axis hax).shape) :
     (a.sortBy le axis hax)[j] =
@@ -258,8 +262,8 @@ theorem pairwise_lane_sort_float (a : NDArray Float) (axis : Nat)
       y.isNaN = true ∨ (x.isNaN = false ∧ if descending then y ≤ x else x ≤ y) := by
   refine (pairwise_lane_sort a axis hax descending hi).imp fun h => ?_
   cases descending
-  · exact (SortOrder.ofFloat_le_iff _ _ _).1 h
-  · exact (SortOrder.ofFloat_ge_iff _ _ _).1 h
+  · exact (SortOrder.ofFloat_le_iff _ Float.le_trans Float.le_total _ _).1 h
+  · exact (SortOrder.ofFloat_ge_iff _ Float.le_trans Float.le_total _ _).1 h
 
 /-- Every lane of `sort` of an array of `Float32`, ascending or descending, is sorted with the NaNs
 last: of two entries `x` before `y`, either `y` is NaN, or `x` is a number and `x ≤ y` (`y ≤ x` when
@@ -271,8 +275,8 @@ theorem pairwise_lane_sort_float32 (a : NDArray Float32) (axis : Nat)
       y.isNaN = true ∨ (x.isNaN = false ∧ if descending then y ≤ x else x ≤ y) := by
   refine (pairwise_lane_sort a axis hax descending hi).imp fun h => ?_
   cases descending
-  · exact (SortOrder.ofFloat_le_iff _ _ _).1 h
-  · exact (SortOrder.ofFloat_ge_iff _ _ _).1 h
+  · exact (SortOrder.ofFloat_le_iff _ Float32.le_trans Float32.le_total _ _).1 h
+  · exact (SortOrder.ofFloat_ge_iff _ Float32.le_trans Float32.le_total _ _).1 h
 
 theorem sort?_none (a : NDArray α) (descending stable : Bool) :
     a.sort? none descending stable = some (a.flatten.sort 0 (by simp [flatten, ndim]) descending) := by rfl

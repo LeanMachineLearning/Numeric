@@ -40,28 +40,32 @@ assume, as core's lemmas on `mergeSort`, that it is transitive and total:
   by `argsort`, that is, `sort a = take_along_axis a (argsort a)`;
 * `sublist_argsortList`: `argsort` is stable.
 
-`SortOrder α` gives NumPy's orders, ascending and descending, used by `sort` and `argsort`. For
-floats NaNs come last in both orders, as in NumPy. `LawfulSortOrder α` says that these orders are
-total preorders: it provides the hypotheses of the theorems on the order of the results
-(`pairwise_lane_sort`, `sublist_lane_argsort`). Its instances are the integer types, `Bool`, and the
-floats `Float` and `Float32` (`LawfulSortOrder.ofFloat`): core defines the comparisons of floats
-through a logical model, from which `Numeric.Properties.FloatOrder` proves that `≤` is transitive, and
-total on the numbers that are not NaN; with NaNs last, the orders are then total preorders. So
-sorting an array of floats sorts each lane, NaNs last, and `argsort` is stable.
+`SortOrder α` (`Numeric.NDArray.Sort.Defs`) gives NumPy's orders, ascending and descending, used
+by `sort` and `argsort`. For floats NaNs come last in both orders, as in NumPy. The orders are total
+preorders, a law of the class: core defines the comparisons of floats through a logical model, from
+which `Numeric.Properties.FloatOrder` proves that `≤` is transitive, and total on the numbers that are
+not NaN; with NaNs last, the orders are then total preorders (`SortOrder.ofFloat`). `LawfulSortOrder α`,
+which every `SortOrder` satisfies, names these laws in the theorems on the order of the results
+(`pairwise_lane_sort`, `sublist_lane_argsort`). So sorting an array of floats sorts each lane, NaNs
+last, and `argsort` is stable.
 
 The code does not build lists: `Storage.sortLanes` gathers the lanes one after the other in a
 work buffer, runs on each of them the merge sort of `List.mergeSort` (the same splits and merges,
 in place, with scratch space after the lanes: `Storage.sortSeg`), and scatters them back. Since
 it makes the same comparisons as `List.mergeSort`, it gives the same result for every comparison,
-transitive or not (`Storage.laneA_sortLanes`); `Storage.argsortLanes` sorts the positions of each
-lane in the same way (`Storage.laneA_argsortLanes`).
+transitive or not (`Storage.laneA_sortLanes`); `Storage.argsortLanes` sorts the entries of each lane
+together with their positions in the same way (`Storage.laneA_argsortLanes`). For a total preorder,
+which NumPy's orders are, the result of a stable sort is determined, and the kernels take shortcuts
+that give it: they skip the merges of runs already in order, leave a lane already in order as it is,
+and reverse a lane whose entries strictly decrease. Sorted, reversed and constant lanes then take a
+linear time.
 
-`mapLanes`, `sortBy` and `argsortBy` are specifications, which the kernel evaluates: each entry is
-read from the lane through it, sorted with `List.mergeSortFuel` (`argsortListFuel` for `argsortBy`).
-Their code is in the twins `mapLanesImpl`, `sortByImpl` and `argsortByImpl`, in
-`Numeric.NDArray.Sort.Impl`; the lanes are defined in `Numeric.NDArray.Sort.Defs`. `sort`,
-`argsort`, `sort?` and `argsort?` are compositions of them, exposed so that the kernel evaluates
-them too. -/
+`mapLanes`, `sortBy`, `argsortBy`, `sort` and `argsort` are specifications, which the kernel
+evaluates: each entry is read from the lane through it, sorted with `List.mergeSortFuel`
+(`argsortListFuel` for `argsortBy`). Their code is in the twins `mapLanesImpl`, `sortByImpl`,
+`argsortByImpl`, `sortImpl` and `argsortImpl`, in `Numeric.NDArray.Sort.Impl`; the lanes are defined in
+`Numeric.NDArray.Sort.Defs`. `sort?` and `argsort?` are compositions of them, exposed so that the
+kernel evaluates them too. -/
 
 public section
 
@@ -70,136 +74,6 @@ universe u v
 namespace Numeric
 
 open Shape
-
-/-! ### Sort orders -/
-
-/-- NumPy's sort orders on `α`, as Boolean comparisons: `le` for ascending sorts, `ge` for descending
-sorts. Elements that compare both ways keep their order in a stable sort. -/
-class SortOrder (α : Type u) where
-  /-- The comparison of ascending sorts. -/
-  le : α → α → Bool
-  /-- The comparison of descending sorts. -/
-  ge : α → α → Bool
-
-namespace SortOrder
-
-variable {α : Type u}
-
-/-- The comparison of an ascending or a descending sort. -/
-@[expose] def cmp [SortOrder α] (descending : Bool) : α → α → Bool := if descending then ge else le
-
-/-- The sort orders of a type with a decidable order `≤`. -/
-@[expose, reducible] def ofLE (α : Type u) [LE α] [DecidableLE α] : SortOrder α where
-  le x y := decide (x ≤ y)
-  ge x y := decide (y ≤ x)
-
-/-- NumPy's sort orders on floats: NaNs come last, in both orders. -/
-@[expose, reducible] def ofFloat (α : Type u) [LE α] [DecidableLE α] (isNaN : α → Bool) : SortOrder α where
-  le x y := if isNaN x then isNaN y else isNaN y || decide (x ≤ y)
-  ge x y := if isNaN x then isNaN y else isNaN y || decide (y ≤ x)
-
-end SortOrder
-
-instance : SortOrder Float := .ofFloat Float Float.isNaN
-instance : SortOrder Float32 := .ofFloat Float32 Float32.isNaN
-instance : SortOrder Nat := .ofLE Nat
-instance : SortOrder Int := .ofLE Int
-instance : SortOrder Int8 := .ofLE Int8
-instance : SortOrder Int16 := .ofLE Int16
-instance : SortOrder Int32 := .ofLE Int32
-instance : SortOrder Int64 := .ofLE Int64
-instance : SortOrder UInt8 := .ofLE UInt8
-instance : SortOrder UInt16 := .ofLE UInt16
-instance : SortOrder UInt32 := .ofLE UInt32
-instance : SortOrder UInt64 := .ofLE UInt64
-
-/-- `false` before `true`, as in NumPy. -/
-instance : SortOrder Bool where
-  le x y := !x || y
-  ge x y := x || !y
-
-/-- The sort orders of `α` are total preorders. These are the hypotheses of the theorems on the order
-of sorted arrays. -/
-class LawfulSortOrder (α : Type u) [SortOrder α] : Prop where
-  le_trans : ∀ a b c : α, SortOrder.le a b → SortOrder.le b c → SortOrder.le a c
-  le_total : ∀ a b : α, SortOrder.le a b || SortOrder.le b a
-  ge_trans : ∀ a b c : α, SortOrder.ge a b → SortOrder.ge b c → SortOrder.ge a c
-  ge_total : ∀ a b : α, SortOrder.ge a b || SortOrder.ge b a
-
-namespace LawfulSortOrder
-
-variable {α : Type u} [SortOrder α] [LawfulSortOrder α]
-
-/-- A decidable linear preorder gives lawful sort orders. -/
-theorem ofLE (α : Type u) [LE α] [DecidableLE α] [Std.IsLinearPreorder α] :
-    @LawfulSortOrder α (SortOrder.ofLE α) := by
-  letI := SortOrder.ofLE α
-  refine ⟨fun a b c hab hbc => ?_, fun a b => ?_, fun a b c hab hbc => ?_, fun a b => ?_⟩
-  · simp only [SortOrder.le, decide_eq_true_eq] at hab hbc ⊢
-    exact Std.le_trans hab hbc
-  · simp only [SortOrder.le, Bool.or_eq_true, decide_eq_true_eq]
-    exact Std.le_total
-  · simp only [SortOrder.ge, decide_eq_true_eq] at hab hbc ⊢
-    exact Std.le_trans hbc hab
-  · simp only [SortOrder.ge, Bool.or_eq_true, decide_eq_true_eq]
-    exact Std.le_total
-
-end LawfulSortOrder
-
-instance : LawfulSortOrder Nat := LawfulSortOrder.ofLE Nat
-instance : LawfulSortOrder Int := LawfulSortOrder.ofLE Int
-instance : LawfulSortOrder Int8 := LawfulSortOrder.ofLE Int8
-instance : LawfulSortOrder Int16 := LawfulSortOrder.ofLE Int16
-instance : LawfulSortOrder Int32 := LawfulSortOrder.ofLE Int32
-instance : LawfulSortOrder Int64 := LawfulSortOrder.ofLE Int64
-instance : LawfulSortOrder UInt8 := LawfulSortOrder.ofLE UInt8
-instance : LawfulSortOrder UInt16 := LawfulSortOrder.ofLE UInt16
-instance : LawfulSortOrder UInt32 := LawfulSortOrder.ofLE UInt32
-instance : LawfulSortOrder UInt64 := LawfulSortOrder.ofLE UInt64
-
-instance : LawfulSortOrder Bool where
-  le_trans := by decide
-  le_total := by decide
-  ge_trans := by decide
-  ge_total := by decide
-
-namespace LawfulSortOrder
-
-/-- NumPy's sort orders on floats (`SortOrder.ofFloat`: NaNs last) are total preorders when `≤` is
-transitive, and total on the numbers that are not NaN. -/
-theorem ofFloat (α : Type u) [LE α] [DecidableLE α] (isNaN : α → Bool)
-    (le_trans : ∀ {x y z : α}, x ≤ y → y ≤ z → x ≤ z)
-    (le_total : ∀ {x y : α}, isNaN x = false → isNaN y = false → x ≤ y ∨ y ≤ x) :
-    @LawfulSortOrder α (SortOrder.ofFloat α isNaN) := by
-  letI := SortOrder.ofFloat α isNaN
-  refine ⟨fun a b c hab hbc => ?_, fun a b => ?_, fun a b c hab hbc => ?_, fun a b => ?_⟩
-  · simp only [SortOrder.le] at hab hbc ⊢
-    cases ha : isNaN a <;> cases hb : isNaN b <;> cases hc : isNaN c <;>
-      simp_all only [↓reduceIte, Bool.false_or, decide_eq_true_eq, Bool.true_or, Bool.false_eq_true]
-    exact le_trans hab hbc
-  · simp only [SortOrder.le]
-    cases ha : isNaN a <;> cases hb : isNaN b <;> simp
-    exact le_total ha hb
-  · simp only [SortOrder.ge] at hab hbc ⊢
-    cases ha : isNaN a <;> cases hb : isNaN b <;> cases hc : isNaN c <;>
-      simp_all only [↓reduceIte, Bool.false_or, decide_eq_true_eq, Bool.true_or, Bool.false_eq_true]
-    exact le_trans hbc hab
-  · simp only [SortOrder.ge]
-    cases ha : isNaN a <;> cases hb : isNaN b <;> simp
-    exact (le_total ha hb).symm
-
-end LawfulSortOrder
-
-/-- The comparisons of `Float` are transitive, and total on the numbers that are not NaN
-(`Float.le_trans`, `Float.le_total`), so NumPy's sort orders, NaNs last, are total
-preorders. -/
-instance : LawfulSortOrder Float := LawfulSortOrder.ofFloat Float Float.isNaN Float.le_trans
-  Float.le_total
-
-/-- The comparisons of `Float32` are transitive, and total on the numbers that are not NaN, so
-NumPy's sort orders, NaNs last, are total preorders. -/
-instance : LawfulSortOrder Float32 := LawfulSortOrder.ofFloat Float32 Float32.isNaN Float32.le_trans
-  Float32.le_total
 
 theorem inBounds_take_drop_eraseIdx {s : Shape} {axis : Nat} (hax : axis < s.length) {i : List Nat}
     (hi : InBounds i (s.eraseIdx axis)) :
@@ -279,28 +153,34 @@ is the specification; the code is `sortByImpl` (`sortBy_eq_sortByImpl`). -/
       rw [List.mergeSortFuel_eq_mergeSort le _ _ (Nat.le_refl _), List.length_mergeSort]
       exact getD_lt_length_lane a hax hj)
 
-/-- Every lane of `sortByImpl` is the sorted lane. -/
-theorem lane_sortByImpl (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
-    {i : List Nat} (hi : InBounds i (a.shape.eraseIdx axis)) :
-    (a.sortByImpl le axis hax).lane axis i = (a.lane axis i).mergeSort le := by
+/-- Every lane of `sortLanesImpl` is the sorted lane. -/
+theorem lane_sortLanesImpl (le : α → α → Bool) (lawful : Bool)
+    (hlaw : lawful = true → Storage.IsTotalPreorder le) (a : NDArray α) (axis : Nat)
+    (hax : axis < a.ndim) {i : List Nat} (hi : InBounds i (a.shape.eraseIdx axis)) :
+    (a.sortLanesImpl le lawful axis hax).lane axis i = (a.lane axis i).mergeSort le := by
   have hb := inBounds_take_drop_eraseIdx hax hi
-  rw [lane_eq_laneA (a.sortByImpl le axis hax) hax hi, lane_eq_laneA a hax hi]
-  exact Storage.laneA_sortLanes le _ _ _ a.buf _ (flatIndex_lt hb.1) (flatIndex_lt hb.2)
+  rw [lane_eq_laneA (a.sortLanesImpl le lawful axis hax) hax hi, lane_eq_laneA a hax hi]
+  exact Storage.laneA_sortLanes le lawful hlaw _ _ _ a.buf _ (flatIndex_lt hb.1) (flatIndex_lt hb.2)
+
+/-- `sortLanesImpl` computes `sortBy`. -/
+theorem sortLanesImpl_eq (le : α → α → Bool) (lawful : Bool)
+    (hlaw : lawful = true → Storage.IsTotalPreorder le) (a : NDArray α) (axis : Nat)
+    (hax : axis < a.ndim) : a.sortLanesImpl le lawful axis hax = a.sortBy le axis hax := by
+  apply NDArray.ext (by rw [sortBy, sortLanesImpl, shape_ofFn])
+  intro j hj _
+  have hj' : InBounds j a.shape := hj
+  simp only [sortBy, getElem_ofFn]
+  rw [getElem_congr (eraseIdx_insertIdx_getD hax hj').symm,
+    ← getElem_lane (a.sortLanesImpl le lawful axis hax) axis (hj'.eraseIdx axis)]
+  · simp only [lane_sortLanesImpl le lawful hlaw a axis hax (hj'.eraseIdx axis),
+      List.mergeSortFuel_eq_mergeSort le _ _ (Nat.le_refl _)]
+  · rw [length_lane (a.sortLanesImpl le lawful axis hax) axis (hj'.eraseIdx axis)]
+    exact getD_lt_of_inBounds hax hj'
 
 /-- The code of `sortBy` computes `sortBy`. -/
 @[csimp] theorem sortBy_eq_sortByImpl : @sortBy = @sortByImpl := by
   funext α _ le a axis hax
-  apply NDArray.ext (by rw [sortBy, sortByImpl, shape_ofFn])
-  intro j hj _
-  have hj' : InBounds j a.shape := hj
-  have hlen : j.getD axis 0 < (a.lane axis (j.eraseIdx axis)).length := getD_lt_length_lane a hax hj'
-  simp only [sortBy, getElem_ofFn]
-  rw [getElem_congr (eraseIdx_insertIdx_getD hax hj').symm,
-    ← getElem_lane (a.sortByImpl le axis hax) axis (hj'.eraseIdx axis)]
-  · simp only [lane_sortByImpl le a axis hax (hj'.eraseIdx axis),
-      List.mergeSortFuel_eq_mergeSort le _ _ (Nat.le_refl _)]
-  · rw [length_lane (a.sortByImpl le axis hax) axis (hj'.eraseIdx axis)]
-    exact getD_lt_of_inBounds hax hj'
+  exact (sortLanesImpl_eq le false (by simp) a axis hax).symm
 
 /-- The positions of the entries of every lane of `a` along `axis`, in the order in which a stable
 sort by `le` puts them: the entry at `j` is the entry at position `j[axis]` of `argsortList le` of the
@@ -313,26 +193,35 @@ is the specification; the code is `argsortByImpl` (`argsortBy_eq_argsortByImpl`)
       rw [argsortListFuel_eq, length_argsortList]
       exact getD_lt_length_lane a hax hj)
 
-/-- Every lane of `argsortByImpl` is `argsortList` of the lane. -/
-theorem lane_argsortByImpl (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
-    {i : List Nat} (hi : InBounds i (a.shape.eraseIdx axis)) :
-    (a.argsortByImpl le axis hax).lane axis i = argsortList le (a.lane axis i) := by
+/-- Every lane of `argsortLanesImpl` is `argsortList` of the lane. -/
+theorem lane_argsortLanesImpl (le : α → α → Bool) (lawful : Bool)
+    (hlaw : lawful = true → Storage.IsTotalPreorder le) (a : NDArray α) (axis : Nat)
+    (hax : axis < a.ndim) {i : List Nat} (hi : InBounds i (a.shape.eraseIdx axis)) :
+    (a.argsortLanesImpl le lawful axis hax).lane axis i = argsortList le (a.lane axis i) := by
   have hb := inBounds_take_drop_eraseIdx hax hi
-  rw [lane_eq_laneA (a.argsortByImpl le axis hax) hax hi, lane_eq_laneA a hax hi]
-  exact Storage.laneA_argsortLanes le _ _ _ a.buf _ (flatIndex_lt hb.1) (flatIndex_lt hb.2)
+  rw [lane_eq_laneA (a.argsortLanesImpl le lawful axis hax) hax hi, lane_eq_laneA a hax hi]
+  exact Storage.laneA_argsortLanes le lawful hlaw _ _ _ a.buf _ (flatIndex_lt hb.1)
+    (flatIndex_lt hb.2)
 
-/-- The code of `argsortBy` computes `argsortBy`. -/
-@[csimp] theorem argsortBy_eq_argsortByImpl : @argsortBy = @argsortByImpl := by
-  funext α _ le a axis hax
-  apply NDArray.ext (by rw [argsortBy, argsortByImpl, shape_ofFn])
+/-- `argsortLanesImpl` computes `argsortBy`. -/
+theorem argsortLanesImpl_eq (le : α → α → Bool) (lawful : Bool)
+    (hlaw : lawful = true → Storage.IsTotalPreorder le) (a : NDArray α) (axis : Nat)
+    (hax : axis < a.ndim) : a.argsortLanesImpl le lawful axis hax = a.argsortBy le axis hax := by
+  apply NDArray.ext (by rw [argsortBy, argsortLanesImpl, shape_ofFn])
   intro j hj _
   have hj' : InBounds j a.shape := hj
   simp only [argsortBy, getElem_ofFn]
   rw [getElem_congr (eraseIdx_insertIdx_getD hax hj').symm,
-    ← getElem_lane (a.argsortByImpl le axis hax) axis (hj'.eraseIdx axis)]
-  · simp only [lane_argsortByImpl le a axis hax (hj'.eraseIdx axis), argsortListFuel_eq]
-  · rw [length_lane (a.argsortByImpl le axis hax) axis (hj'.eraseIdx axis)]
+    ← getElem_lane (a.argsortLanesImpl le lawful axis hax) axis (hj'.eraseIdx axis)]
+  · simp only [lane_argsortLanesImpl le lawful hlaw a axis hax (hj'.eraseIdx axis),
+      argsortListFuel_eq]
+  · rw [length_lane (a.argsortLanesImpl le lawful axis hax) axis (hj'.eraseIdx axis)]
     exact getD_lt_of_inBounds hax hj'
+
+/-- The code of `argsortBy` computes `argsortBy`. -/
+@[csimp] theorem argsortBy_eq_argsortByImpl : @argsortBy = @argsortByImpl := by
+  funext α _ le a axis hax
+  exact (argsortLanesImpl_eq le false (by simp) a axis hax).symm
 
 end NDArray
 
@@ -344,18 +233,32 @@ variable {α : Type u} [Storage α] [SortOrder α]
 
 /-- Sorts every lane of `a` along `axis`, in NumPy's ascending order, or descending order if
 `descending`. The sort is stable: entries that compare as equal keep their order, also in
-descending sorts, as in NumPy. For floats, NaNs come last in both orders. -/
-@[expose, specialize]
-def sort (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) (descending : Bool := false) :
-    NDArray α :=
+descending sorts, as in NumPy. For floats, NaNs come last in both orders. This is the specification;
+the code is `sortImpl`, which skips the merges of runs already in order (`sort_eq_sortImpl`). -/
+@[expose] noncomputable def sort (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
+    (descending : Bool := false) : NDArray α :=
   if descending then a.sortBy SortOrder.ge axis hax else a.sortBy SortOrder.le axis hax
 
+/-- The code of `sort` computes `sort`. -/
+@[csimp] theorem sort_eq_sortImpl : @sort = @sortImpl := by
+  funext α _ _ a axis hax descending
+  cases descending
+  · exact (sortLanesImpl_eq _ true (fun _ => SortOrder.isTotalPreorder_le) a axis hax).symm
+  · exact (sortLanesImpl_eq _ true (fun _ => SortOrder.isTotalPreorder_ge) a axis hax).symm
+
 /-- The positions of the entries of every lane of `a` along `axis` in the order of `sort`, as NumPy's
-`argsort` (whose result has the data type `int64`). -/
-@[expose, specialize]
-def argsort (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) (descending : Bool := false) :
-    NDArray Nat :=
+`argsort` (whose result has the data type `int64`). This is the specification; the code is
+`argsortImpl` (`argsort_eq_argsortImpl`). -/
+@[expose] noncomputable def argsort (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
+    (descending : Bool := false) : NDArray Nat :=
   if descending then a.argsortBy SortOrder.ge axis hax else a.argsortBy SortOrder.le axis hax
+
+/-- The code of `argsort` computes `argsort`. -/
+@[csimp] theorem argsort_eq_argsortImpl : @argsort = @argsortImpl := by
+  funext α _ _ a axis hax descending
+  cases descending
+  · exact (argsortLanesImpl_eq _ true (fun _ => SortOrder.isTotalPreorder_le) a axis hax).symm
+  · exact (argsortLanesImpl_eq _ true (fun _ => SortOrder.isTotalPreorder_ge) a axis hax).symm
 
 /-- `sort` as in NumPy: along `axis`, possibly negative, or of the flattened array if `axis` is
 `none`. Returns `none` for an axis out of range, in particular for 0-dimensional arrays. The sort is

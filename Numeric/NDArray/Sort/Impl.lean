@@ -11,12 +11,13 @@ public import Numeric.NDArray.Sort.Defs
 /-!
 # The code of the sorts
 
-`mapLanesImpl`, `sortByImpl` and `argsortByImpl` compute `NDArray.mapLanes`, `NDArray.sortBy` and
-`NDArray.argsortBy` (`Numeric.NDArray.Sort`, where the `@[csimp]` theorems
-`mapLanes_eq_mapLanesImpl`, `sortBy_eq_sortByImpl` and `argsortBy_eq_argsortByImpl` substitute
-them). `mapLanesImpl` computes each lane once. `sortByImpl` and `argsortByImpl` do not build
-lists: `Storage.sortLanes` and `Storage.argsortLanes` (`Numeric.Storage.Sort`) run the merge sort of
-`List.mergeSort` on the lanes of the buffer.
+`mapLanesImpl`, `sortByImpl`, `argsortByImpl`, `sortImpl` and `argsortImpl` compute
+`NDArray.mapLanes`, `NDArray.sortBy`, `NDArray.argsortBy`, `NDArray.sort` and `NDArray.argsort`
+(`Numeric.NDArray.Sort`, where the `@[csimp]` theorems substitute them). `mapLanesImpl` computes each
+lane once. The sorts do not build lists: `Storage.sortLanes` and `Storage.argsortLanes`
+(`Numeric.Storage.Sort`) run the merge sort of `List.mergeSort` on the lanes of the buffer
+(`sortLanesImpl`, `argsortLanesImpl`). NumPy's orders are total preorders (`SortOrder`), so
+`sortImpl` and `argsortImpl` skip the merges of runs already in order.
 -/
 
 public section
@@ -52,23 +53,53 @@ def mapLanesImpl (f : List α → List β) (hf : ∀ l, (f l).length = l.length)
         unflattenIndex_flatIndex (hj.eraseIdx axis)]
       exact getD_lt_length_lane a hax hj)
 
-/-- `sortBy` on buffers: `Storage.sortLanes` runs the merge sort of `List.mergeSort` on every lane. -/
+/-- Sorts every lane of `a` along `axis` on buffers: `Storage.sortLanes` runs the merge sort of
+`List.mergeSort` on every lane, skipping the merges of runs already in order when `lawful`. -/
 @[specialize]
-def sortByImpl (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) : NDArray α :=
+def sortLanesImpl (le : α → α → Bool) (lawful : Bool) (a : NDArray α) (axis : Nat)
+    (hax : axis < a.ndim) : NDArray α :=
   have h := size_eq_lanes (s := a.shape) hax
-  ⟨a.shape, Storage.sortLanes le (Shape.size (a.shape.take axis)) (a.shape.getD axis 0)
+  ⟨a.shape, Storage.sortLanes le lawful (Shape.size (a.shape.take axis)) (a.shape.getD axis 0)
       (Shape.size (a.shape.drop (axis + 1))) a.buf (by rw [a.size_buf, h]),
     by rw [Storage.size_sortLanes, a.size_buf]⟩
+
+/-- The positions of the entries of every lane of `a` along `axis`, sorted on buffers by
+`Storage.argsortLanes`, skipping the merges of runs already in order when `lawful`. -/
+@[specialize]
+def argsortLanesImpl (le : α → α → Bool) (lawful : Bool) (a : NDArray α) (axis : Nat)
+    (hax : axis < a.ndim) : NDArray Nat :=
+  have h := size_eq_lanes (s := a.shape) hax
+  ⟨a.shape, Storage.argsortLanes le lawful (Shape.size (a.shape.take axis)) (a.shape.getD axis 0)
+      (Shape.size (a.shape.drop (axis + 1))) a.buf (by rw [a.size_buf, h]),
+    by rw [Storage.size_argsortLanes, a.size_buf]⟩
+
+/-- `sortBy` on buffers: `Storage.sortLanes` runs the merge sort of `List.mergeSort` on every lane,
+with every merge, since `le` may be any comparison. -/
+@[specialize]
+def sortByImpl (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) : NDArray α :=
+  sortLanesImpl le false a axis hax
 
 /-- `argsortBy` on buffers: `Storage.argsortLanes` sorts the positions of every lane with the merge
 sort of `List.mergeSort`. -/
 @[specialize]
 def argsortByImpl (le : α → α → Bool) (a : NDArray α) (axis : Nat) (hax : axis < a.ndim) :
     NDArray Nat :=
-  have h := size_eq_lanes (s := a.shape) hax
-  ⟨a.shape, Storage.argsortLanes le (Shape.size (a.shape.take axis)) (a.shape.getD axis 0)
-      (Shape.size (a.shape.drop (axis + 1))) a.buf (by rw [a.size_buf, h]),
-    by rw [Storage.size_argsortLanes, a.size_buf]⟩
+  argsortLanesImpl le false a axis hax
+
+/-- `sort` on buffers: NumPy's orders are total preorders, so the merges of runs already in order
+are skipped, and sorted lanes take a linear time. -/
+@[specialize]
+def sortImpl [SortOrder α] (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
+    (descending : Bool := false) : NDArray α :=
+  if descending then sortLanesImpl SortOrder.ge true a axis hax
+  else sortLanesImpl SortOrder.le true a axis hax
+
+/-- `argsort` on buffers, skipping the merges of runs already in order, as `sortImpl`. -/
+@[specialize]
+def argsortImpl [SortOrder α] (a : NDArray α) (axis : Nat) (hax : axis < a.ndim)
+    (descending : Bool := false) : NDArray Nat :=
+  if descending then argsortLanesImpl SortOrder.ge true a axis hax
+  else argsortLanesImpl SortOrder.le true a axis hax
 
 end NDArray
 
