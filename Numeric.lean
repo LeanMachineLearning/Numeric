@@ -38,7 +38,9 @@ public import Numeric.NDArray.Scan
 public import Numeric.NDArray.Statistics
 public import Numeric.Scalar.Complex
 public import Numeric.Scalar.Float
+public import Numeric.Scalar.Float.Impl
 public import Numeric.Scalar.Ops
+public import Numeric.Scalar.Ops.Impl
 public import Numeric.NDArray.Join
 public import Numeric.NDArray.Sort
 public import Numeric.NDArray.Search
