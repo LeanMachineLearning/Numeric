@@ -6,6 +6,7 @@ Authors: Remy Degenne
 module
 
 public import Numeric.Scalar.Float
+public import Numeric.Scalar.Ops.Impl
 
 /-!
 # Elementwise functions on scalars
@@ -26,7 +27,9 @@ with instances for the element types where NumPy defines them.
 
 The functions whose NumPy definition only uses comparisons are defined once for all types, in the
 namespace `Scalar`: `Scalar.maximum`, `Scalar.minimum`, `Scalar.sign` and `Scalar.clip`. They test
-for NaN with `!(x == x)`, which holds exactly for NaN floats and never for integers.
+for NaN with `!(x == x)`, which holds exactly for NaN floats and never for integers. `sign` and
+`clip` are specifications, whose code `signImpl` and `clipImpl` (`Numeric.Scalar.Ops.Impl`) selects
+without branches.
 -/
 
 @[expose] public section
@@ -155,16 +158,26 @@ def minimum [LT α] [DecidableLT α] [BEq α] (a b : α) : α :=
   if decide (a < b) || !(a == a) then a else b
 
 /-- NumPy's `sign`: `1` for positive numbers, `-1` for negative ones, `0` for zeros (`sign (-0.0)`
-is `0.0`), NaN for NaN. -/
-def sign [LT α] [DecidableLT α] [BEq α] [OfNat α 0] [OfNat α 1] [Neg α] (x : α) : α :=
+is `0.0`), NaN for NaN. This is the specification; the code is `signImpl` (`sign_eq_signImpl`). -/
+noncomputable def sign [LT α] [DecidableLT α] [BEq α] [OfNat α 0] [OfNat α 1] [Neg α] (x : α) : α :=
   if 0 < x then 1 else if x < 0 then -1 else if x == 0 then 0 else x
+
+/-- The code of `sign` computes `sign`. -/
+@[csimp] theorem sign_eq_signImpl : @sign = @signImpl := by
+  funext α _ _ _ _ _ _ x
+  rfl
 
 /-- The array API's `clip`: `lo` if `x < lo`, otherwise `hi` if `x > hi`, otherwise `x`; NaN if `x`,
 `lo` or `hi` is NaN. When `lo > hi` the result is `hi`. On ties, `x` stays: `clip (-0.0) 0.0 1.0` is
-`-0.0`. -/
-def clip [LE α] [DecidableLE α] [BEq α] (x lo hi : α) : α :=
+`-0.0`. This is the specification; the code is `clipImpl` (`clip_eq_clipImpl`). -/
+noncomputable def clip [LE α] [DecidableLE α] [BEq α] (x lo hi : α) : α :=
   let m := if decide (lo ≤ x) || !(x == x) then x else lo
   if decide (m ≤ hi) || !(m == m) then m else hi
+
+/-- The code of `clip` computes `clip`. -/
+@[csimp] theorem clip_eq_clipImpl : @clip = @clipImpl := by
+  funext α _ _ _ x lo hi
+  rfl
 
 /-- `a ^ n` by repeated squaring. -/
 def powNat [Mul α] [OfNat α 1] (a : α) (n : Nat) : α :=
@@ -264,6 +277,61 @@ instance : ShiftOps UInt8 := .ofInt 8
 instance : ShiftOps UInt16 := .ofInt 16
 instance : ShiftOps UInt32 := .ofInt 32
 instance : ShiftOps UInt64 := .ofInt 64
+
+/-- The code of `Float.floorDivide` computes `Float.floorDivide`. -/
+@[csimp] theorem Float.floorDivide_eq_floorDivideImpl :
+    @Float.floorDivide = @Float.floorDivideImpl := by
+  funext a b
+  simp only [Float.floorDivide, Float.divmod, Float.floorDivideImpl]
+  by_cases hb : (b == 0) = true
+  · simp only [hb, ↓reduceIte]
+  · simp only [hb, Bool.false_eq_true, ↓reduceIte]
+    by_cases hm : (Float.fmod a b == 0) = true
+    · simp [hm]
+    · by_cases hs : (decide (b < 0) != decide (Float.fmod a b < 0)) = true
+      · simp only [hm, hs, Bool.not_false, Bool.and_self, ↓reduceIte]
+      · simp only [hm, hs, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+
+/-- The code of `Float.remainder` computes `Float.remainder`. -/
+@[csimp] theorem Float.remainder_eq_remainderImpl : @Float.remainder = @Float.remainderImpl := by
+  funext a b
+  simp only [Float.remainder, Float.divmod, Float.remainderImpl]
+  by_cases hb : (b == 0) = true
+  · simp only [hb, ↓reduceIte]
+  · simp only [hb, Bool.false_eq_true, ↓reduceIte]
+    by_cases hm : (Float.fmod a b == 0) = true
+    · simp [hm]
+    · by_cases hs : (decide (b < 0) != decide (Float.fmod a b < 0)) = true
+      · simp only [hm, hs, Bool.not_false, ↓reduceIte]
+      · simp only [hm, hs, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+
+/-- The code of `Float32.floorDivide` computes `Float32.floorDivide`. -/
+@[csimp] theorem Float32.floorDivide_eq_floorDivideImpl :
+    @Float32.floorDivide = @Float32.floorDivideImpl := by
+  funext a b
+  simp only [Float32.floorDivide, Float32.divmod, Float32.floorDivideImpl]
+  by_cases hb : (b == 0) = true
+  · simp only [hb, ↓reduceIte]
+  · simp only [hb, Bool.false_eq_true, ↓reduceIte]
+    by_cases hm : (Float32.fmod a b == 0) = true
+    · simp [hm]
+    · by_cases hs : (decide (b < 0) != decide (Float32.fmod a b < 0)) = true
+      · simp only [hm, hs, Bool.not_false, Bool.and_self, ↓reduceIte]
+      · simp only [hm, hs, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+
+/-- The code of `Float32.remainder` computes `Float32.remainder`. -/
+@[csimp] theorem Float32.remainder_eq_remainderImpl :
+    @Float32.remainder = @Float32.remainderImpl := by
+  funext a b
+  simp only [Float32.remainder, Float32.divmod, Float32.remainderImpl]
+  by_cases hb : (b == 0) = true
+  · simp only [hb, ↓reduceIte]
+  · simp only [hb, Bool.false_eq_true, ↓reduceIte]
+    by_cases hm : (Float32.fmod a b == 0) = true
+    · simp [hm]
+    · by_cases hs : (decide (b < 0) != decide (Float32.fmod a b < 0)) = true
+      · simp only [hm, hs, Bool.not_false, ↓reduceIte]
+      · simp only [hm, hs, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
 
 /-- The C library's functions on `Float`, completed by `Numeric.Float`. -/
 instance : FloatOps Float where

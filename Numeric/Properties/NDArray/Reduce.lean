@@ -224,6 +224,52 @@ theorem getElem_reduceRunsBlock (f : α → β) {B : Option Nat}
   simp only [hrun]
   rw [rangeList_eq_toList_fiber_block f a m hm keepdims hb h1 j (by simpa using hj)]
 
+/-- `reduceFoldFirstUntilImpl` folds each fiber from its first entry, as `reduceFoldFirst`, when
+`f acc x = acc` for the entries `x` with `skip acc x`, and for every entry once `stop acc`. -/
+theorem reduceFoldFirstUntilImpl_eq (f : α → α → α) (skip : α → α → Bool) (stop : α → Bool)
+    (hskip : ∀ acc x, skip acc x = true → f acc x = acc)
+    (hstop : ∀ acc x, stop acc = true → f acc x = acc) (init : α) (a : NDArray α) (m : List Bool)
+    (hm : m.length = a.ndim) (keepdims : Bool) :
+    a.reduceFoldFirstUntilImpl f skip stop init m hm keepdims =
+      a.reduce (·.foldFirst f init) m hm keepdims := by
+  unfold reduceFoldFirstUntilImpl
+  split
+  · rename_i h
+    rw [reduce_eq_reduceImpl]
+    unfold reduceImpl
+    simp only [h, ↓reduceIte]
+    congr 1
+    rw [Storage.foldFirstUntilRange_eq f skip stop hskip hstop, foldFirst_eq_foldFirstList]
+    congr 1
+    apply List.ext_getElem (by simp [toList, toArray, Storage.size_eq])
+    intro i h₁ h₂
+    simp [toList, toArray]
+  · dsimp only
+    split
+    · rename_i hb
+      split
+      · rename_i h1
+        apply NDArray.ext (by simp [reduce])
+        intro j hj₁ hj₂
+        have hj : InBounds j (reduceShape m a.shape keepdims) := hj₁
+        have hlt := flatIndex_lt_block hm hb hj
+        rw [h1.1, Nat.mul_one] at hlt
+        have hle := Nat.mul_add_le_mul_of_lt (n := blockMid a.shape (maskBlock m).1 (maskBlock m).2)
+          hlt
+        rw [getElem_reduce, getElem_eq_toArray]
+        simp only [toArray, Storage.toArray_ofFn, Array.getElem_ofFn]
+        rw [Storage.foldFirstUntilRange_eq f skip stop hskip hstop, foldFirst_eq_foldFirstList,
+          ← List.map_id (a.fiber _ _ _ _).toList,
+          ← rangeList_eq_toList_fiber_block id a m hm keepdims hb h1.1 j hj (by
+            rw [a.size_buf, size_eq_block a.shape _ _, h1.1, Nat.mul_one]
+            exact hle)]
+        congr 1
+        apply List.ext_getElem (by simp)
+        intro i h₁ h₂
+        simp
+      · exact reduceFoldFirstImpl_eq f init a m hm keepdims
+    · exact reduceFoldFirstImpl_eq f init a m hm keepdims
+
 /-- `reduceRuns` sums each fiber in NumPy's order. -/
 theorem reduceRuns_eq (f : α → β) {B : Option Nat} (hB : B ≠ some 0) (a : NDArray α)
     (m : List Bool) (hm : m.length = a.ndim) (keepdims : Bool) :

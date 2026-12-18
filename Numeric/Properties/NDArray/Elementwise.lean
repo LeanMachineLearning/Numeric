@@ -52,6 +52,12 @@ variable {α : Type u} {β : Type v} {γ : Type w} {δ : Type x} [Storage α] [S
           (broadcastsTo_of_broadcastShapes3 h).2.2 (by simpa using hj))) :=
   getElem_ofFn ..
 
+/-- `zipWith3Same` is `zipWith3`: it only writes in place in its code. -/
+theorem zipWith3Same_eq (f : α → α → α → α) (a b c : NDArray α) (r : Shape)
+    (h : broadcastShapes3 a.shape b.shape c.shape = some r) :
+    zipWith3Same f a b c r h = zipWith3 f a b c r h := by
+  rfl
+
 theorem zipWith3!_eq (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ)
     {r : Shape} (h : broadcastShapes3 a.shape b.shape c.shape = some r) :
     zipWith3! f a b c = zipWith3 f a b c r h := by
@@ -1052,8 +1058,9 @@ section
 variable [LE α] [DecidableLE α] [BEq α]
 
 theorem shape_clip {x lo hi : NDArray α} {r : Shape}
-    (h : broadcastShapes3 x.shape lo.shape hi.shape = some r) : (clip x lo hi).shape = r :=
-  shape_zipWith3! _ x lo hi h
+    (h : broadcastShapes3 x.shape lo.shape hi.shape = some r) : (clip x lo hi).shape = r := by
+  rw [clip, zipWith3Same!_eq]
+  exact shape_zipWith3! _ x lo hi h
 
 theorem getElem_clip {x lo hi : NDArray α} {r : Shape}
     (h : broadcastShapes3 x.shape lo.shape hi.shape = some r) (j : List Nat)
@@ -1065,8 +1072,9 @@ theorem getElem_clip {x lo hi : NDArray α} {r : Shape}
         (lo[broadcastIndex lo.shape j]'(inBounds_broadcastIndex
           (broadcastsTo_of_broadcastShapes3 h).2.1 (shape_clip h ▸ hj)))
         (hi[broadcastIndex hi.shape j]'(inBounds_broadcastIndex
-          (broadcastsTo_of_broadcastShapes3 h).2.2 (shape_clip h ▸ hj))) :=
-  getElem_zipWith3! _ x lo hi h j hj
+          (broadcastsTo_of_broadcastShapes3 h).2.2 (shape_clip h ▸ hj))) := by
+  simp only [clip, zipWith3Same!_eq] at hj ⊢
+  exact getElem_zipWith3! _ x lo hi h j hj
 
 end
 

@@ -24,6 +24,14 @@ that specify them. Their properties are in `Numeric.Properties.Storage.Reduce`.
 * `Storage.scanBlock` scans the columns of the blocks of rows of a buffer in place, keeping the
   running value in a register along a contiguous axis (`Storage.scanLoop`).
 * `Storage.argRange` gives the position of the best entry of a range of a buffer, by `argBestList`.
+* `Storage.foldFirstUntilRange` folds a range of a buffer from its first entry, by
+  `foldFirstList`, skipping the runs of entries that leave the running value unchanged and stopping
+  once no entry can change it.
+
+The scans of `argRange` and `foldFirstUntilRange` look for the next entry that changes the result,
+four entries at a time (`Storage.skipRun`): the tests do not depend on each other, so that the scan
+is not slowed down by the latency of the comparisons, and the running value is only updated when an
+entry changes it.
 -/
 
 public section
@@ -305,9 +313,144 @@ theorem size_scanBlock (f : α → α → α) (outer L inner tStart : Nat) (ht :
   unfold scanBlock
   exact Subtype.property (p := fun c => size c = outer * L * inner) _
 
+/-! ### Runs of entries -/
+
+/-- The first position from `p` on, below `pEnd`, of an entry of `b` that `skip` rejects, or `pEnd`
+if `skip` accepts all of them, testing one entry at a time (`skipRun1_spec`). -/
+@[specialize] def skipRun1 (skip : α → Bool) (b : Buf α) (pEnd : USize) (hEnd : pEnd.toNat ≤ size b)
+    (p : USize) : USize :=
+  if h : p < pEnd then
+    have hp : p.toNat < pEnd.toNat := USize.lt_iff_toNat_lt.1 h
+    if skip (uget b p (by lia)) then skipRun1 skip b pEnd hEnd (p + 1) else p
+  else p
+termination_by pEnd.toNat - p.toNat
+decreasing_by
+  rw [USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
+  lia
+
+theorem skipRun1_bounds (skip : α → Bool) (b : Buf α) (pEnd : USize) (hEnd : pEnd.toNat ≤ size b) :
+    ∀ (k : Nat) (p : USize), p.toNat + k = pEnd.toNat →
+      p.toNat ≤ (skipRun1 skip b pEnd hEnd p).toNat ∧
+        (skipRun1 skip b pEnd hEnd p).toNat ≤ pEnd.toNat
+  | 0, p, hk => by
+    rw [skipRun1]
+    have h : ¬ p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    simp only [h, ↓reduceDIte]
+    lia
+  | k + 1, p, hk => by
+    rw [skipRun1]
+    have h : p < pEnd := by rw [USize.lt_iff_toNat_lt]; lia
+    have hp1 : (p + 1).toNat = p.toNat + 1 :=
+      USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)
+    simp only [h, ↓reduceDIte]
+    split
+    · have := skipRun1_bounds skip b pEnd hEnd k (p + 1) (by lia)
+      lia
+    · lia
+
+/-- The first position from `p` on, below `pEnd`, of an entry of `b` that `skip` rejects, or `pEnd`
+if `skip` accepts all of them (`skipRun_spec`): while four entries remain, the four tests are
+computed together, without branches between them (`strictAnd`), then `skipRun1` finds the position
+in the last group. -/
+@[specialize] def skipRun (skip : α → Bool) (b : Buf α) (pEnd : USize) (hEnd : pEnd.toNat ≤ size b)
+    (p : USize) (hp : p.toNat ≤ pEnd.toNat) : USize :=
+  if h : 4 ≤ pEnd - p then
+    have h4 : p.toNat + 4 ≤ pEnd.toNat := by
+      have h' := USize.le_iff_toNat_le.1 h
+      rw [USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.2 hp)] at h'
+      simp only [USize.reduceToNat] at h'
+      lia
+    have := pEnd.toNat_lt_size
+    have e : ∀ k : USize, k.toNat ≤ 4 → (p + k).toNat = p.toNat + k.toNat := fun k hk => by
+      rw [USize.toNat_add_of_lt (by lia)]
+    if strictAnd
+        (strictAnd (skip (uget b p (by lia)))
+          (skip (uget b (p + 1) (by rw [e 1 (by simp)]; simp only [USize.reduceToNat]; lia))))
+        (strictAnd (skip (uget b (p + 2) (by rw [e 2 (by simp)]; simp only [USize.reduceToNat]; lia)))
+          (skip (uget b (p + 3) (by rw [e 3 (by simp)]; simp only [USize.reduceToNat]; lia)))) then
+      skipRun skip b pEnd hEnd (p + 4) (by rw [e 4 (by simp)]; simp only [USize.reduceToNat]; lia)
+    else skipRun1 skip b pEnd hEnd p
+  else skipRun1 skip b pEnd hEnd p
+termination_by pEnd.toNat - p.toNat
+decreasing_by
+  have := pEnd.toNat_lt_size
+  rw [USize.toNat_add_of_lt (by simp only [USize.reduceToNat]; lia)]
+  simp only [USize.reduceToNat]
+  lia
+
+theorem skipRun_bounds (skip : α → Bool) (b : Buf α) (pEnd : USize) (hEnd : pEnd.toNat ≤ size b) :
+    ∀ (k : Nat) (p : USize) (hp : p.toNat ≤ pEnd.toNat), p.toNat + k = pEnd.toNat →
+      p.toNat ≤ (skipRun skip b pEnd hEnd p hp).toNat ∧
+        (skipRun skip b pEnd hEnd p hp).toNat ≤ pEnd.toNat := by
+  intro k
+  induction k using Nat.strongRecOn with
+  | _ k ih =>
+    intro p hp hk
+    rw [skipRun]
+    split
+    · rename_i h
+      have h' := USize.le_iff_toNat_le.1 h
+      rw [USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.2 hp)] at h'
+      simp only [USize.reduceToNat] at h'
+      have hs := pEnd.toNat_lt_size
+      have e4 : (p + 4).toNat = p.toNat + 4 := by
+        rw [USize.toNat_add_of_lt (by simp only [USize.reduceToNat]; lia)]
+        simp only [USize.reduceToNat]
+      dsimp only
+      split
+      · have := ih (k - 4) (by lia) (p + 4) (by rw [e4]; lia) (by rw [e4]; lia)
+        lia
+      · exact skipRun1_bounds skip b pEnd hEnd k p hk
+    · exact skipRun1_bounds skip b pEnd hEnd k p hk
+
+/-! ### Folds with runs of unchanged entries -/
+
+/-- Folds `f` over the entries of `b` at the positions `p, …, pEnd - 1`, from `acc`, as `uloop`
+does (`foldUntilLoop_eq_uloop`): the runs of entries `x` with `skip acc x`, which `f` leaves
+unchanged, are skipped (`skipRun`), and the fold stops once `stop acc`, after which `f` leaves the
+running value unchanged. -/
+@[specialize] def foldUntilLoop {δ : Type w} (f : δ → α → δ) (skip : δ → α → Bool) (stop : δ → Bool)
+    (b : Buf α) (pEnd : USize) (hEnd : pEnd.toNat ≤ size b) (p : USize)
+    (hp : p.toNat ≤ pEnd.toNat) (acc : δ) : δ :=
+  if stop acc then acc
+  else if h : skipRun (skip acc) b pEnd hEnd p hp < pEnd then
+    foldUntilLoop f skip stop b pEnd hEnd (skipRun (skip acc) b pEnd hEnd p hp + 1)
+      (by
+        have := USize.lt_iff_toNat_lt.1 h
+        rw [USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
+        lia)
+      (f acc (uget b (skipRun (skip acc) b pEnd hEnd p hp) (by
+        have := USize.lt_iff_toNat_lt.1 h
+        lia)))
+  else acc
+termination_by pEnd.toNat - p.toNat
+decreasing_by
+  have := USize.lt_iff_toNat_lt.1 h
+  have := skipRun_bounds (skip acc) b pEnd hEnd (pEnd.toNat - p.toNat) p hp (by lia)
+  rw [USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
+  lia
+
+/-- Folds `f` over the entries after the first one of the range `lo, …, lo + len - 1` of `b`,
+starting from the first one, or returns `init` if the range is empty: `foldFirstList` of the range
+(`foldFirstUntilRange_eq`), computed by `foldUntilLoop`, which skips the entries `x` with
+`skip acc x` and stops once `stop acc`. -/
+@[inline] def foldFirstUntilRange (f : α → α → α) (skip : α → α → Bool) (stop : α → Bool)
+    (init : α) (b : Buf α) (lo len : Nat) (h : lo + len ≤ size b) : α :=
+  if hlen : 0 < len then
+    if hs : lo + len < USize.size then
+      foldUntilLoop f skip stop b (lo + len).toUSize (by rw [USize.toNat_ofNat_of_lt' hs]; exact h)
+        (lo + 1).toUSize
+        (by rw [USize.toNat_ofNat_of_lt' (by lia), USize.toNat_ofNat_of_lt' hs]; lia)
+        (get b lo (by lia))
+    else Nat.fold (len - 1) (fun r _ acc => f acc (get b (lo + 1 + r) (by lia))) (get b lo (by lia))
+  else init
+
+/-! ### Positions of the best entries -/
+
 /-- The position in `b` of the best entry at the positions `p, …, pEnd - 1`, scanning from the
 best entry `best` so far, at the position `bp`: an entry `x` replaces it when `better x best`. The
-loop keeps the best entry and its position as `USize` and unboxed values (`argLoop_eq_foldl`). -/
+loop keeps the best entry and its position as `USize` and unboxed values (`argLoop_eq_foldl`). This
+is the specification of `argUntilLoop`, which computes it. -/
 @[specialize] def argLoop (better : α → α → Bool) (b : Buf α) (pEnd : USize)
     (hEnd : pEnd.toNat ≤ size b) (p bp : USize) (best : α) : USize :=
   if h : p < pEnd then
@@ -322,13 +465,48 @@ decreasing_by
     rw [USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
     lia
 
+/-- `argLoop`, skipping the runs of entries that are not better than the best entry so far
+(`skipRun`), and stopping at a best entry `x` with `stop x`, than which no entry is better
+(`argUntilLoop_eq_argLoop`). -/
+@[specialize] def argUntilLoop (better : α → α → Bool) (stop : α → Bool) (b : Buf α) (pEnd : USize)
+    (hEnd : pEnd.toNat ≤ size b) (p : USize) (hp : p.toNat ≤ pEnd.toNat) (bp : USize) (best : α) :
+    USize :=
+  if h : skipRun (fun x => !better x best) b pEnd hEnd p hp < pEnd then
+    if stop (uget b (skipRun (fun x => !better x best) b pEnd hEnd p hp) (by
+        have := USize.lt_iff_toNat_lt.1 h
+        lia)) then
+      skipRun (fun x => !better x best) b pEnd hEnd p hp
+    else
+      argUntilLoop better stop b pEnd hEnd (skipRun (fun x => !better x best) b pEnd hEnd p hp + 1)
+        (by
+          have := USize.lt_iff_toNat_lt.1 h
+          rw [USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
+          lia)
+        (skipRun (fun x => !better x best) b pEnd hEnd p hp)
+        (uget b (skipRun (fun x => !better x best) b pEnd hEnd p hp) (by
+          have := USize.lt_iff_toNat_lt.1 h
+          lia))
+  else bp
+termination_by pEnd.toNat - p.toNat
+decreasing_by
+  have := USize.lt_iff_toNat_lt.1 h
+  have := skipRun_bounds (fun x => !better x best) b pEnd hEnd (pEnd.toNat - p.toNat) p hp
+    (by lia)
+  rw [USize.toNat_add_one_of_lt (by have := pEnd.toNat_lt_size; lia)]
+  lia
+
 /-- The position, from `lo`, of the best entry of `b` at the positions `lo, …, lo + len - 1`:
-`argBestList` of these entries (`argRange_eq`). -/
-@[inline] def argRange (better : α → α → Bool) (b : Buf α) (lo len : Nat) (h : lo + len ≤ size b)
-    (hlen : 0 < len) : Nat :=
+`argBestList` of these entries (`argRange_eq`) when no entry is better than an entry `x` with
+`stop x`, computed by `argUntilLoop`, which stops at such an entry. -/
+@[inline] def argRange (better : α → α → Bool) (stop : α → Bool) (b : Buf α) (lo len : Nat)
+    (h : lo + len ≤ size b) (hlen : 0 < len) : Nat :=
   if hs : lo + len < USize.size then
-    (argLoop better b (lo + len).toUSize (by rw [USize.toNat_ofNat_of_lt' hs]; exact h)
-      (lo + 1).toUSize lo.toUSize (get b lo (by lia))).toNat - lo
+    if stop (get b lo (by lia)) then 0
+    else
+      (argUntilLoop better stop b (lo + len).toUSize (by rw [USize.toNat_ofNat_of_lt' hs]; exact h)
+        (lo + 1).toUSize
+        (by rw [USize.toNat_ofNat_of_lt' (by lia), USize.toNat_ofNat_of_lt' hs]; lia)
+        lo.toUSize (get b lo (by lia))).toNat - lo
   else argBestList better (List.ofFn fun r : Fin len => get b (lo + r) (by lia))
 
 /-- The position in `b` of the best entry at the positions `p, p + s, p + 2 * s, …` below `pEnd`,

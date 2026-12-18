@@ -196,6 +196,12 @@ theorem beq_self_eq_not_isNaN (x : Float) : (x == x) = !x.isNaN := by
   rw [Model.UnpackedFloat.beq_self_eq_not_isNaN]
   rfl
 
+/-- The unpacked model of `∞`. -/
+theorem unpack_inf : Float.inf.toModel.unpack = .infinity .positive := by rfl
+
+/-- The unpacked model of `-∞`. -/
+theorem unpack_neg_inf : (-Float.inf).toModel.unpack = .infinity .negative := by rfl
+
 end Float
 
 namespace Float32
@@ -267,5 +273,11 @@ theorem beq_self_eq_not_isNaN (x : Float32) : (x == x) = !x.isNaN := by
   show x.toModel.unpack.beq x.toModel.unpack = _
   rw [Float.Model.UnpackedFloat.beq_self_eq_not_isNaN]
   rfl
+
+/-- The unpacked model of `∞`. -/
+theorem unpack_inf : Float32.inf.toModel.unpack = .infinity .positive := by rfl
+
+/-- The unpacked model of `-∞`. -/
+theorem unpack_neg_inf : (-Float32.inf).toModel.unpack = .infinity .negative := by rfl
 
 end Float32

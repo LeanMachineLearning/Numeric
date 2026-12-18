@@ -51,16 +51,22 @@ matters for floating-point numbers:
 
 ## Computation
 
-`mapInPlace`, `meanMask`, `varMask`, `reduceArgBest?` and `cumulative` are specifications, as
-reductions of the fibers (`NDArray.reduce`) and folds of the lines (`NDArray.line`). Their code is in
-the twins `mapInPlaceImpl`, `meanMaskImpl`, `varMaskImpl`, `reduceArgBestImpl?` and
-`cumulativeImpl` of `Numeric.NDArray.Statistics.Impl`, which the `@[csimp]` theorems substitute in
-compiled code, from the theorems of `Numeric.Properties.NDArray.Statistics.Impl`. `max` and `min`
-use the kernels of `Numeric.NDArray.Reduce` (`reduceFoldFirst`), and `mean` and `var` those of the
-sums when the reduced axes are consecutive (`reduceRuns`, `reduceBlockWith`,
+`mapInPlace`, `max?`, `min?`, `reduceFoldFirstUntil?`, `meanMask`, `varMask`, `reduceArgBest?`,
+`reduceArgBestUntil?` and `cumulative` are specifications, as reductions of the fibers
+(`NDArray.reduce`) and folds of the lines (`NDArray.line`). Their code is in the twins
+`mapInPlaceImpl`, `maxImpl?`, `minImpl?`, `reduceFoldFirstUntilImpl?`, `meanMaskImpl`,
+`varMaskImpl`, `reduceArgBestImpl?`, `reduceArgBestUntilImpl?` and `cumulativeImpl` of
+`Numeric.NDArray.Statistics.Impl`, which the `@[csimp]` theorems substitute in compiled code, from
+the theorems of `Numeric.Properties.NDArray.Statistics.Impl`. `max` and `min` fold the contiguous
+fibers of at least `64` entries with `reduceFoldFirstUntilImpl` (`Storage.foldFirstUntilRange`),
+which looks for the next entry above the running maximum four entries at a time, and stops at a
+NaN; along other axes, and on shorter fibers, they use the kernels of `reduceFoldFirst`. `reduceFoldFirstUntil?` and `reduceArgBestUntil?` also stop
+once the result is known (`true` for the maximum of booleans), as NumPy does. `mean` and `var` use
+the kernels of the sums when the reduced axes are consecutive (`reduceRuns`, `reduceBlockWith`,
 `Storage.sumRunsRange`), with the divisions made in place. `argmax` and `argmin` scan the fibers in
 place: with `Storage.argRange` when the reduced axes are the last ones, so that the fibers are
-contiguous, and with `Storage.argStride` otherwise, reading every `inner`-th entry. The cumulative
+contiguous, looking for the next better entry four entries at a time, and with
+`Storage.argStride` otherwise, reading every `inner`-th entry. The cumulative
 folds scan the columns of the blocks of rows in place (`Storage.scanBlock`), keeping the running
 value in a register along a contiguous axis (`Storage.scanLoop`).
 -/
@@ -153,6 +159,51 @@ not shared. -/
     if (reducedShape m a.shape).size = 0 then none
     else some (a.reduceFoldFirst f init m (length_axisMask h) keepdims)
 
+/-- `reduceFoldFirstNonempty? f init`, given a test `skip acc x` that `f acc x = acc` and a test
+`stop acc` that `f acc x = acc` for every `x`: its code, `reduceFoldFirstUntilImpl?`
+(`reduceFoldFirstUntil?_eq_reduceFoldFirstUntilImpl?`), skips the runs of entries `x` with
+`skip acc x` and stops folding a fiber once `stop acc`. With `Scalar.maximum` on booleans, `stop`
+can be `id`: the maximum of the fiber is `true` from its first `true` entry on, so that NumPy's
+`max` of booleans stops there. -/
+@[expose] noncomputable def reduceFoldFirstUntil? (f : α → α → α) (skip : α → α → Bool)
+    (stop : α → Bool) (_hskip : ∀ acc x, skip acc x = true → f acc x = acc)
+    (_hstop : ∀ acc x, stop acc = true → f acc x = acc) (init : α) (a : NDArray α)
+    (axis : Option (List Int) := none) (keepdims : Bool := false) : Option (NDArray α) :=
+  a.reduceFoldFirstNonempty? f init axis keepdims
+
+/-- The code of `reduceFoldFirstUntil?` computes `reduceFoldFirstUntil?`. -/
+@[csimp] theorem reduceFoldFirstUntil?_eq_reduceFoldFirstUntilImpl? :
+    @reduceFoldFirstUntil? = @reduceFoldFirstUntilImpl? := by
+  funext α _ f skip stop hskip hstop init a axis keepdims
+  unfold reduceFoldFirstUntil? reduceFoldFirstNonempty? reduceFoldFirstUntilImpl?
+  split
+  · rename_i h
+    split
+    · rfl
+    · rename_i h'
+      rw [h] at h'
+      cases h'
+  · rename_i m h
+    by_cases hz : (reducedShape m a.shape).size = 0
+    · simp only [hz, ↓reduceIte]
+      split
+      · rfl
+      · rename_i m' h'
+        rw [h] at h'
+        cases h'
+        simp only [hz, ↓reduceIte]
+    · simp only [hz, ↓reduceIte]
+      split
+      · rename_i h'
+        rw [h] at h'
+        cases h'
+      · rename_i m' h'
+        rw [h] at h'
+        cases h'
+        simp only [hz, ↓reduceIte]
+        rw [reduceFoldFirstUntilImpl_eq f skip stop hskip hstop,
+          reduceFoldFirst_eq_reduceFoldFirstImpl, reduceFoldFirstImpl_eq]
+
 /-! ### Maximum and minimum -/
 
 section MaxMin
@@ -161,17 +212,35 @@ variable [LT α] [DecidableLT α] [BEq α] [Inhabited α]
 
 /-- The maximum of the entries along the axes `axis` (all of them if `none`): each fiber is folded
 with `Scalar.maximum` in row-major order, from its first entry, so that NaNs propagate. Returns
-`none` if an axis is out of range or repeated, or if the fibers are empty, where NumPy raises. -/
-@[expose, specialize] def max? (a : NDArray α) (axis : Option (List Int) := none)
+`none` if an axis is out of range or repeated, or if the fibers are empty, where NumPy raises. This
+is the specification; the code is `maxImpl?` (`max?_eq_maxImpl?`), which skips the entries below the
+running maximum and stops at a NaN. -/
+@[expose] noncomputable def max? (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : Option (NDArray α) :=
   a.reduceFoldFirstNonempty? Scalar.maximum default axis keepdims
 
+/-- The code of `max?` computes `max?`. -/
+@[csimp] theorem max?_eq_maxImpl? : @max? = @maxImpl? := by
+  funext α _ _ _ _ _ a axis keepdims
+  unfold max? maxImpl?
+  rw [← reduceFoldFirstUntil?_eq_reduceFoldFirstUntilImpl?]
+  rfl
+
 /-- The minimum of the entries along the axes `axis` (all of them if `none`): each fiber is folded
 with `Scalar.minimum` in row-major order, from its first entry, so that NaNs propagate. Returns
-`none` if an axis is out of range or repeated, or if the fibers are empty, where NumPy raises. -/
-@[expose, specialize] def min? (a : NDArray α) (axis : Option (List Int) := none)
+`none` if an axis is out of range or repeated, or if the fibers are empty, where NumPy raises. This
+is the specification; the code is `minImpl?` (`min?_eq_minImpl?`), which skips the entries above the
+running minimum and stops at a NaN. -/
+@[expose] noncomputable def min? (a : NDArray α) (axis : Option (List Int) := none)
     (keepdims : Bool := false) : Option (NDArray α) :=
   a.reduceFoldFirstNonempty? Scalar.minimum default axis keepdims
+
+/-- The code of `min?` computes `min?`. -/
+@[csimp] theorem min?_eq_minImpl? : @min? = @minImpl? := by
+  funext α _ _ _ _ _ a axis keepdims
+  unfold min? minImpl?
+  rw [← reduceFoldFirstUntil?_eq_reduceFoldFirstUntilImpl?]
+  rfl
 
 /-- The maximum of the entries along the axes `axis`, as `max?`. Panics if an axis is out of range
 or repeated, or if the fibers are empty. -/
@@ -214,21 +283,30 @@ axis is out of range or if the fibers are empty. This is the specification; the 
     (axis : Option Int := none) (keepdims : Bool := false) : Option (NDArray Nat) :=
   a.reduceArg? (fun x => argBestList better x.toList) axis keepdims
 
-/-- The code of `reduceArgBest?` computes `reduceArgBest?`. -/
-@[csimp] theorem reduceArgBest?_eq_reduceArgBestImpl? :
-    @reduceArgBest? = @reduceArgBestImpl? := by
-  funext α _ better a axis keepdims
-  unfold reduceArgBest? reduceArg?
+/-- `reduceArgBest? better`, given a test `stop x` that no entry is better than `x`: its code,
+`reduceArgBestUntilImpl?` (`reduceArgBestUntil?_eq_reduceArgBestUntilImpl?`), stops scanning a
+contiguous fiber at an entry `x` with `stop x`. With `Scalar.argmaxBetter` on booleans, `stop` can
+be `id`: the position of the first `true` entry is the result, as NumPy finds it. -/
+@[expose] noncomputable def reduceArgBestUntil? (better : α → α → Bool) (stop : α → Bool)
+    (_hstop : ∀ x y, stop x = true → better y x = false) (a : NDArray α)
+    (axis : Option Int := none) (keepdims : Bool := false) : Option (NDArray Nat) :=
+  a.reduceArgBest? better axis keepdims
+
+/-- The code of `reduceArgBestUntil?` computes `reduceArgBestUntil?`. -/
+@[csimp] theorem reduceArgBestUntil?_eq_reduceArgBestUntilImpl? :
+    @reduceArgBestUntil? = @reduceArgBestUntilImpl? := by
+  funext α _ better stop hstop a axis keepdims
+  unfold reduceArgBestUntil? reduceArgBest? reduceArg?
   split
   · rename_i h
-    unfold reduceArgBestImpl?
+    unfold reduceArgBestUntilImpl?
     split
     · rfl
     · rename_i h'
       rw [h] at h'
       cases h'
   · rename_i m h
-    unfold reduceArgBestImpl?
+    unfold reduceArgBestUntilImpl?
     by_cases hz : (reducedShape m a.shape).size = 0
     · simp only [hz, ↓reduceIte]
       split
@@ -248,9 +326,17 @@ axis is out of range or if the fibers are empty. This is the specification; the 
         simp only [hz, ↓reduceDIte]
         split
         · split
-          · rw [reduceArgBlock_eq]
+          · rw [reduceArgBlock_eq better stop hstop]
           · rw [reduceArgStride_eq]
         · rfl
+
+/-- The code of `reduceArgBest?` computes `reduceArgBest?`. -/
+@[csimp] theorem reduceArgBest?_eq_reduceArgBestImpl? :
+    @reduceArgBest? = @reduceArgBestImpl? := by
+  funext α _ better a axis keepdims
+  unfold reduceArgBestImpl?
+  rw [← reduceArgBestUntil?_eq_reduceArgBestUntilImpl?]
+  rfl
 
 /-- The position of the first maximum along the axis `axis`, in each fiber; with `axis = none`, the
 position in the row-major order of all the entries. A NaN counts as larger than every number, so the

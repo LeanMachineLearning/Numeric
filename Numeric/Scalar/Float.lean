@@ -19,6 +19,9 @@ the quotient and the remainder as a pair, and calls the `fmod` of this file.
 -/
 module
 
+public import Numeric.Scalar.Float.Impl
+import Numeric.ForLean.Float
+
 /-!
 # Floating-point functions missing from Lean core
 
@@ -42,6 +45,16 @@ core may add later.
 * `logaddexp`, `floorDivide` and `remainder` follow NumPy's C code (`npy_logaddexp`, `npy_divmod`)
   operation by operation.
 
+Core compiles `Float.isNaN`, `Float.isInf` and `Float.isFinite` (and those of `Float32`) to calls to
+functions of Lean's runtime, which the C compiler cannot inline. Their twins `isNaNImpl`, `isInfImpl`
+and `isFiniteImpl` (`Numeric.Scalar.Float.Impl`) compute them with comparisons, `!(x == x)` for
+`isNaN`, which the C compiler inlines into the loops of the elementwise functions; the `@[csimp]`
+theorems
+(`isNaN_eq_isNaNImpl`, …), proved from core's model of floats, substitute them in compiled code.
+Core's definitions stay computable, so that the code compiled without these theorems (core's own)
+keeps calling the runtime's functions, which compute the same: the linter
+`linter.csimpNoncomputable` is off for these theorems.
+
 In Lean's model of floating-point numbers there is a single NaN: `Float.toBits` and `Float.ofBits`
 send every NaN to the same bits, with the sign bit clear. So `signbit` is false on every NaN, and
 `copysign x y` is positive when `y` is NaN. NumPy keeps the sign bit of NaNs: there `signbit` of a
@@ -53,6 +66,37 @@ negative NaN is true.
 namespace Numeric
 
 namespace Float
+
+/-! ### Classification by comparisons -/
+
+set_option linter.csimpNoncomputable false in
+/-- The compiled `Float.isNaN` is a comparison. -/
+@[csimp] theorem isNaN_eq_isNaNImpl : @_root_.Float.isNaN = @isNaNImpl := by
+  funext x
+  simp [isNaNImpl, _root_.Float.beq_self_eq_not_isNaN]
+
+set_option linter.csimpNoncomputable false in
+/-- The compiled `Float.isInf` is a comparison with the two infinities. -/
+@[csimp] theorem isInf_eq_isInfImpl : @_root_.Float.isInf = @isInfImpl := by
+  funext x
+  show x.toModel.unpack.isInf =
+    (x.toModel.unpack.beq _root_.Float.inf.toModel.unpack ||
+      x.toModel.unpack.beq (-_root_.Float.inf).toModel.unpack)
+  rw [_root_.Float.unpack_inf, _root_.Float.unpack_neg_inf]
+  rcases x.toModel.unpack with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m, e, _⟩ <;> rfl
+
+set_option linter.csimpNoncomputable false in
+/-- The compiled `Float.isFinite` is a comparison with the two infinities. -/
+@[csimp] theorem isFinite_eq_isFiniteImpl : @_root_.Float.isFinite = @isFiniteImpl := by
+  funext x
+  have h₁ : decide (-_root_.Float.inf < x) =
+      (-_root_.Float.inf).toModel.unpack.lt x.toModel.unpack := by
+    rw [Bool.eq_iff_iff, decide_eq_true_iff, _root_.Float.lt_iff_unpack_lt]
+  have h₂ : decide (x < _root_.Float.inf) = x.toModel.unpack.lt _root_.Float.inf.toModel.unpack := by
+    rw [Bool.eq_iff_iff, decide_eq_true_iff, _root_.Float.lt_iff_unpack_lt]
+  show x.toModel.unpack.isFinite = _
+  rw [isFiniteImpl, h₁, h₂, _root_.Float.unpack_inf, _root_.Float.unpack_neg_inf]
+  rcases x.toModel.unpack with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m, e, _⟩ <;> rfl
 
 /-- `2 ^ 52`: from there on, every float is an integer. -/
 def twoPow52 : _root_.Float := _root_.Float.ofBits 0x4330000000000000
@@ -78,9 +122,15 @@ def nextafter (x y : _root_.Float) : _root_.Float :=
   else if decide (x < y) == decide (0 < x) then .ofBits (x.toBits + 1)
   else .ofBits (x.toBits - 1)
 
-/-- Rounds towards zero, as C's `trunc`. -/
-def trunc (x : _root_.Float) : _root_.Float :=
+/-- Rounds towards zero, as C's `trunc`. This is the specification; the code is `truncImpl`
+(`trunc_eq_truncImpl`), which computes both roundings and selects one without a branch. -/
+noncomputable def trunc (x : _root_.Float) : _root_.Float :=
   if x < 0 then x.ceil else x.floor
+
+/-- The code of `trunc` computes `trunc`. -/
+@[csimp] theorem trunc_eq_truncImpl : @trunc = @truncImpl := by
+  funext x
+  rfl
 
 /-- Rounds to the nearest integer, half to even, as C's `rint` in the default rounding mode. This
 is NumPy's `round` with `decimals = 0`; Lean core's `Float.round` rounds half away from zero.
@@ -91,8 +141,9 @@ def rint (x : _root_.Float) : _root_.Float :=
   let a := x.abs
   if a < twoPow52 then copysign ((a + twoPow52) - twoPow52) x else x
 
-/-- The integer significand and the exponent of a finite float: `|x| = m * 2 ^ e`. -/
-def decompose (x : _root_.Float) : Nat × Int :=
+/-- The integer significand and the exponent of a finite float: `|x| = m * 2 ^ e`. Inlined, so that
+`fmod` allocates no pair. -/
+@[inline] def decompose (x : _root_.Float) : Nat × Int :=
   let b := x.toBits
   let e := ((b >>> 52) &&& 0x7FF).toNat
   let f := (b &&& 0xFFFFFFFFFFFFF).toNat
@@ -330,16 +381,51 @@ def divmod (a b : _root_.Float) : _root_.Float × _root_.Float :=
       else copysign 0 (a / b)
     (q, m)
 
-/-- NumPy's `floor_divide` on floats: the floor of `a / b`, as `npy_floor_divide`. -/
-def floorDivide (a b : _root_.Float) : _root_.Float := (divmod a b).1
+/-- NumPy's `floor_divide` on floats: the floor of `a / b`, as `npy_floor_divide`. This is the
+specification; the code is `floorDivideImpl` (`floorDivide_eq_floorDivideImpl`, in
+`Numeric.Scalar.Ops`), which computes the quotient alone, without allocating pairs. -/
+noncomputable def floorDivide (a b : _root_.Float) : _root_.Float := (divmod a b).1
 
 /-- NumPy's `remainder` on floats: `a - floorDivide a b * b`, with the sign of `b`, as
-`npy_remainder`. -/
-def remainder (a b : _root_.Float) : _root_.Float := (divmod a b).2
+`npy_remainder`. This is the specification; the code is `remainderImpl`
+(`remainder_eq_remainderImpl`, in `Numeric.Scalar.Ops`), which computes the remainder alone. -/
+noncomputable def remainder (a b : _root_.Float) : _root_.Float := (divmod a b).2
 
 end Float
 
 namespace Float32
+
+/-! ### Classification by comparisons -/
+
+set_option linter.csimpNoncomputable false in
+/-- The compiled `Float32.isNaN` is a comparison. -/
+@[csimp] theorem isNaN_eq_isNaNImpl : @_root_.Float32.isNaN = @isNaNImpl := by
+  funext x
+  simp [isNaNImpl, _root_.Float32.beq_self_eq_not_isNaN]
+
+set_option linter.csimpNoncomputable false in
+/-- The compiled `Float32.isInf` is a comparison with the two infinities. -/
+@[csimp] theorem isInf_eq_isInfImpl : @_root_.Float32.isInf = @isInfImpl := by
+  funext x
+  show x.toModel.unpack.isInf =
+    (x.toModel.unpack.beq _root_.Float32.inf.toModel.unpack ||
+      x.toModel.unpack.beq (-_root_.Float32.inf).toModel.unpack)
+  rw [_root_.Float32.unpack_inf, _root_.Float32.unpack_neg_inf]
+  rcases x.toModel.unpack with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m, e, _⟩ <;> rfl
+
+set_option linter.csimpNoncomputable false in
+/-- The compiled `Float32.isFinite` is a comparison with the two infinities. -/
+@[csimp] theorem isFinite_eq_isFiniteImpl : @_root_.Float32.isFinite = @isFiniteImpl := by
+  funext x
+  have h₁ : decide (-_root_.Float32.inf < x) =
+      (-_root_.Float32.inf).toModel.unpack.lt x.toModel.unpack := by
+    rw [Bool.eq_iff_iff, decide_eq_true_iff, _root_.Float32.lt_iff_unpack_lt]
+  have h₂ : decide (x < _root_.Float32.inf) =
+      x.toModel.unpack.lt _root_.Float32.inf.toModel.unpack := by
+    rw [Bool.eq_iff_iff, decide_eq_true_iff, _root_.Float32.lt_iff_unpack_lt]
+  show x.toModel.unpack.isFinite = _
+  rw [isFiniteImpl, h₁, h₂, _root_.Float32.unpack_inf, _root_.Float32.unpack_neg_inf]
+  rcases x.toModel.unpack with ⟨_ | _⟩ | _ | ⟨_ | _⟩ | ⟨_ | _, m, e, _⟩ <;> rfl
 
 /-- `2 ^ 23`: from there on, every `Float32` is an integer. -/
 def twoPow23 : _root_.Float32 := _root_.Float32.ofBits 0x4B000000
@@ -362,9 +448,15 @@ def nextafter (x y : _root_.Float32) : _root_.Float32 :=
   else if decide (x < y) == decide (0 < x) then .ofBits (x.toBits + 1)
   else .ofBits (x.toBits - 1)
 
-/-- Rounds towards zero, as C's `truncf`. -/
-def trunc (x : _root_.Float32) : _root_.Float32 :=
+/-- Rounds towards zero, as C's `truncf`. This is the specification; the code is `truncImpl`
+(`trunc_eq_truncImpl`). -/
+noncomputable def trunc (x : _root_.Float32) : _root_.Float32 :=
   if x < 0 then x.ceil else x.floor
+
+/-- The code of `trunc` computes `trunc`. -/
+@[csimp] theorem trunc_eq_truncImpl : @trunc = @truncImpl := by
+  funext x
+  rfl
 
 /-- Rounds to the nearest integer, half to even, as C's `rintf`. -/
 def rint (x : _root_.Float32) : _root_.Float32 :=
@@ -422,11 +514,13 @@ def divmod (a b : _root_.Float32) : _root_.Float32 × _root_.Float32 :=
       else copysign 0 (a / b)
     (q, m)
 
-/-- NumPy's `floor_divide` on `Float32`. -/
-def floorDivide (a b : _root_.Float32) : _root_.Float32 := (divmod a b).1
+/-- NumPy's `floor_divide` on `Float32`. This is the specification; the code is
+`floorDivideImpl` (`floorDivide_eq_floorDivideImpl`, in `Numeric.Scalar.Ops`). -/
+noncomputable def floorDivide (a b : _root_.Float32) : _root_.Float32 := (divmod a b).1
 
-/-- NumPy's `remainder` on `Float32`. -/
-def remainder (a b : _root_.Float32) : _root_.Float32 := (divmod a b).2
+/-- NumPy's `remainder` on `Float32`. This is the specification; the code is `remainderImpl`
+(`remainder_eq_remainderImpl`, in `Numeric.Scalar.Ops`). -/
+noncomputable def remainder (a b : _root_.Float32) : _root_.Float32 := (divmod a b).2
 
 end Float32
 
