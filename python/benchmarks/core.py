@@ -19,11 +19,15 @@ import math
 # The default sizes: per-call overhead, the first-level cache, the second-level cache, memory.
 SIZES = (10, 10**3, 10**5, 10**7)
 
+# `n^1.25` and `n^1.75` are for the application kernels (`npbench`), whose number of steps grows with
+# their size from one preset to the next.
 COMPLEXITIES = {
     "1": lambda n: 1.0,
     "n": lambda n: float(n),
     "n log n": lambda n: n * math.log2(max(n, 2)),
+    "n^1.25": lambda n: n**1.25,
     "n^1.5": lambda n: n**1.5,
+    "n^1.75": lambda n: n**1.75,
     "n^2": lambda n: float(n) ** 2,
 }
 
