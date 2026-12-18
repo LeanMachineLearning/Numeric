@@ -7,10 +7,14 @@ module
 
 public import Numeric.NDArray.Broadcast
 public import Numeric.Properties.NDArray.Broadcast
+public import Numeric.NDArray.Elementwise.Defs
+public import Numeric.NDArray.Elementwise.Impl
+public import Numeric.Properties.NDArray.Elementwise.Impl
 public import Numeric.Scalar.Ops
 public import Numeric.Scalar.Complex
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
+import all Numeric.NDArray.Elementwise.Impl
 
 /-!
 # Elementwise functions
@@ -28,7 +32,9 @@ arrays of complex numbers.
   scalar function `g` is `zipWith? g`, specified by `zipWith?_eq` and `zipWith?_eq_none`.
 * `NDArray.where` and `NDArray.clip` broadcast three arrays together, with `zipWith3!`.
   `zipWith3` is a specification, an `ofFn` over `broadcastIndex`; its code is `zipWith3Impl`
-  (`zipWith3_eq_zipWith3Impl`), row by row with `zipWith3Rows`.
+  (`zipWith3_eq_zipWith3Impl`), row by row with `zipWith3Rows`. The common shape of three arrays,
+  `broadcastShapes3`, is in `Numeric.NDArray.Elementwise.Defs`, and the code in
+  `Numeric.NDArray.Elementwise.Impl`.
 
 The functions of this file are compositions of the specifications `map`, `mapSame`, `zipWith`,
 `zipWithSame` and `zipWith3`, exposed so that the kernel evaluates them.
@@ -56,134 +62,12 @@ universe u v w x
 
 namespace Numeric
 
-/-! ### Broadcasting three shapes -/
-
-theorem BroadcastCompat.trans {s t u : Shape} (h₁ : BroadcastCompat s t)
-    (h₂ : BroadcastCompat t u) : BroadcastCompat s u := by
-  induction s generalizing t u with
-  | nil =>
-    cases t with
-    | nil => cases u with
-      | nil => trivial
-      | cons => simp at h₂
-    | cons => simp at h₁
-  | cons a s ih =>
-    cases t with
-    | nil => simp at h₁
-    | cons b t =>
-      cases u with
-      | nil => simp at h₂
-      | cons c u => exact ⟨by have := h₁.1; have := h₂.1; lia, ih h₁.2 h₂.2⟩
-
-theorem BroadcastCompat.drop {s t : Shape} (h : BroadcastCompat s t) (k : Nat) :
-    BroadcastCompat (s.drop k) (t.drop k) := by
-  induction k generalizing s t with
-  | zero => simpa
-  | succ k ih =>
-    cases s with
-    | nil =>
-      cases t with
-      | nil => simp
-      | cons => simp at h
-    | cons a s =>
-      cases t with
-      | nil => simp at h
-      | cons b t => simpa using ih h.2
-
-theorem BroadcastsTo.trans {s t u : Shape} (h₁ : BroadcastsTo s t) (h₂ : BroadcastsTo t u) :
-    BroadcastsTo s u := by
-  obtain ⟨hl₁, hc₁⟩ := h₁
-  obtain ⟨hl₂, hc₂⟩ := h₂
-  refine ⟨by lia, ?_⟩
-  have h := hc₂.drop (t.length - s.length)
-  rw [List.drop_drop] at h
-  have e : u.length - t.length + (t.length - s.length) = u.length - s.length := by lia
-  rw [e] at h
-  exact hc₁.trans h
-
-/-- The shape to which three arrays of shapes `s`, `t` and `u` broadcast, if there is one. -/
-@[expose] def broadcastShapes3 (s t u : Shape) : Option Shape :=
-  (broadcastShapes s t).bind fun r => broadcastShapes r u
-
-theorem broadcastsTo_of_broadcastShapes3 {s t u r : Shape} (h : broadcastShapes3 s t u = some r) :
-    BroadcastsTo s r ∧ BroadcastsTo t r ∧ BroadcastsTo u r := by
-  unfold broadcastShapes3 at h
-  cases hst : broadcastShapes s t with
-  | none => simp [hst] at h
-  | some r' =>
-    simp only [hst, Option.bind_some] at h
-    have h₁ := broadcastsTo_of_broadcastShapes hst
-    have h₂ := broadcastsTo_of_broadcastShapes h
-    exact ⟨h₁.1.trans h₂.1, h₁.2.trans h₂.1, h₂.2⟩
-
 namespace NDArray
 
 variable {α : Type u} {β : Type v} {γ : Type w} {δ : Type x} [Storage α] [Storage β] [Storage γ]
   [Storage δ]
 
 /-! ### Combining three arrays -/
-
-/-- The positions of the first entries of a row of `zipWith3Rows` in the buffers of its arguments,
-with the bounds of the positions of the row's entries. -/
-abbrev RowTriple (a : NDArray α) (b : NDArray β) (c : NDArray γ) (n sa sb sc : Nat) :=
-  {p : Nat × Nat × Nat // ∀ l < n, bcastPos p.1 sa l < Storage.size a.buf ∧
-    bcastPos p.2.1 sb l < Storage.size b.buf ∧ bcastPos p.2.2 sc l < Storage.size c.buf}
-
-/-- Combines `a`, `b` and `c` entry by entry after broadcasting them to the shape `r ≠ []`, row by
-row, without materializing the broadcast arrays. -/
-@[specialize] def zipWith3Rows (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
-    (c : NDArray γ) (r : Shape) (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r)
-    (hc : BroadcastsTo c.shape r) (hr : r ≠ []) : NDArray δ :=
-  let sa := bcastStep a.shape r
-  let sb := bcastStep b.shape r
-  let sc := bcastStep c.shape r
-  let rd := r.dropLast
-  let sta := bcastRowStrides a.shape r
-  let stb := bcastRowStrides b.shape r
-  let stc := bcastRowStrides c.shape r
-  { shape := r
-    buf := Storage.ofFn2 (Shape.size r.dropLast) (r.getLast hr)
-      (fun q hq => (⟨(rowBase rd sta q, rowBase rd stb q, rowBase rd stc q),
-        fun _ hl => ⟨a.size_buf ▸ bcastPos_lt ha hr hq hl, b.size_buf ▸ bcastPos_lt hb hr hq hl,
-          c.size_buf ▸ bcastPos_lt hc hr hq hl⟩⟩ : RowTriple a b c (r.getLast hr) sa sb sc))
-      (fun p l hl => f (Storage.get a.buf (bcastPos p.1.1 sa l) (p.2 l hl).1)
-        (Storage.get b.buf (bcastPos p.1.2.1 sb l) (p.2 l hl).2.1)
-        (Storage.get c.buf (bcastPos p.1.2.2 sc l) (p.2 l hl).2.2))
-    size_buf := by
-      rw [Storage.size_eq, Storage.toArray_ofFn2, Array.size_ofFn, size_eq_size_dropLast_mul hr] }
-
-@[simp] theorem shape_zipWith3Rows (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
-    (c : NDArray γ) (r : Shape) (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r)
-    (hc : BroadcastsTo c.shape r) (hr : r ≠ []) : (zipWith3Rows f a b c r ha hb hc hr).shape = r := by
-  rfl
-
-theorem getElem_zipWith3Rows (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
-    (c : NDArray γ) (r : Shape) (ha : BroadcastsTo a.shape r) (hb : BroadcastsTo b.shape r)
-    (hc : BroadcastsTo c.shape r) (hr : r ≠ []) (j : List Nat)
-    (hj : InBounds j (zipWith3Rows f a b c r ha hb hc hr).shape) :
-    (zipWith3Rows f a b c r ha hb hc hr)[j] =
-      f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex ha (by simpa using hj)))
-        (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex hb (by simpa using hj)))
-        (c[broadcastIndex c.shape j]'(inBounds_broadcastIndex hc (by simpa using hj))) := by
-  have hj' : InBounds j r := by simpa using hj
-  rw [getElem_eq_toArray, getElem_eq_toArray (a := a), getElem_eq_toArray (a := b),
-    getElem_eq_toArray (a := c)]
-  simp only [toArray, zipWith3Rows, Storage.toArray_ofFn2, Array.getElem_ofFn, Storage.get_eq']
-  congr 1
-  · exact getElem_congr_idx (bcastPos_flatIndex ha.1 hr hj')
-  · exact getElem_congr_idx (bcastPos_flatIndex hb.1 hr hj')
-  · exact getElem_congr_idx (bcastPos_flatIndex hc.1 hr hj')
-
-/-- `zipWith3` through `ofFn`, used by `zipWith3Impl` for 0-dimensional results. -/
-@[specialize] def zipWith3Gen (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β) (c : NDArray γ)
-    (r : Shape) (h : broadcastShapes3 a.shape b.shape c.shape = some r) : NDArray δ :=
-  ofFn r fun j hj =>
-    f (a[broadcastIndex a.shape j]'(inBounds_broadcastIndex
-        (broadcastsTo_of_broadcastShapes3 h).1 hj))
-      (b[broadcastIndex b.shape j]'(inBounds_broadcastIndex
-        (broadcastsTo_of_broadcastShapes3 h).2.1 hj))
-      (c[broadcastIndex c.shape j]'(inBounds_broadcastIndex
-        (broadcastsTo_of_broadcastShapes3 h).2.2 hj))
 
 /-- Combines `a`, `b` and `c` entry by entry, after broadcasting them to their common shape `r`:
 the entry at `j` is `f` of the entries of `a`, `b` and `c` at their broadcast indices
@@ -199,14 +83,6 @@ the entry at `j` is `f` of the entries of `a`, `b` and `c` at their broadcast in
         (broadcastsTo_of_broadcastShapes3 h).2.1 hj))
       (c[broadcastIndex c.shape j]'(inBounds_broadcastIndex
         (broadcastsTo_of_broadcastShapes3 h).2.2 hj))
-
-/-- `zipWith3`, row by row (`zipWith3Rows`), or through `ofFn` for a 0-dimensional result. -/
-@[specialize] def zipWith3Impl (f : α → β → γ → δ) (a : NDArray α) (b : NDArray β)
-    (c : NDArray γ) (r : Shape) (h : broadcastShapes3 a.shape b.shape c.shape = some r) :
-    NDArray δ :=
-  if hr : r = [] then zipWith3Gen f a b c r h
-  else zipWith3Rows f a b c r (broadcastsTo_of_broadcastShapes3 h).1
-    (broadcastsTo_of_broadcastShapes3 h).2.1 (broadcastsTo_of_broadcastShapes3 h).2.2 hr
 
 /-- The code of `zipWith3` computes `zipWith3`. -/
 @[csimp] theorem zipWith3_eq_zipWith3Impl : @zipWith3 = @zipWith3Impl := by
