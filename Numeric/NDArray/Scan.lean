@@ -16,9 +16,9 @@ The line of an array `a` along the axis `k` through a multi-index `j` is the lis
 `Numeric.NDArray.Statistics` fold the prefixes of the lines.
 
 The entries of `a` form `outer` blocks of `a.shape[k]` rows of `inner` entries, and the lines along
-`k` are the columns of the blocks (`getElem_line_block`): `Storage.scanBlock` scans them in place.
-With `includeInitial`, it scans a copy of the buffer with a row of `init` at the start of each
-block (`NDArray.withInitialRows`). Their properties are in `Numeric.Properties.NDArray.Scan`.
+`k` are the columns of the blocks (`getElem_line_block`): the code of the cumulative folds
+(`Numeric.NDArray.Statistics.Impl`) scans them in place with `Storage.scanBlock`. The properties of
+the lines are in `Numeric.Properties.NDArray.Scan`.
 -/
 
 public section
@@ -74,22 +74,6 @@ theorem inBounds_set_zero_of_cumulativeShape {s : Shape} {k : Nat} {hk : k < s.l
     {includeInitial : Bool} {j : List Nat}
     (hj : InBounds j (cumulativeShape s k hk includeInitial)) : InBounds (j.set k 0) (s.set k 1) :=
   InBounds.set_set (s := s) (k := k) hj Nat.one_pos
-
-/-- The buffer of a cumulative fold with `includeInitial` before the scans of `Storage.scanBlock`:
-in each of the `outer` blocks, a row of `init`, then the `L` rows of the block of `a`. It is built
-block by block: a block of `a` is contiguous. -/
-@[inline] def withInitialRows (a : NDArray α) (init : α) (outer L inner : Nat)
-    (h : a.shape.size = outer * L * inner) : Storage.Buf α :=
-  Storage.ofFn2 outer ((L + 1) * inner)
-    (fun o ho => (⟨o * L * inner, by
-      have := Nat.mul_add_le_mul_of_lt (n := L * inner) ho
-      rw [a.size_buf, h, Nat.mul_assoc, Nat.mul_assoc]
-      exact this⟩ : {x : Nat // x + L * inner ≤ Storage.size a.buf}))
-    fun x k hk => if hki : k < inner then init
-      else Storage.get a.buf (x.1 + (k - inner)) (by
-        have := x.2
-        rw [Nat.succ_mul] at hk
-        lia)
 
 end NDArray
 
