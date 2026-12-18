@@ -10,6 +10,7 @@ public import Numeric.ForLean.List
 public import Numeric.ForLean.Array
 public import Numeric.ForLean.Fold
 public import Numeric.ForLean.Float
+public import Numeric.ForLean.ByteArray
 public import Numeric.Shape
 public import Numeric.Storage
 public import Numeric.Storage.Sort
@@ -123,6 +124,7 @@ public import Numeric.Properties.NDArray.Statistics
 public import Numeric.Properties.NDArray.Utility.Impl
 public import Numeric.Properties.NDArray.Utility
 public import Numeric.Properties.Promotion
+public import Numeric.Properties.Scalar.Ops
 public import Numeric.Properties.Shape
 public import Numeric.Properties.Storage
 public import Numeric.Properties.Storage.Sort

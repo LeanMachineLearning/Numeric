@@ -231,14 +231,15 @@ def takeAlongAxisImpl (a : NDArray α) (ind : NDArray Int) (axis : Nat) (r : Sha
 /-- `maskPositions`, in one loop over the entries of the mask. -/
 def maskPositionsImpl (mask : NDArray Bool) : Array Nat :=
   ufold mask.shape.size (fun i hi acc =>
-    if mask.toArray[i]'(by rw [size_toArray]; exact hi) then acc.push i else acc)
+    if Storage.get mask.buf i (by rw [mask.size_buf]; exact hi) then acc.push i else acc)
     (Array.emptyWithCapacity mask.shape.size)
 
 theorem toList_maskPositionsImpl (mask : NDArray Bool) :
     (maskPositionsImpl mask).toList = ((mask.toList.zipIdx.filter (·.1)).map (·.2)) := by
   have := Nat.toList_fold_ite_push mask.toArray mask.shape.size (by simp)
   rw [List.take_of_length_le (by simp)] at this
-  simp only [maskPositionsImpl, ufold_eq_fold, NDArray.toList, Array.emptyWithCapacity_eq]
+  simp only [maskPositionsImpl, ufold_eq_fold, NDArray.toList, Array.emptyWithCapacity_eq,
+    Storage.get_eq']
   exact this
 
 /-- The positions that `maskPositionsImpl` collects are positions of the mask. -/

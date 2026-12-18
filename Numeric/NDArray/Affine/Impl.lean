@@ -19,9 +19,10 @@ multiplication and one addition per entry (`upRow`, `downRow`). `foldAffine` fol
 of an affine gather without building it.
 
 The file also holds the buffer kernels of the other operations that copy entries around, each
-specified against `Storage.toArray`: `Storage.appendSlice` (a contiguous block), `Storage.gather3`
-(a buffer read as slabs, with one block per row at a per-row offset: gathers along an axis) and
-`Storage.concatRows` (the rows of several buffers side by side: concatenations and stacks).
+specified against `Storage.toArray`: `Storage.gather3` (a buffer read as slabs, with one block per
+row at a per-row offset: gathers along an axis) and `Storage.concatRows` (the rows of several
+buffers side by side: concatenations and stacks). They copy contiguous blocks with
+`Storage.appendSlice`, a field of `Storage` (a copy of memory for the byte buffers).
 
 The buffer kernels and the helpers of the rows are exposed, as all of `Numeric.NDArray.Affine` was
 (other modules unfold them); the twins `gatherAffineRowsImpl` and `gatherAffineImpl`, and
@@ -39,23 +40,6 @@ namespace Storage
 universe u
 
 variable {α : Type u} [Storage α]
-
-/-- Appends to `acc` the `len` entries of `src` from position `start` on. A single entry is pushed
-directly, without entering a loop. -/
-@[inline] def appendSlice (acc src : Buf α) (start len : Nat) (h : start + len ≤ size src) : Buf α :=
-  if hl : len = 1 then push acc (get src start (by lia))
-  else ufold len (fun l hl acc => push acc (get src (start + l) (by lia))) acc
-
-theorem toArray_appendSlice (acc src : Buf α) (start len : Nat) (h : start + len ≤ size src) :
-    toArray (appendSlice acc src start len h) = toArray acc ++
-      Array.ofFn (fun l : Fin len => (toArray src)[start + l.val]'(by rw [← size_eq]; lia)) := by
-  unfold appendSlice
-  split
-  · rename_i h1
-    subst h1
-    simp [Array.ofFn_succ]
-  · simp only [ufold_eq_fold, get_eq']
-    exact toArray_fold_push' len _ acc
 
 /-- A fold whose steps each append `K` entries appends them all, in order. -/
 theorem toArray_fold_chunks {K : Nat} : ∀ (n : Nat) (step : (q : Nat) → q < n → Buf α → Buf α)

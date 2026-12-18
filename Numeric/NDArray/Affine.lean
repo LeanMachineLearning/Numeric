@@ -31,7 +31,8 @@ other operations calls it.
 
 The definitions that the specifications and the code share (`dot`, `cstrides`, `AffineValid`) are in
 `Numeric.NDArray.Affine.Defs`; the buffer kernels of the other operations that copy entries around
-(`Storage.appendSlice`, `Storage.gather3`, `Storage.concatRows`) are in `Numeric.NDArray.Affine.Impl`.
+(`Storage.gather3`, `Storage.concatRows`) are in `Numeric.NDArray.Affine.Impl`, and the copy of a
+contiguous block, `Storage.appendSlice`, is a field of `Storage`.
 -/
 
 @[expose] public section
