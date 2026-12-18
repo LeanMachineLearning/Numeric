@@ -24,6 +24,30 @@ namespace Numeric
 
 namespace CastTarget
 
+/-! A boolean casts to `1` or `0`. -/
+
+theorem ofBool_int8 (b : Bool) : (ofBool b : Int8) = if b then 1 else 0 := rfl
+
+theorem ofBool_int16 (b : Bool) : (ofBool b : Int16) = if b then 1 else 0 := rfl
+
+theorem ofBool_int32 (b : Bool) : (ofBool b : Int32) = if b then 1 else 0 := rfl
+
+theorem ofBool_int64 (b : Bool) : (ofBool b : Int64) = if b then 1 else 0 := rfl
+
+theorem ofBool_uint8 (b : Bool) : (ofBool b : UInt8) = if b then 1 else 0 := rfl
+
+theorem ofBool_uint16 (b : Bool) : (ofBool b : UInt16) = if b then 1 else 0 := rfl
+
+theorem ofBool_uint32 (b : Bool) : (ofBool b : UInt32) = if b then 1 else 0 := rfl
+
+theorem ofBool_uint64 (b : Bool) : (ofBool b : UInt64) = if b then 1 else 0 := rfl
+
+theorem ofBool_float32 (b : Bool) : (ofBool b : Float32) = if b then 1 else 0 := by
+  cases b <;> rfl
+
+theorem ofBool_float (b : Bool) : (ofBool b : Float) = if b then 1 else 0 := by
+  cases b <;> rfl
+
 end CastTarget
 
 namespace ComplexCastTarget
@@ -71,38 +95,5 @@ theorem isSome_iinfo? (dt : DType) : (iinfo? dt).isSome ↔ dt.kind = .int ∨ d
   cases dt <;> decide
 
 end DType
-
-/-! ### Arrays of any data type -/
-
-namespace AnyNDArray
-
-theorem astype?_eq_ok {a : AnyNDArray} {dt : DType} {f : a.dtype.type → dt.type}
-    (h : DType.cast? a.dtype dt = some f) : a.astype? dt = .ok ⟨dt, a.arr.map f⟩ := by
-  simp [astype?, h]
-
-theorem astype?_isOk (a : AnyNDArray) (dt : DType) :
-    (a.astype? dt).isOk = DType.castable a.dtype dt := by
-  rw [← DType.isSome_cast?]
-  unfold astype?
-  split <;> simp_all [Except.isOk, Except.toBool]
-
-theorem dtype_of_astype?_eq_ok {a b : AnyNDArray} {dt : DType} (h : a.astype? dt = .ok b) :
-    b.dtype = dt := by
-  unfold astype? at h
-  split at h <;> simp at h
-  rw [← h]
-
-theorem shape_of_astype?_eq_ok {a b : AnyNDArray} {dt : DType} (h : a.astype? dt = .ok b) :
-    b.shape = a.shape := by
-  unfold astype? at h
-  split at h <;> simp at h
-  rw [← h]; rfl
-
-/-- `astype!` is the result of `astype?` when it succeeds. -/
-theorem astype!_eq {a b : AnyNDArray} {dt : DType} (h : a.astype? dt = .ok b) :
-    a.astype! dt = b := by
-  simp [astype!, h]
-
-end AnyNDArray
 
 end Numeric
