@@ -4,3 +4,4 @@
 __pycache__/
 .hypothesis/
 .pytest_cache/
+bench-results/

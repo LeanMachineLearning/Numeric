@@ -51,8 +51,8 @@ jobs:
             echo "ERROR: scripts/ and NumericTests/ must use the NDArray API"; exit 1; fi
           echo "OK"
 
-      - name: Build numeric-cli
-        run: lake build numeric-cli
+      - name: Build numeric-cli and numeric-bench
+        run: lake build numeric-cli numeric-bench
 
       - name: Install NumPy
         run: |

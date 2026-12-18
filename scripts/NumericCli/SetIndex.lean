@@ -25,38 +25,35 @@ open Numeric
 
 namespace NumericCli.SetIndex
 
-/-- Runs `k` on two arrays of the same supported data type. -/
-def withSame (a b : AnyNDArray)
-    (k : {α : Type} → [Storage α] → [HasDType α] → NDArray α → NDArray α → IO UInt32) : IO UInt32 :=
-  withAll [a, b] fun xs => match xs with
-    | [x, y] => k x y
-    | _ => reject "expected two arrays"
+/-- Runs `k` on two inputs of the same data type, any but the complex ones. -/
+macro "withSame " a:term:max b:term:max k:term : term => `((
+  withAll [$a, $b] fun xs => match xs with
+    | [x, y] => ($k : {α : Type} → [Storage α] → [HasDType α] → NDArray α → NDArray α → IO UInt32) x y
+    | _ => reject "expected two arrays" : IO UInt32))
 
 /-- The scalar held by a 0-dimensional array. -/
-def scalarOf {α : Type} [Storage α] (x : NDArray α) : Option α :=
+@[specialize] def scalarOf {α : Type} [Storage α] (x : NDArray α) : Option α :=
   if h : x.shape = [] then some (x.item h) else none
 
 /-- An operation on an array `A` and a value `V` of the same data type, with more arguments. -/
-def withValue (name : String)
-    (f : {α : Type} → [Storage α] → [HasDType α] → String → NDArray α → NDArray α → List String →
-      IO UInt32) : Op :=
-  ⟨name, 2, fun out ins args => match ins with
-    | [a, v] => withSame a v fun x y => f out x y args
-    | _ => reject "expected two inputs"⟩
+macro "cli_withValue " name:term:max f:term : term =>
+  `((
+  ⟨$name, 2, fun out ins args => match ins with
+    | [a, v] => withSame a v fun x y => ($f : {α : Type} → [Storage α] → [HasDType α] → Out → NDArray α → NDArray α → List String → IO UInt32) out x y args
+    | _ => reject "expected two inputs"⟩ : Op))
 
 /-- An operation on an array `A`, a value `V` of the same data type and an index array of type `β`,
 with more arguments. -/
-def withValueIndex (β : Type) [Storage β] [HasDType β] (name : String)
-    (f : {α : Type} → [Storage α] → [HasDType α] → String → NDArray α → NDArray α → NDArray β →
-      List String → IO UInt32) : Op :=
-  ⟨name, 3, fun out ins args => match ins with
-    | [a, v, b] => match HasDType.ofAny? (α := β) b with
-      | some ind => withSame a v fun x y => f out x y ind args
-      | none => reject s!"the third input must have data type {HasDType.dtype β}"
-    | _ => reject "expected three inputs"⟩
+macro "cli_withValueIndex " beta:term:max name:term:max f:term : term =>
+  `((
+  ⟨$name, 3, fun out ins args => match ins with
+    | [a, v, b] => match HasDType.ofAny? (α := $beta) b with
+      | some ind => withSame a v fun x y => ($f : {α : Type} → [Storage α] → [HasDType α] → Out → NDArray α → NDArray α → NDArray $beta → List String → IO UInt32) out x y ind args
+      | none => reject s!"the third input must have data type {HasDType.dtype $beta}"
+    | _ => reject "expected three inputs"⟩ : Op))
 
 /-- The result of an assignment. -/
-def finishSet {α : Type} [Storage α] [HasDType α] (out : String) :
+@[specialize] def finishSet {α : Type} [Storage α] [HasDType α] (out : Out) :
     Except String (NDArray α) → IO UInt32
   | .ok c => write out c
   | .error e => reject e
@@ -86,7 +83,7 @@ def multiIndex (n : Nat) : Op :=
     | a :: arrs, [expr] =>
       match parseAdvIndex expr arrs with
       | none => reject s!"bad index {expr}"
-      | some items => withAny a fun x => match x.indexArrays? items with
+      | some items => withArray a fun x => match x.indexArrays? items with
         | .ok c => write out c
         | .error e => reject e
     | _, _ => reject "bad arguments"⟩
@@ -94,33 +91,33 @@ def multiIndex (n : Nat) : Op :=
 /-- The operations of `numeric-cli` for assignment and advanced indexing. -/
 def ops : List Op := [
   multiIndex 1, multiIndex 2, multiIndex 3, multiIndex 4,
-  withValueIndex Bool "set_mask" fun out x v mask args => match args with
+  cli_withValueIndex Bool "set_mask" fun out x v mask args => match args with
     | [] => finishSet out (x.setMask? mask v)
     | _ => reject "bad arguments",
-  withValueIndex Bool "fill_mask" fun out x v mask args => match args with
+  cli_withValueIndex Bool "fill_mask" fun out x v mask args => match args with
     | [] => do
       let some s := scalarOf v | reject "the value must be 0-dimensional"
       finishSet out (x.fillMask? mask s)
     | _ => reject "bad arguments",
-  withValueIndex Int64 "set_index_array" fun out x v ind args => match args with
+  cli_withValueIndex Int64 "set_index_array" fun out x v ind args => match args with
     | [axis] => do
       let some axis := axis.toNat? | reject s!"bad axis {axis}"
       finishSet out (x.setIndexArray? (ind.map Int64.toInt) axis v)
     | _ => reject "bad arguments",
-  withValueIndex Int64 "fill_index_array" fun out x v ind args => match args with
+  cli_withValueIndex Int64 "fill_index_array" fun out x v ind args => match args with
     | [axis] => do
       let some axis := axis.toNat? | reject s!"bad axis {axis}"
       let some s := scalarOf v | reject "the value must be 0-dimensional"
       finishSet out (x.fillIndexArray? (ind.map Int64.toInt) axis s)
     | _ => reject "bad arguments",
-  withValue "set_index" fun out x v args => match args with
+  cli_withValue "set_index" fun out x v args => match args with
     | [expr] => do
       let some items := parseIndex expr | reject s!"bad index {expr}"
       match x.setIndex? items v with
       | .ok c => write out c
       | .error e => reject e
     | _ => reject "bad arguments",
-  withValue "fill_index" fun out x v args => match args with
+  cli_withValue "fill_index" fun out x v args => match args with
     | [expr] => do
       let some items := parseIndex expr | reject s!"bad index {expr}"
       let some s := scalarOf v | reject "the value must be 0-dimensional"

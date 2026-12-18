@@ -18,13 +18,13 @@ open Numeric
 
 namespace NumericCli.Diagonal
 
-/-- Runs `k` on an array of any real data type, with NumPy's multiplication: `and` on booleans. -/
-def withMul (a : AnyNDArray)
-    (k : {α : Type} → [Storage α] → [HasDType α] → (α → α → α) → NDArray α → IO UInt32) :
-    IO UInt32 :=
-  match a.dtype with
-  | .bool => (tryAs Bool a (k (· && ·))).getD (reject "unreachable")
-  | dt => Creation.withCreate dt fun {α} _ => (tryAs α a (k (· * ·))).getD (reject "unreachable")
+/-- Runs `k` on the input, with the product of its data type (`&&` on booleans). -/
+macro "withMul " a:term:max k:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .bool => (tryAs Bool $a (($k : {α : Type} → [Storage α] → [HasDType α] → (α → α → α) → NDArray α →
+      IO UInt32) (· && ·))).getD (reject "unreachable")
+  | dt => withCreate dt fun α _ => (tryAs α $a (($k : {α : Type} → [Storage α] → [HasDType α] →
+      (α → α → α) → NDArray α → IO UInt32) (· * ·))).getD (reject "unreachable") : IO UInt32))
 
 /-- Parses the arguments `offset`, `axis1` and `axis2`. -/
 def parseDiag (args : List String) : Option (Int × Int × Int) :=
@@ -34,7 +34,7 @@ def parseDiag (args : List String) : Option (Int × Int × Int) :=
 
 /-- The operations of `Numeric.NDArray.Diagonal`. -/
 def ops : List Op := [
-  anyUnary "diagonal" fun out x args => match parseDiag args with
+  cli_anyUnary "diagonal" fun out x args => match parseDiag args with
     | some (o, a1, a2) => match x.diagonal? o a1 a2 with
       | some r => write out r
       | none => reject "invalid axes"
@@ -46,19 +46,19 @@ def ops : List Op := [
       a.trace? o a1 a2 dt
     | _ => .error "expected the arguments offset, axis1, axis2 and dtype",
   ⟨"diag", 1, fun out ins args => match ins, args with
-    | [a], [k] => Creation.withZeroOne a fun x => do
+    | [a], [k] => withZeroOne a fun x => do
       let some k := k.toInt? | reject s!"bad diagonal {k}"
       match x.diag? k with
       | some r => write out r
       | none => reject "diag of an array with neither 1 nor 2 axes"
     | _, _ => reject "expected one input and the diagonal"⟩,
   ⟨"outer", 2, fun out ins args => match ins, args with
-    | [a, b], [] => withMul a fun {α} _ _ mul x =>
-      match HasDType.ofAny? (α := α) b with
+    | [a, b], [] => withMul a fun mul x =>
+      match sameTypeAs? x b with
       | some y => write out (NDArray.outerWith mul x y)
       | none => reject "inputs of different data types"
     | _, _ => reject "expected two inputs"⟩,
-  ordUnary "argwhere" fun out x args => match args with
+  cli_ordUnary "argwhere" fun out x args => match args with
     | [] => write out (toInt64 x.argwhere)
     | _ => reject "bad arguments"]
 

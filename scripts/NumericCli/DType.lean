@@ -32,8 +32,8 @@ def parseDType (s : String) : Option DType := DType.ofName? s
 def zeroScalar (dt : DType) : AnyNDArray := ⟨dt, NDArray.scalar (dt.ofBits fun _ => 0)⟩
 
 /-- Writes an array of any data type. -/
-def writeAny (out : String) (a : AnyNDArray) : IO UInt32 := do
-  a.save out
+def writeAny (out : Out) (a : AnyNDArray) : IO UInt32 := do
+  out.saveAny a
   return 0
 
 /-- A binary operation with promotion. -/
@@ -45,20 +45,18 @@ def promoting (name : String) (f : AnyNDArray → AnyNDArray → Except String A
     | _, _ => reject "expected two inputs and no argument"⟩
 
 /-- An operation on complex arrays. -/
-def complexOp (name : String)
-    (f : {α : Type} → [Storage α] → [HasDType α] → [HasDType (Complex α)] → [ComplexPart α] →
-      [Add α] → [Mul α] → [Div α] → [Neg α] → [LT α] → [DecidableLT α] → [BEq α] → [Zero α] →
-      [One α] → String → NDArray (Complex α) → IO UInt32) : Op :=
-  ⟨name, 1, fun out ins args => match ins, args with
+macro "cli_complexOp " name:term:max f:term : term =>
+  `((
+  ⟨$name, 1, fun out ins args => match ins, args with
     | [a], [] => match a.dtype with
       | .complex64 => match HasDType.ofAny? (α := Complex64) a with
-        | some x => f out x
+        | some x => ($f : {α : Type} → [Storage α] → [HasDType α] → [HasDType (Complex α)] → [ComplexPart α] → [Add α] → [Mul α] → [Div α] → [Neg α] → [LT α] → [DecidableLT α] → [BEq α] → [Zero α] → [One α] → Out → NDArray (Complex α) → IO UInt32) out x
         | none => reject "unreachable"
       | .complex128 => match HasDType.ofAny? (α := Complex128) a with
-        | some x => f out x
+        | some x => ($f : {α : Type} → [Storage α] → [HasDType α] → [HasDType (Complex α)] → [ComplexPart α] → [Add α] → [Mul α] → [Div α] → [Neg α] → [LT α] → [DecidableLT α] → [BEq α] → [Zero α] → [One α] → Out → NDArray (Complex α) → IO UInt32) out x
         | none => reject "unreachable"
-      | dt => reject s!"{name} expects a complex array, not {dt}"
-    | _, _ => reject "expected one input and no argument"⟩
+      | dt => reject s!"{$name} expects a complex array, not {dt}"
+    | _, _ => reject "expected one input and no argument"⟩ : Op))
 
 /-- The operations on data types. -/
 def ops : List Op := [
@@ -133,10 +131,10 @@ def ops : List Op := [
       let vals : List Int := [ii.bits, ii.min, ii.max]
       writeAny out ⟨ii.dtype, NDArray.ofList1 (vals.map fun v => ii.dtype.ofBits fun _ => UInt64.ofInt v)⟩
     | _, _ => reject "expected a data type"⟩,
-  complexOp "real" fun out x => write out (x.map (·.re)),
-  complexOp "imag" fun out x => write out (x.map (·.im)),
-  complexOp "conj" fun out x => write out (x.map Complex.conj),
-  complexOp "complex_abs" fun out x => write out (x.map Complex.abs)
+  cli_complexOp "real" fun out x => write out (x.map (·.re)),
+  cli_complexOp "imag" fun out x => write out (x.map (·.im)),
+  cli_complexOp "conj" fun out x => write out (x.map Complex.conj),
+  cli_complexOp "complex_abs" fun out x => write out (x.map Complex.abs)
 ]
 
 end NumericCli.DTypeOps

@@ -26,19 +26,19 @@ def parseMode : String → Option PutMode
 /-- The operations of `Numeric.NDArray.Assign`. -/
 def ops : List Op := [
   ⟨"put", 2, fun out ins args => match ins, args with
-    | [a, v], [ind, mode] => withAny a fun {α} _ _ x => do
+    | [a, v], [ind, mode] => withArray a fun x => do
       let some ind := (if ind.isEmpty then some [] else (ind.splitOn ",").mapM String.toInt?)
         | reject s!"bad positions {ind}"
       let some mode := parseMode mode | reject s!"bad mode {mode}"
-      let some y := HasDType.ofAny? (α := α) v | reject "values of another data type"
+      let some y := sameTypeAs? x v | reject "values of another data type"
       match x.put? ind y mode with
       | some r => write out r
       | none => reject "position out of range"
     | _, _ => reject "expected two inputs, the positions and the mode"⟩,
   ⟨"place", 3, fun out ins args => match ins, args with
-    | [a, m, v], [] => withAny a fun {α} _ _ x => do
+    | [a, m, v], [] => withArray a fun x => do
       let some mask := HasDType.ofAny? (α := Bool) m | reject "the mask must be Boolean"
-      let some y := HasDType.ofAny? (α := α) v | reject "values of another data type"
+      let some y := sameTypeAs? x v | reject "values of another data type"
       match x.place? mask y with
       | some r => write out r
       | none => reject "mask of another size, or no values"
@@ -48,7 +48,7 @@ def ops : List Op := [
     match AnyNDArray.ix? ins with
     | some rs => do
       for (r, k) in rs.zipIdx do
-        r.save s!"{out}_{k}.npy"
+        (out.part k).saveAny r
       return 0
     | none => reject "arrays must be 1-dimensional"⟩]
 

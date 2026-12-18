@@ -1,155 +1,123 @@
-"""Times the operations of `numeric-bench` in Numeric and in NumPy, and prints a table of both.
+"""Benchmarks of Numeric against NumPy.
 
-    lake build numeric-bench && .venv/bin/python python/bench.py [N] [--markdown]
+    lake build numeric-bench
+    .venv/bin/python python/bench.py run [-k FILTER] [--quick] [--out FILE]
+    .venv/bin/python python/bench.py report FILE
+    .venv/bin/python python/bench.py compare BASE NEW
+    .venv/bin/python python/bench.py list
+    .venv/bin/python python/bench.py check [-k FILTER]
 
-The table is drawn with box characters, or written in Markdown with `--markdown`, as in `PLAN.md`.
+`run` measures every case of the benchmarks of `python/benchmarks/` (or those whose name or area
+contains FILTER) in Numeric and in NumPy, on one of the fastest cores of the machine, with NumPy's
+BLAS on one thread, and writes the results to a JSON file (by default
+`bench-results/<commit>.json`). `--quick` measures one size per benchmark, the one closest to 10⁵
+entries. `report` prints a recorded run; `compare` lists the cases whose Numeric time changed
+between two runs. `list` lists the benchmarks; `check` runs every case once at the smallest size,
+without timing, and checks the results against NumPy and that every operation has a benchmark.
 """
 
 import argparse
+import json
 import os
-import subprocess
-import time
-
-import numpy as np
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BENCH = os.environ.get("NUMERIC_BENCH", os.path.join(ROOT, ".lake", "build", "bin", "numeric-bench"))
+import sys
 
 
-def best(f, reps=5):
-    f()
-    times = []
-    for _ in range(reps):
-        t0 = time.perf_counter()
-        f()
-        times.append(time.perf_counter() - t0)
-    return min(times) * 1e3
-
-
-def entries(k):
-    """Writes `k` as `10ⁿ` when it is a power of ten."""
-    n = len(str(k)) - 1
-    return "10" + str(n).translate(str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")) if k == 10**n else str(k)
-
-
-def table(header, rows, align, markdown=False):
-    """Lays out `rows` under `header`, each column as wide as its widest cell.
-
-    `align` gives `"<"` (left) or `">"` (right) for each column. The result is a Markdown table if
-    `markdown` holds, and a table drawn with box characters otherwise.
-    """
-    widths = [max(map(len, col)) for col in zip(header, *rows)]
-
-    def row(cells, edge):
-        inner = f" {edge} ".join(f"{c:{a}{w}}" for c, a, w in zip(cells, align, widths))
-        return f"{edge} {inner} {edge}"
-
-    if markdown:
-        rule = "|" + "|".join(
-            "-" * (w + 1) + ":" if a == ">" else ":" + "-" * (w + 1) for a, w in zip(align, widths)
-        ) + "|"
-        return "\n".join([row(header, "|"), rule, *(row(r, "|") for r in rows)])
-
-    def rule(left, mid, right):
-        return left + mid.join("─" * (w + 2) for w in widths) + right
-
-    return "\n".join([
-        rule("┌", "┬", "┐"),
-        row(header, "│"),
-        rule("├", "┼", "┤"),
-        *(row(r, "│") for r in rows),
-        rule("└", "┴", "┘"),
-    ])
-
-
-def set_rows(m, v):
-    """`m[::2] = v` on a copy of `m`, then the sum: Numeric's arrays are values, so `setIndex!`
-    copies the buffer of `m`, which is shared, before writing into it."""
-    c = m.copy()
-    c[::2] = v
-    return c.sum()
+def parse():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="measure and record")
+    r.add_argument("-k", "--filter", default="", help="only benchmarks whose name or area contains this")
+    r.add_argument("--quick", action="store_true", help="one size per benchmark, near 10^5 entries")
+    r.add_argument("--sizes", default="", help="comma-separated sizes instead of the declared ones")
+    r.add_argument("--budget", type=int, default=200, help="milliseconds per measurement and library")
+    r.add_argument("--core", type=int, default=None, help="processor core (default: a fastest one)")
+    r.add_argument("--blas-threads", default="1", help="threads of NumPy's BLAS (default 1)")
+    r.add_argument("--out", default=None, help="the JSON file of the results")
+    rep = sub.add_parser("report", help="print a recorded run")
+    rep.add_argument("file")
+    c = sub.add_parser("compare", help="compare Numeric's times between two runs")
+    c.add_argument("base")
+    c.add_argument("new")
+    c.add_argument("--threshold", type=float, default=0.1)
+    sub.add_parser("list", help="list the benchmarks")
+    ch = sub.add_parser("check", help="run every case once, check results and coverage")
+    ch.add_argument("-k", "--filter", default="")
+    return p.parse_args()
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("n", nargs="?", type=int, default=10**6,
-                        help="number of entries of the large arrays (rounded down to a square)")
-    parser.add_argument("--markdown", action="store_true", help="print the table in Markdown")
-    args = parser.parse_args()
-    r = int(args.n**0.5)
-    x = np.arange(r * r, dtype=np.float64)
-    m = x.reshape(r, r)
-    v = np.arange(r, dtype=np.float64)
-    mm = np.arange(10000, dtype=np.float64).reshape(100, 100)
-    idx = (np.arange(r) * 7919) % r
-    # The keys of the searches: `0, …, r * r - 1` in another order, divided by `r`, so in `[0, r)`.
-    keys = ((np.arange(r * r) * 7919) % (r * r)) / r
-    # `v` in another order, and the permutation that sorts it.
-    w = v[idx]
-    sorter = np.argsort(w)
-    # `0, …, r - 1` in another order, each `r` times, for `unique` and `isin`.
-    dup = ((np.arange(r * r) * 7919) % r).astype(np.float64)
-    small = np.arange(100, dtype=np.float64)
-    a3 = np.arange(10000, dtype=np.float64).reshape(100, 10, 10)
-    b3 = np.arange(10000, dtype=np.float64).reshape(10, 10, 100)
-    numpy = {
-        "elementwise add": lambda: (x + x).sum(),
-        "multiply by a scalar": lambda: (x * 2).sum(),
-        "broadcast add (matrix + row)": lambda: (m + v).sum(),
-        "transpose (copy)": lambda: np.ascontiguousarray(m.T).sum(),
-        "sum along axis 0": lambda: m.sum(axis=0).sum(),
-        "sum along axis 1": lambda: m.sum(axis=1).sum(),
-        "sum of all entries": lambda: m.sum(),
-        "slice [::2] (copy)": lambda: m[::2].copy().sum(),
-        "matmul 100x100": lambda: (mm @ mm).sum(),
-        "tensordot (axes 2)": lambda: np.tensordot(a3, b3, axes=2).sum(),
-        "tensordot (axes [0], [0])": lambda: np.tensordot(mm, mm, axes=([0], [0])).sum(),
-        "exp": lambda: np.exp(x).sum(),
-        "mean along axis 1": lambda: m.mean(axis=1).sum(),
-        "max along axis 0": lambda: m.max(axis=0).sum(),
-        "var along axis 0": lambda: m.var(axis=0).sum(),
-        "var along axis 1": lambda: m.var(axis=1).sum(),
-        "std along axis 1": lambda: m.std(axis=1).sum(),
-        "argmax along axis 0": lambda: m.argmax(axis=0).sum(),
-        "argmax along axis 1": lambda: m.argmax(axis=1).sum(),
-        "cumulative sum along axis 1": lambda: np.cumulative_sum(m, axis=1).sum(),
-        "where (matrix > row)": lambda: np.where(m > v, m, v).sum(),
-        "flip along axis 0": lambda: np.flip(m, axis=0).copy().sum(),
-        "roll along axis 1": lambda: np.roll(m, 3, axis=1).sum(),
-        "concat along axis 0": lambda: np.concat([m, m], axis=0).sum(),
-        "take 1000 rows": lambda: np.take(m, idx, axis=0).sum(),
-        "sort along axis 1": lambda: np.sort(m, axis=1).sum(),
-        "searchsorted (keys in a row)": lambda: np.searchsorted(v, keys).sum(),
-        "searchsorted with sorter": lambda: np.searchsorted(w, keys, sorter=sorter).sum(),
-        "unique_values": lambda: np.unique_values(dup).sum(),
-        "unique_counts": lambda: sum(g.sum() for g in np.unique_counts(dup)),
-        "unique_inverse": lambda: sum(g.sum() for g in np.unique_inverse(dup)),
-        "isin (100 values)": lambda: np.isin(dup, small).sum(),
-        "set every other row": lambda: set_rows(m, v),
-        "arange (float)": lambda: np.arange(0.0, r * r, 1.0).sum(),
-        "linspace": lambda: np.linspace(0.0, 1.0, r * r).sum(),
-        "meshgrid (two vectors)": lambda: sum(g.sum() for g in np.meshgrid(v, v)),
-        "tril": lambda: np.tril(m).sum(),
-        "diff along axis 0": lambda: np.diff(m, axis=0).sum(),
-        "diff along axis 1": lambda: np.diff(m, axis=1).sum(),
-        "broadcast_arrays (column, row)": lambda: sum(
-            g.sum() for g in np.broadcast_arrays(v.reshape(r, 1), v.reshape(1, r))),
-    }
-    out = subprocess.run([BENCH, str(args.n)], capture_output=True, text=True, check=True).stdout
-    rows = []
-    for line in out.strip().splitlines():
-        label, ms, _ = line.split("\t")
-        ms = float(ms)
-        np_ms = best(numpy[label])
-        rows.append([label, f"{ms:.2f}", f"{np_ms:.2f}", f"{ms / np_ms:.1f}"])
-    size = f"{r}×{r} or {entries(r * r)} entries"
-    header = ["Operation", "Numeric (ms)", f"NumPy {np.__version__} (ms)", "ratio"]
-    if args.markdown:
-        header[0] = f"Operation ({size}, float64)"
-    else:
-        print(f"float64, {size}\n")
-    print(table(header, rows, "<>>>", args.markdown))
-    print("\nEach operation also sums its result, in both libraries; best of 5 runs.")
+    args = parse()
+    # NumPy reads these when it is imported: single-threaded BLAS, as Numeric is single-threaded.
+    threads = getattr(args, "blas_threads", "1")
+    for var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ[var] = threads
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from benchmarks import core, report, run
+
+    if args.cmd == "report":
+        with open(args.file) as f:
+            print(report.text_report(json.load(f)))
+        return
+    if args.cmd == "compare":
+        with open(args.base) as f, open(args.new) as g:
+            print(report.compare(json.load(f), json.load(g), args.threshold))
+        return
+
+    benches = [b for b in core.load_all()
+               if getattr(args, "filter", "") in b.name or getattr(args, "filter", "") in b.area]
+    if args.cmd == "list":
+        for b in benches:
+            n_cases = len(b.sizes) * len(list(b.combinations()))
+            print(f"{b.area:14} {b.name:36} {b.op or 'reference.' + b.reference:28} "
+                  f"{b.complexity:8} {n_cases} cases")
+        print(f"\n{len(benches)} benchmarks")
+        return
+    if args.cmd == "check":
+        sys.exit(check(benches, core, run))
+
+    core_id = args.core if args.core is not None else run.fastest_core()
+    run.pin(core_id)
+    meta = run.metadata(core_id, args.budget)
+    sizes = [int(s) for s in args.sizes.split(",") if s] or None
+    records = []
+    for b in benches:
+        bsizes = sizes or ([min(b.sizes, key=lambda s: abs(s - 10**5))] if args.quick else b.sizes)
+        for n, params in b.cases(bsizes):
+            r = run.run_case(b, n, params, args.budget)
+            records.append(r)
+            q = report.ratio(r)
+            print(f"{b.name:32} {report.fmt_params(params):40.40} {r['entries']:>10} "
+                  f"{report.fmt_time(r['lean']['median_ns']) if r.get('lean') else '–':>10} "
+                  f"{report.fmt_time(r['numpy']['median_ns']) if r.get('numpy') else '–':>10} "
+                  f"{f'{q:.2f}' if q else '–':>7}  {r['check']}", flush=True)
+    results = {"metadata": meta, "records": records}
+    out = args.out or os.path.join(run.ROOT, "bench-results",
+                                   f"{meta['commit']}{'-modified' if meta['dirty'] else ''}.json")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w") as f:
+        json.dump(results, f, indent=1)
+    print(f"\n{len(records)} cases written to {out}")
+
+
+def check(benches, core, run):
+    """Runs every case once at its smallest size; returns 1 if a result disagrees with NumPy or an
+    operation has no benchmark."""
+    failures = []
+    for b in benches:
+        for n, params in b.cases([min(b.sizes)]):
+            r = run.run_case(b, n, params, 0, timed=False)
+            if not run.ok(r):
+                failures.append(f"{b.name} {params} n={n}: {r['check']}")
+    code, out, _ = run.lean(["list"])
+    ops = {line.split("\t")[0] for line in out.splitlines()} - {""}
+    missing = sorted(o for o in ops - {b.op for b in core.REGISTRY} - set(core.UNBENCHMARKED)
+                     if not o.startswith("npbench."))
+    for f in failures:
+        print("disagrees:", f)
+    if missing:
+        print(f"{len(missing)} operation(s) without a benchmark: {' '.join(missing)}")
+    print(f"{sum(1 for _ in benches)} benchmarks checked; {len(failures)} disagreement(s)")
+    return 1 if failures or missing else 0
 
 
 if __name__ == "__main__":

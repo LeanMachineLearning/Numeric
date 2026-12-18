@@ -14,24 +14,24 @@ namespace NumericCli.SetOps
 
 /-- The operations of `Numeric.NDArray.Set`. -/
 def ops : List Op := [
-  ordUnary "unique_values" fun out x args => match args with
+  cli_ordUnary "unique_values" fun out x args => match args with
     | [] => write out x.uniqueValues
     | _ => reject "bad arguments",
-  ordUnary "unique_counts" fun out x args => match args with
+  cli_ordUnary "unique_counts" fun out x args => match args with
     | [] => do
       let (v, c) := x.uniqueCounts
       writeAt out 0 v
       writeAt out 1 (toInt64 c)
       return 0
     | _ => reject "bad arguments",
-  ordUnary "unique_inverse" fun out x args => match args with
+  cli_ordUnary "unique_inverse" fun out x args => match args with
     | [] => do
       let (v, i) := x.uniqueInverse
       writeAt out 0 v
       writeAt out 1 (toInt64 i)
       return 0
     | _ => reject "bad arguments",
-  ordUnary "unique_all" fun out x args => match args with
+  cli_ordUnary "unique_all" fun out x args => match args with
     | [] => do
       let u := x.uniqueAll
       writeAt out 0 u.values

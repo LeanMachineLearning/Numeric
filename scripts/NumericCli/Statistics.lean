@@ -35,64 +35,68 @@ def op1 (name : String) (run : AnyNDArray → List String → Result) : Op :=
     | _ => reject "expected one input"⟩
 
 /-- `max` or `min`: arguments `axes` and `keepdims`. -/
-def maxMin (name : String)
-    (f : {α : Type} → [CliAny α] → NDArray α → Option (List Int) → Bool → Option (NDArray α)) :
-    Op :=
-  op1 name fun a args => match args with
+macro "cli_maxMin " name:term:max f:term : term =>
+  `((
+  op1 $name fun a args => match args with
     | [axes, keepdims] => do
       let some axes := parseAxes axes | .error s!"bad axes {axes}"
-      withAny a fun x => match f x axes (keepdims == "true") with
+      withAny a fun x =>
+        match ($f : {α : Type} → [CliAny α] → NDArray α → Option (List Int) → Bool → Option (NDArray α)) x axes
+          (keepdims == "true") with
         | some r => ok r
         | none => .error "invalid axes, or zero-size array to a reduction without identity"
-    | _ => .error "expected the arguments axes and keepdims"
+    | _ => .error "expected the arguments axes and keepdims" : Op))
 
 /-- `argmax` or `argmin`: arguments `axis` and `keepdims`. The positions are written as `int64`. -/
-def argMaxMin (name : String)
-    (f : {α : Type} → [CliAny α] → NDArray α → Option Int → Bool → Option (NDArray Nat)) : Op :=
-  op1 name fun a args => match args with
+macro "cli_argMaxMin " name:term:max f:term : term =>
+  `((
+  op1 $name fun a args => match args with
     | [axis, keepdims] => do
       let some axis := parseAxis? axis | .error s!"bad axis {axis}"
-      withAny a fun x => match f x axis (keepdims == "true") with
+      withAny a fun x =>
+        match ($f : {α : Type} → [CliAny α] → NDArray α → Option Int → Bool → Option (NDArray Nat)) x axis
+          (keepdims == "true") with
         | some r => ok (r.map Int64.ofNat)
         | none => .error "invalid axis, or empty sequence"
-    | _ => .error "expected the arguments axis and keepdims"
+    | _ => .error "expected the arguments axis and keepdims" : Op))
 
-/-- Runs `k` on a floating-point input, converting `int64` to `float64` as NumPy's `mean` does. -/
-def withMeanInput (a : AnyNDArray) (k : {α : Type} → [CliFloat α] → NDArray α → Result) : Result :=
-  match a.dtype with
-  | .int64 => do k ((← cast Int64 a).map Int64.toFloat)
-  | _ => withFloat a k
+/-- Runs `k` on a real floating-point input, or on an `int64` input converted to `float64`, as
+`mean` does. -/
+macro "withMeanInput " a:term:max k:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .int64 => do ($k : NDArray Float → Result) ((← cast Int64 $a).map Int64.toFloat)
+  | _ => withFloat $a $k : Result))
 
 /-- `var` or `std`: arguments `axes`, `correction` and `keepdims`. -/
-def moment (name : String)
-    (f : {α : Type} → [CliFloat α] → NDArray α → Option (List Int) → α → Bool → NDArray α) : Op :=
-  op1 name fun a args => match args with
+macro "cli_moment " name:term:max f:term : term =>
+  `((
+  op1 $name fun a args => match args with
     | [axes, correction, keepdims] => do
       let some axes := parseAxes axes | .error s!"bad axes {axes}"
       withMeanInput a fun x => do
         let some c := parseDecimal? correction | .error s!"bad correction {correction}"
         match axisMask x.ndim axes with
         | none => .error s!"invalid axes {axes}"
-        | some _ => ok (f x axes c (keepdims == "true"))
-    | _ => .error "expected the arguments axes, correction and keepdims"
+        | some _ => ok (($f : {α : Type} → [CliFloat α] → NDArray α → Option (List Int) → α → Bool → NDArray α) x axes c (keepdims == "true"))
+    | _ => .error "expected the arguments axes, correction and keepdims" : Op))
 
 /-- `cumulative_sum` or `cumulative_prod`: arguments `axis` and `include_initial`. -/
-def cumulative (name : String) (f : {α : Type} → [CliReal α] → α → α → α)
-    (init : {α : Type} → [CliReal α] → α) : Op :=
-  op1 name fun a args => match args with
+macro "cli_cumulative " name:term:max f:term:max init:term : term =>
+  `((
+  op1 $name fun a args => match args with
     | [axis, incl] => do
       let some axis := parseAxis? axis | .error s!"bad axis {axis}"
-      withReal a fun x => match x.cumulative? f init axis (incl == "true") with
+      withReal a fun x => match x.cumulative? $f $init axis (incl == "true") with
         | some r => ok r
         | none => .error s!"invalid axis {axis} for an array of shape {x.shape}"
-    | _ => .error "expected the arguments axis and include_initial"
+    | _ => .error "expected the arguments axis and include_initial" : Op))
 
 /-- The statistical operations. -/
 def ops : List Op := [
-  maxMin "max" fun x axes keepdims => x.max? axes keepdims,
-  maxMin "min" fun x axes keepdims => x.min? axes keepdims,
-  argMaxMin "argmax" fun x axis keepdims => x.argmax? axis keepdims,
-  argMaxMin "argmin" fun x axis keepdims => x.argmin? axis keepdims,
+  cli_maxMin "max" fun x axes keepdims => x.max? axes keepdims,
+  cli_maxMin "min" fun x axes keepdims => x.min? axes keepdims,
+  cli_argMaxMin "argmax" fun x axis keepdims => x.argmax? axis keepdims,
+  cli_argMaxMin "argmin" fun x axis keepdims => x.argmin? axis keepdims,
   op1 "mean" fun a args => match args with
     | [axes, keepdims] => do
       let some axes := parseAxes axes | .error s!"bad axes {axes}"
@@ -100,10 +104,10 @@ def ops : List Op := [
         | none => .error s!"invalid axes {axes}"
         | some _ => ok (x.mean axes (keepdims == "true"))
     | _ => .error "expected the arguments axes and keepdims",
-  moment "var" fun x axes c keepdims => x.var axes c keepdims,
-  moment "std" fun x axes c keepdims => x.std axes c keepdims,
-  cumulative "cumulative_sum" (· + ·) 0,
-  cumulative "cumulative_prod" (· * ·) 1
+  cli_moment "var" fun x axes c keepdims => x.var axes c keepdims,
+  cli_moment "std" fun x axes c keepdims => x.std axes c keepdims,
+  cli_cumulative "cumulative_sum" (· + ·) 0,
+  cli_cumulative "cumulative_prod" (· * ·) 1
 ]
 
 end NumericCli.Statistics

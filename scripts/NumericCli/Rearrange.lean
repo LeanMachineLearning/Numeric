@@ -23,18 +23,18 @@ def ops : List Op := [
     let ins ← args.mapM fun (p : String) => AnyNDArray.load p
     match ins with
     | [] => reject "need at least one key"
-    | a :: _ => withOrd a fun {α} _ _ => do
-      let some keys := ins.mapM (HasDType.ofAny? (α := α)) | reject "keys of different data types"
+    | a :: _ => withOrd a fun x => do
+      let some keys := ins.mapM (sameTypeAs? x) | reject "keys of different data types"
       match NDArray.lexsort? keys with
       | some r => write out (toInt64 r)
       | none => reject "keys of different shapes"⟩,
   ⟨"resize", 1, fun out ins args => match ins, args with
-    | [a], [s] => Creation.withZeroOne a fun x => do
+    | [a], [s] => withZeroOne a fun x => do
       let some s := (if s.isEmpty then some [] else (s.splitOn ",").mapM String.toNat?)
         | reject s!"bad shape {s}"
       write out (x.resize s)
     | _, _ => reject "expected one input and the shape"⟩,
-  ordUnary "trim_zeros" fun out x args => match args with
+  cli_ordUnary "trim_zeros" fun out x args => match args with
     | [trim] => match x.trimZeros? trim with
       | some r => write out r
       | none => reject s!"bad trim {trim}"

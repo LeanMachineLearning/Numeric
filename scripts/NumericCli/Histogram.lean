@@ -18,15 +18,16 @@ open Numeric
 
 namespace NumericCli.Histogram
 
-/-- Runs `k` on an array of booleans or integers. -/
-def withIntegral (a : AnyNDArray) (k : {α : Type} → [Storage α] → [AsType α Int64] → NDArray α →
-    IO UInt32) : IO UInt32 :=
-  let r : Option (IO UInt32) := match a.dtype with
-    | .bool => tryAs Bool a k | .int8 => tryAs Int8 a k | .int16 => tryAs Int16 a k
-    | .int32 => tryAs Int32 a k | .int64 => tryAs Int64 a k | .uint8 => tryAs UInt8 a k
-    | .uint16 => tryAs UInt16 a k | .uint32 => tryAs UInt32 a k | .uint64 => tryAs UInt64 a k
+/-- Runs `k` on the input, of a boolean or integer data type. Its continuation is copied into each branch, so
+that each copy compiles for its data type: a function taking the continuation would compile it once,
+through instance arguments, unboxed in none of the branches. -/
+macro "withIntegral " a:term:max k:term : term => `((
+  let r : Option (IO UInt32) := match ($a : AnyNDArray).dtype with
+    | .bool => tryAs Bool $a $k | .int8 => tryAs Int8 $a $k | .int16 => tryAs Int16 $a $k
+    | .int32 => tryAs Int32 $a $k | .int64 => tryAs Int64 $a $k | .uint8 => tryAs UInt8 $a $k
+    | .uint16 => tryAs UInt16 $a $k | .uint32 => tryAs UInt32 $a $k | .uint64 => tryAs UInt64 $a $k
     | _ => none
-  r.getD (reject s!"bincount of an array of data type {a.dtype.name}")
+  r.getD (reject s!"bincount of an array of data type {($a : AnyNDArray).dtype.name}") : IO UInt32))
 
 /-- Runs `k` on an array of a real data type, as `float64` weights. -/
 def withWeights (a : AnyNDArray) (k : {β : Type} → [Storage β] → [AsType β Float] → NDArray β →
@@ -50,10 +51,10 @@ def parseRange (s : String) : Option (Option (Float × Float)) :=
     | _ => none
 
 /-- Writes the two results of `histogram`. -/
-def writeHist {β : Type} [Storage β] [HasDType β] (out : String) (r : NDArray β × NDArray Float) :
+def writeHist {β : Type} [Storage β] [HasDType β] (out : Out) (r : NDArray β × NDArray Float) :
     IO UInt32 := do
-  r.1.save s!"{out}_0.npy"
-  r.2.save s!"{out}_1.npy"
+  (out.part 0).save r.1
+  (out.part 1).save r.2
   return 0
 
 /-- The outer edges of `histogram` on an array of `float64` or integers. -/

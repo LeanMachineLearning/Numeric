@@ -26,26 +26,35 @@ instance : CliOrd UInt64 := {}
 instance : CliOrd Float32 := {}
 instance : CliOrd Float := {}
 
-/-- Runs `k` on an array whose entries can be compared. -/
-def withOrd (a : AnyNDArray) (k : {α : Type} → [CliOrd α] → NDArray α → IO UInt32) : IO UInt32 :=
-  (tryAs Bool a k <|> tryAs Int8 a k <|> tryAs Int16 a k <|> tryAs Int32 a k <|> tryAs Int64 a k <|>
-    tryAs UInt8 a k <|> tryAs UInt16 a k <|> tryAs UInt32 a k <|> tryAs UInt64 a k <|>
-    tryAs Float32 a k <|> tryAs Float a k).getD
-    (reject s!"data type {a.dtype} is not supported by this operation in numeric-cli")
+/-- Runs `k` on the input, of an ordered data type. Its continuation is copied into each branch, so
+that each copy compiles for its data type: a function taking the continuation would compile it once,
+through instance arguments, unboxed in none of the branches. -/
+macro "withOrd " a:term:max k:term : term => `((
+  (tryAs Bool $a $k <|>
+    tryAs Int8 $a $k <|>
+    tryAs Int16 $a $k <|>
+    tryAs Int32 $a $k <|>
+    tryAs Int64 $a $k <|>
+    tryAs UInt8 $a $k <|>
+    tryAs UInt16 $a $k <|>
+    tryAs UInt32 $a $k <|>
+    tryAs UInt64 $a $k <|>
+    tryAs Float32 $a $k <|>
+    tryAs Float $a $k).getD
+    (reject s!"data type {($a : AnyNDArray).dtype} is not supported by this operation in numeric-cli") : IO UInt32))
 
-/-- Runs `k` on two arrays of the same data type whose entries can be compared. -/
-def withOrd2 (a b : AnyNDArray) (k : {α : Type} → [CliOrd α] → NDArray α → NDArray α → IO UInt32) :
-    IO UInt32 :=
-  withOrd a fun {α} _ x => match HasDType.ofAny? (α := α) b with
-    | some y => k x y
-    | none => reject "numeric-cli needs arrays of the same data type"
+/-- Runs `k` on two inputs of the same ordered data type. -/
+macro "withOrd2 " a:term:max b:term:max k:term : term => `((
+  withOrd $a fun x => match sameTypeAs? x $b with
+    | some y => ($k : {α : Type} → [CliOrd α] → NDArray α → NDArray α → IO UInt32) x y
+    | none => reject "numeric-cli needs arrays of the same data type" : IO UInt32))
 
 /-- A unary operation on an array whose entries can be compared. -/
-def ordUnary (name : String)
-    (f : {α : Type} → [CliOrd α] → String → NDArray α → List String → IO UInt32) : Op :=
-  ⟨name, 1, fun out ins args => match ins with
-    | [a] => withOrd a fun x => f out x args
-    | _ => reject "expected one input"⟩
+macro "cli_ordUnary " name:term:max f:term : term =>
+  `((
+  ⟨$name, 1, fun out ins args => match ins with
+    | [a] => withOrd a fun x => ($f : {α : Type} → [CliOrd α] → Out → NDArray α → List String → IO UInt32) out x args
+    | _ => reject "expected one input"⟩ : Op))
 
 /-- Parses `true` or `false`. -/
 def parseBool (s : String) : Option Bool :=
@@ -55,7 +64,7 @@ namespace Sorting
 
 /-- The operations of `Numeric.NDArray.Sort`. -/
 def ops : List Op := [
-  ordUnary "sort" fun out x args => match args with
+  cli_ordUnary "sort" fun out x args => match args with
     | [axis, descending, stable] => do
       let some axis := parseAxis axis | reject s!"bad axis {axis}"
       let some descending := parseBool descending | reject s!"bad flag {descending}"
@@ -64,7 +73,7 @@ def ops : List Op := [
       | some c => write out c
       | none => reject "axis out of range"
     | _ => reject "bad arguments",
-  ordUnary "argsort" fun out x args => match args with
+  cli_ordUnary "argsort" fun out x args => match args with
     | [axis, descending, stable] => do
       let some axis := parseAxis axis | reject s!"bad axis {axis}"
       let some descending := parseBool descending | reject s!"bad flag {descending}"

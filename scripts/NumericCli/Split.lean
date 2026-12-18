@@ -30,41 +30,42 @@ def parseSections (s : String) : Option Sections :=
   else none
 
 /-- A split with the given sections, then the list of pieces. -/
-def splitOp (name : String) (nargs : Nat)
-    (f : {α : Type} → [Storage α] → NDArray α → Sections → List String → Option (List (NDArray α))) :
-    Op :=
-  anyUnary name fun out x args => match args with
+macro "cli_splitOp " name:term:max nargs:term:max f:term : term =>
+  `((
+  cli_anyUnary $name fun out x args => match args with
     | sec :: rest => do
       let some sec := parseSections sec | reject s!"bad sections {sec}"
-      if rest.length + 1 ≠ nargs then reject "bad arguments" else
-      match f x sec rest with
+      if rest.length + 1 ≠ $nargs then reject "bad arguments" else
+      match ($f : {α : Type} → [Storage α] → NDArray α → Sections → List String →
+        Option (List (NDArray α))) x sec rest with
       | some cs => writeList out cs
       | none => reject "invalid split"
-    | [] => reject "bad arguments"
+    | [] => reject "bad arguments" : Op))
 
 /-- A stacking of a list of arrays. -/
-def stackOp (name : String)
-    (f : {α : Type} → [Storage α] → List (NDArray α) → Option (NDArray α)) : Op :=
-  Join.listOp name 0 fun out xs _ => match f xs with
+macro "cli_stackOp " name:term:max f:term : term =>
+  `((
+  cli_listOp $name 0 fun out xs _ =>
+    match ($f : {α : Type} → [Storage α] → List (NDArray α) → Option (NDArray α)) xs with
     | some r => write out r
-    | none => reject "invalid arrays"
+    | none => reject "invalid arrays" : Op))
 
 /-- The operations of `Numeric.NDArray.Split` and `Numeric.NDArray.Dims`. -/
 def ops : List Op := [
-  splitOp "split" 2 fun x sec rest => match rest with
+  cli_splitOp "split" 2 fun x sec rest => match rest with
     | [axis] => axis.toInt?.bind fun ax => x.split? sec ax
     | _ => none,
-  splitOp "array_split" 2 fun x sec rest => match rest with
+  cli_splitOp "array_split" 2 fun x sec rest => match rest with
     | [axis] => axis.toInt?.bind fun ax => x.arraySplit? sec ax
     | _ => none,
-  splitOp "hsplit" 1 fun x sec _ => x.hsplit? sec,
-  splitOp "vsplit" 1 fun x sec _ => x.vsplit? sec,
-  splitOp "dsplit" 1 fun x sec _ => x.dsplit? sec,
-  anyUnary "atleast_1d" fun out x _ => write out x.atLeast1d,
-  anyUnary "atleast_2d" fun out x _ => write out x.atLeast2d,
-  anyUnary "atleast_3d" fun out x _ => write out x.atLeast3d,
-  anyUnary "ravel" fun out x _ => write out x.ravel,
-  anyUnary "swapaxes" fun out x args => match args with
+  cli_splitOp "hsplit" 1 fun x sec _ => x.hsplit? sec,
+  cli_splitOp "vsplit" 1 fun x sec _ => x.vsplit? sec,
+  cli_splitOp "dsplit" 1 fun x sec _ => x.dsplit? sec,
+  cli_anyUnary "atleast_1d" fun out x _ => write out x.atLeast1d,
+  cli_anyUnary "atleast_2d" fun out x _ => write out x.atLeast2d,
+  cli_anyUnary "atleast_3d" fun out x _ => write out x.atLeast3d,
+  cli_anyUnary "ravel" fun out x _ => write out x.ravel,
+  cli_anyUnary "swapaxes" fun out x args => match args with
     | [a1, a2] => do
       let some a1 := a1.toInt? | reject s!"bad axis {a1}"
       let some a2 := a2.toInt? | reject s!"bad axis {a2}"
@@ -72,9 +73,9 @@ def ops : List Op := [
       | some r => write out r
       | none => reject "axis out of range"
     | _ => reject "bad arguments",
-  stackOp "vstack" NDArray.vstack?,
-  stackOp "hstack" NDArray.hstack?,
-  stackOp "dstack" NDArray.dstack?,
-  stackOp "column_stack" NDArray.columnStack?]
+  cli_stackOp "vstack" NDArray.vstack?,
+  cli_stackOp "hstack" NDArray.hstack?,
+  cli_stackOp "dstack" NDArray.dstack?,
+  cli_stackOp "column_stack" NDArray.columnStack?]
 
 end NumericCli.Split

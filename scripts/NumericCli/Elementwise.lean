@@ -77,16 +77,16 @@ instance : CliShift UInt64 := {}
 abbrev Result := Except String AnyNDArray
 
 /-- An array as a result. -/
-def ok {α : Type} [Storage α] [HasDType α] (a : NDArray α) : Result := .ok (HasDType.toAny a)
+@[specialize] def ok {α : Type} [Storage α] [HasDType α] (a : NDArray α) : Result := .ok (HasDType.toAny a)
 
 /-- The input `a` as an array of entries of type `α`, if it has this data type. -/
-def cast (α : Type) [Storage α] [HasDType α] (a : AnyNDArray) : Except String (NDArray α) :=
+@[specialize] def cast (α : Type) [Storage α] [HasDType α] (a : AnyNDArray) : Except String (NDArray α) :=
   match HasDType.ofAny? (α := α) a with
   | some x => .ok x
   | none => .error s!"data type {a.dtype} where {HasDType.dtype α} was expected"
 
 /-- The input `b` as an array of the data type of `x`. Mixed data types are not supported. -/
-def castLike {α : Type} [Storage α] [HasDType α] (_ : NDArray α) (b : AnyNDArray) :
+@[specialize] def castLike {α : Type} [Storage α] [HasDType α] (_ : NDArray α) (b : AnyNDArray) :
     Except String (NDArray α) :=
   cast α b
 
@@ -94,96 +94,102 @@ def castLike {α : Type} [Storage α] [HasDType α] (_ : NDArray α) (b : AnyNDA
 def unsupported (a : AnyNDArray) : Result :=
   .error s!"data type {a.dtype} is not supported by this operation"
 
-/-- Runs `k` on any input. -/
-def withAny (a : AnyNDArray) (k : {α : Type} → [CliAny α] → NDArray α → Result) : Result :=
-  match a.dtype with
-  | .bool => cast Bool a >>= k
-  | .int8 => cast Int8 a >>= k
-  | .int16 => cast Int16 a >>= k
-  | .int32 => cast Int32 a >>= k
-  | .int64 => cast Int64 a >>= k
-  | .uint8 => cast UInt8 a >>= k
-  | .uint16 => cast UInt16 a >>= k
-  | .uint32 => cast UInt32 a >>= k
-  | .uint64 => cast UInt64 a >>= k
-  | .float32 => cast Float32 a >>= k
-  | .float64 => cast Float a >>= k
-  | .complex64 => cast Complex64 a >>= k
-  | .complex128 => cast Complex128 a >>= k
+/-- Runs `k` on the input, of any data type. Its continuation is copied into each branch, so
+that each copy compiles for its data type: a function taking the continuation would compile it once,
+through instance arguments, unboxed in none of the branches. -/
+macro "withAny " a:term:max k:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .bool => cast Bool $a >>= $k
+  | .int8 => cast Int8 $a >>= $k
+  | .int16 => cast Int16 $a >>= $k
+  | .int32 => cast Int32 $a >>= $k
+  | .int64 => cast Int64 $a >>= $k
+  | .uint8 => cast UInt8 $a >>= $k
+  | .uint16 => cast UInt16 $a >>= $k
+  | .uint32 => cast UInt32 $a >>= $k
+  | .uint64 => cast UInt64 $a >>= $k
+  | .float32 => cast Float32 $a >>= $k
+  | .float64 => cast Float $a >>= $k
+  | .complex64 => cast Complex64 $a >>= $k
+  | .complex128 => cast Complex128 $a >>= $k : Result))
 
-/-- Runs `k` on an integer or floating-point input. -/
-def withReal (a : AnyNDArray) (k : {α : Type} → [CliReal α] → NDArray α → Result) : Result :=
-  match a.dtype with
-  | .int8 => cast Int8 a >>= k
-  | .int16 => cast Int16 a >>= k
-  | .int32 => cast Int32 a >>= k
-  | .int64 => cast Int64 a >>= k
-  | .uint8 => cast UInt8 a >>= k
-  | .uint16 => cast UInt16 a >>= k
-  | .uint32 => cast UInt32 a >>= k
-  | .uint64 => cast UInt64 a >>= k
-  | .float32 => cast Float32 a >>= k
-  | .float64 => cast Float a >>= k
-  | .bool | .complex64 | .complex128 => unsupported a
+/-- Runs `k` on the input, of an integer or real floating-point data type. Its continuation is copied into each branch, so
+that each copy compiles for its data type: a function taking the continuation would compile it once,
+through instance arguments, unboxed in none of the branches. -/
+macro "withReal " a:term:max k:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .int8 => cast Int8 $a >>= $k
+  | .int16 => cast Int16 $a >>= $k
+  | .int32 => cast Int32 $a >>= $k
+  | .int64 => cast Int64 $a >>= $k
+  | .uint8 => cast UInt8 $a >>= $k
+  | .uint16 => cast UInt16 $a >>= $k
+  | .uint32 => cast UInt32 $a >>= $k
+  | .uint64 => cast UInt64 $a >>= $k
+  | .float32 => cast Float32 $a >>= $k
+  | .float64 => cast Float $a >>= $k
+  | _ => unsupported $a : Result))
 
-/-- Runs `k` on a floating-point input. -/
-def withFloat (a : AnyNDArray) (k : {α : Type} → [CliFloat α] → NDArray α → Result) : Result :=
-  match a.dtype with
-  | .float32 => cast Float32 a >>= k
-  | .float64 => cast Float a >>= k
-  | _ => unsupported a
+/-- Runs `k` on the input, of a real floating-point data type. Its continuation is copied into each branch, so
+that each copy compiles for its data type: a function taking the continuation would compile it once,
+through instance arguments, unboxed in none of the branches. -/
+macro "withFloat " a:term:max k:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .float32 => cast Float32 $a >>= $k
+  | .float64 => cast Float $a >>= $k
+  | _ => unsupported $a : Result))
 
-/-- Runs `k` on an integer or boolean input. -/
-def withBits (a : AnyNDArray) (k : {α : Type} → [CliBits α] → NDArray α → Result) : Result :=
-  match a.dtype with
-  | .bool => cast Bool a >>= k
-  | .int8 => cast Int8 a >>= k
-  | .int16 => cast Int16 a >>= k
-  | .int32 => cast Int32 a >>= k
-  | .int64 => cast Int64 a >>= k
-  | .uint8 => cast UInt8 a >>= k
-  | .uint16 => cast UInt16 a >>= k
-  | .uint32 => cast UInt32 a >>= k
-  | .uint64 => cast UInt64 a >>= k
-  | _ => unsupported a
+/-- Runs `k` on the input, of a boolean or integer data type. Its continuation is copied into each branch, so
+that each copy compiles for its data type: a function taking the continuation would compile it once,
+through instance arguments, unboxed in none of the branches. -/
+macro "withBits " a:term:max k:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .bool => cast Bool $a >>= $k
+  | .int8 => cast Int8 $a >>= $k
+  | .int16 => cast Int16 $a >>= $k
+  | .int32 => cast Int32 $a >>= $k
+  | .int64 => cast Int64 $a >>= $k
+  | .uint8 => cast UInt8 $a >>= $k
+  | .uint16 => cast UInt16 $a >>= $k
+  | .uint32 => cast UInt32 $a >>= $k
+  | .uint64 => cast UInt64 $a >>= $k
+  | _ => unsupported $a : Result))
 
-/-- Runs `k` on an integer input. -/
-def withShift (a : AnyNDArray) (k : {α : Type} → [CliShift α] → NDArray α → Result) : Result :=
-  match a.dtype with
-  | .int8 => cast Int8 a >>= k
-  | .int16 => cast Int16 a >>= k
-  | .int32 => cast Int32 a >>= k
-  | .int64 => cast Int64 a >>= k
-  | .uint8 => cast UInt8 a >>= k
-  | .uint16 => cast UInt16 a >>= k
-  | .uint32 => cast UInt32 a >>= k
-  | .uint64 => cast UInt64 a >>= k
-  | _ => unsupported a
+/-- Runs `k` on the input, of an integer data type. Its continuation is copied into each branch, so
+that each copy compiles for its data type: a function taking the continuation would compile it once,
+through instance arguments, unboxed in none of the branches. -/
+macro "withShift " a:term:max k:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .int8 => cast Int8 $a >>= $k
+  | .int16 => cast Int16 $a >>= $k
+  | .int32 => cast Int32 $a >>= $k
+  | .int64 => cast Int64 $a >>= $k
+  | .uint8 => cast UInt8 $a >>= $k
+  | .uint16 => cast UInt16 $a >>= $k
+  | .uint32 => cast UInt32 $a >>= $k
+  | .uint64 => cast UInt64 $a >>= $k
+  | _ => unsupported $a : Result))
 
-/-- Runs `k` on a complex input. -/
-def withComplex (a : AnyNDArray)
-    (k : {α : Type} → [ComplexFloat α] → [ComplexPart α] → [Storage α] → [HasDType α] →
-      [HasDType (Complex α)] → NDArray (Complex α) → Result) : Result :=
-  match a.dtype with
-  | .complex64 => cast Complex64 a >>= k
-  | .complex128 => cast Complex128 a >>= k
-  | _ => unsupported a
+/-- Runs `k` on the input, of a complex data type. Its continuation is copied into each branch, so
+that each copy compiles for its data type: a function taking the continuation would compile it once,
+through instance arguments, unboxed in none of the branches. -/
+macro "withComplex " a:term:max k:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .complex64 => cast Complex64 $a >>= $k
+  | .complex128 => cast Complex128 $a >>= $k
+  | _ => unsupported $a : Result))
 
-/-- Runs `kf` on a floating-point input and `kc` on a complex input. -/
-def withInexact (a : AnyNDArray) (kf : {α : Type} → [CliFloat α] → NDArray α → Result)
-    (kc : {α : Type} → [ComplexFloat α] → [ComplexPart α] → [Storage α] → [HasDType α] →
-      [HasDType (Complex α)] → NDArray (Complex α) → Result) : Result :=
-  match a.dtype with
-  | .complex64 | .complex128 => withComplex a kc
-  | _ => withFloat a kf
+/-- Runs `kf` on a real floating-point input and `kc` on a complex one. -/
+macro "withInexact " a:term:max kf:term:max kc:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .complex64 | .complex128 => withComplex $a $kc
+  | _ => withFloat $a $kf : Result))
 
-/-- Runs `kr` on an integer or floating-point input and `kc` on a complex input. -/
-def withNumeric (a : AnyNDArray) (kr : {α : Type} → [CliReal α] → NDArray α → Result)
-    (kc : {α : Type} → [ComplexFloat α] → [ComplexPart α] → [Storage α] → [HasDType α] →
-      [HasDType (Complex α)] → NDArray (Complex α) → Result) : Result :=
-  match a.dtype with
-  | .complex64 | .complex128 => withComplex a kc
-  | _ => withReal a kr
+/-- Runs `kr` on an integer or real input and `kc` on a complex one. -/
+macro "withNumeric " a:term:max kr:term:max kc:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .complex64 | .complex128 => withComplex $a $kc
+  | _ => withReal $a $kr : Result))
 
 /-- Whether the data type is an integer type. -/
 def isIntegerType : DType → Bool
@@ -193,8 +199,8 @@ def isIntegerType : DType → Bool
 /-! ### Operations -/
 
 /-- Writes the result of an operation, or rejects it. -/
-def finish (out : String) : Result → IO UInt32
-  | .ok a => do a.save out; return 0
+def finish (out : Out) : Result → IO UInt32
+  | .ok a => do out.saveAny a; return 0
   | .error e => reject e
 
 /-- An operation with one input and no argument. -/
@@ -216,36 +222,43 @@ def op3 (name : String) (run : AnyNDArray → AnyNDArray → AnyNDArray → Resu
     | _, _ => reject "expected three inputs and no argument"⟩
 
 /-- Combines two arrays of the same data type with `f`, with broadcasting. -/
-def zip {α β : Type} [Storage α] [Storage β] [HasDType β] (f : α → α → β) (x y : NDArray α) :
+@[specialize] def zip {α β : Type} [Storage α] [Storage β] [HasDType β] (f : α → α → β) (x y : NDArray α) :
     Result :=
   match NDArray.zipWith? f x y with
   | some c => ok c
   | none => .error s!"shapes {x.shape} and {y.shape} do not broadcast together"
 
 /-- A binary function on integers and floats. -/
-def real2 (name : String) (f : {α : Type} → [CliReal α] → α → α → α) : Op :=
-  op2 name fun a b => withReal a fun x => do zip f x (← castLike x b)
+macro "cli_real2 " name:term:max f:term : term =>
+  `((
+  op2 $name fun a b => withReal a fun x => do zip $f x (← castLike x b) : Op))
 
 /-- A binary function on floats. -/
-def float2 (name : String) (f : {α : Type} → [CliFloat α] → α → α → α) : Op :=
-  op2 name fun a b => withFloat a fun x => do zip f x (← castLike x b)
+macro "cli_float2 " name:term:max f:term : term =>
+  `((
+  op2 $name fun a b => withFloat a fun x => do zip $f x (← castLike x b) : Op))
 
 /-- A comparison, on all data types. -/
-def compare2 (name : String) (f : {α : Type} → [CliAny α] → α → α → Bool) : Op :=
-  op2 name fun a b => withAny a fun x => do zip f x (← castLike x b)
+macro "cli_compare2 " name:term:max f:term : term =>
+  `((
+  op2 $name fun a b => withAny a fun x => do zip $f x (← castLike x b) : Op))
 
 /-- A bitwise function, on integers and booleans. -/
-def bits2 (name : String) (f : {α : Type} → [CliBits α] → α → α → α) : Op :=
-  op2 name fun a b => withBits a fun x => do zip f x (← castLike x b)
+macro "cli_bits2 " name:term:max f:term : term =>
+  `((
+  op2 $name fun a b => withBits a fun x => do zip $f x (← castLike x b) : Op))
 
 /-- A shift, on integers. -/
-def shift2 (name : String) (f : {α : Type} → [CliShift α] → α → α → α) : Op :=
-  op2 name fun a b => withShift a fun x => do zip f x (← castLike x b)
+macro "cli_shift2 " name:term:max f:term : term =>
+  `((
+  op2 $name fun a b => withShift a fun x => do zip $f x (← castLike x b) : Op))
 
 /-- A logical function, on booleans. -/
 def bool2 (name : String) (f : Bool → Bool → Bool) : Op :=
   op2 name fun a b => do zip f (← cast Bool a) (← cast Bool b)
 
+-- Each operation is compiled once per data type (`withAny` and the like copy it into each branch).
+set_option maxHeartbeats 2000000 in
 /-- The elementwise operations. -/
 def ops : List Op := [
   -- Unary functions on integers and floats.
@@ -286,8 +299,8 @@ def ops : List Op := [
   op1 "invert" (withBits · fun x => ok x.bitwiseInvert),
   op1 "logical_not" fun a => do ok (← cast Bool a).logicalNot,
   -- Binary functions on integers and floats.
-  real2 "floor_divide" NumOps.floorDivide,
-  real2 "remainder" NumOps.remainder,
+  cli_real2 "floor_divide" NumOps.floorDivide,
+  cli_real2 "remainder" NumOps.remainder,
   op2 "maximum" fun a b => withNumeric a (fun x => do zip Scalar.maximum x (← castLike x b))
     fun x => do zip Complex.maximum x (← castLike x b),
   op2 "minimum" fun a b => withNumeric a (fun x => do zip Scalar.minimum x (← castLike x b))
@@ -300,25 +313,25 @@ def ops : List Op := [
       .error "integers to negative integer powers are not allowed"
     else .ok r) fun x => do zip Complex.pow x (← castLike x b),
   -- Binary functions on floats.
-  float2 "divide" (· / ·),
-  float2 "arctan2" FloatOps.atan2,
-  float2 "hypot" FloatOps.hypot,
-  float2 "copysign" FloatOps.copysign,
-  float2 "nextafter" FloatOps.nextafter,
-  float2 "logaddexp" FloatOps.logaddexp,
+  cli_float2 "divide" (· / ·),
+  cli_float2 "arctan2" FloatOps.atan2,
+  cli_float2 "hypot" FloatOps.hypot,
+  cli_float2 "copysign" FloatOps.copysign,
+  cli_float2 "nextafter" FloatOps.nextafter,
+  cli_float2 "logaddexp" FloatOps.logaddexp,
   -- Comparisons.
-  compare2 "equal" (· == ·),
-  compare2 "not_equal" (· != ·),
-  compare2 "less" fun x y => decide (x < y),
-  compare2 "less_equal" fun x y => decide (x ≤ y),
-  compare2 "greater" fun x y => decide (x > y),
-  compare2 "greater_equal" fun x y => decide (x ≥ y),
+  cli_compare2 "equal" (· == ·),
+  cli_compare2 "not_equal" (· != ·),
+  cli_compare2 "less" fun x y => decide (x < y),
+  cli_compare2 "less_equal" fun x y => decide (x ≤ y),
+  cli_compare2 "greater" fun x y => decide (x > y),
+  cli_compare2 "greater_equal" fun x y => decide (x ≥ y),
   -- Bitwise and logical functions.
-  bits2 "bitwise_and" BitOps.bitwiseAnd,
-  bits2 "bitwise_or" BitOps.bitwiseOr,
-  bits2 "bitwise_xor" BitOps.bitwiseXor,
-  shift2 "left_shift" ShiftOps.leftShift,
-  shift2 "right_shift" ShiftOps.rightShift,
+  cli_bits2 "bitwise_and" BitOps.bitwiseAnd,
+  cli_bits2 "bitwise_or" BitOps.bitwiseOr,
+  cli_bits2 "bitwise_xor" BitOps.bitwiseXor,
+  cli_shift2 "left_shift" ShiftOps.leftShift,
+  cli_shift2 "right_shift" ShiftOps.rightShift,
   bool2 "logical_and" (· && ·),
   bool2 "logical_or" (· || ·),
   bool2 "logical_xor" xor,

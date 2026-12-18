@@ -30,42 +30,40 @@ instance : CliCreate UInt64 := {}
 instance : CliCreate Float32 := {}
 instance : CliCreate Float := {}
 
-/-- Runs `k` at the element type of a real numeric data type; rejects `bool` and the complex
-types. -/
-def withCreate (dt : DType) (k : {α : Type} → [CliCreate α] → IO UInt32) : IO UInt32 :=
-  match dt with
-  | .int8 => k (α := Int8)
-  | .int16 => k (α := Int16)
-  | .int32 => k (α := Int32)
-  | .int64 => k (α := Int64)
-  | .uint8 => k (α := UInt8)
-  | .uint16 => k (α := UInt16)
-  | .uint32 => k (α := UInt32)
-  | .uint64 => k (α := UInt64)
-  | .float32 => k (α := Float32)
-  | .float64 => k (α := Float)
-  | dt => reject s!"data type {dt} is not supported by this operation in numeric-cli"
+/-- Runs `k` at the element type of the data type `dt`, an integer or real floating-point one. Its continuation is copied into each branch, so
+that each copy compiles for its data type: a function taking the continuation would compile it once,
+through instance arguments, unboxed in none of the branches. -/
+macro "withCreate " dt:term:max k:term : term => `((
+  match ($dt : DType) with
+  | .int8 => ($k : (α : Type) → CliCreate α → IO UInt32) Int8 inferInstance
+  | .int16 => ($k : (α : Type) → CliCreate α → IO UInt32) Int16 inferInstance
+  | .int32 => ($k : (α : Type) → CliCreate α → IO UInt32) Int32 inferInstance
+  | .int64 => ($k : (α : Type) → CliCreate α → IO UInt32) Int64 inferInstance
+  | .uint8 => ($k : (α : Type) → CliCreate α → IO UInt32) UInt8 inferInstance
+  | .uint16 => ($k : (α : Type) → CliCreate α → IO UInt32) UInt16 inferInstance
+  | .uint32 => ($k : (α : Type) → CliCreate α → IO UInt32) UInt32 inferInstance
+  | .uint64 => ($k : (α : Type) → CliCreate α → IO UInt32) UInt64 inferInstance
+  | .float32 => ($k : (α : Type) → CliCreate α → IO UInt32) Float32 inferInstance
+  | .float64 => ($k : (α : Type) → CliCreate α → IO UInt32) Float inferInstance
+  | dt => reject s!"data type {dt} is not supported by this operation in numeric-cli" : IO UInt32))
 
 /-- The zero and the one of `Bool`, as NumPy's `False` and `True`. -/
 instance : Zero Bool := ⟨false⟩
 instance : One Bool := ⟨true⟩
 
-/-- Runs `k` on an array of any real data type, with its zero and one. -/
-def withZeroOne (a : AnyNDArray)
-    (k : {α : Type} → [Storage α] → [HasDType α] → [Zero α] → [One α] → NDArray α → IO UInt32) :
-    IO UInt32 :=
-  match a.dtype with
-  | .bool => (tryAs Bool a k).getD (reject "unreachable")
-  | dt => withCreate dt fun {α} _ => (tryAs α a k).getD (reject "unreachable")
+/-- Runs `k` on the input, of a boolean, integer or real floating-point data type. -/
+macro "withZeroOne " a:term:max k:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .bool => (tryAs Bool $a $k).getD (reject "unreachable")
+  | dt => withCreate dt fun α _ => (tryAs α $a $k).getD (reject "unreachable") : IO UInt32))
 
-/-- Runs `k` on an array of any real data type, with NumPy's difference: `!=` on booleans and the
-subtraction on numbers. -/
-def withDiff (a : AnyNDArray)
-    (k : {α : Type} → [Storage α] → [HasDType α] → (α → α → α) → NDArray α → IO UInt32) :
-    IO UInt32 :=
-  match a.dtype with
-  | .bool => (tryAs Bool a (k (· != ·))).getD (reject "unreachable")
-  | dt => withCreate dt fun {α} _ => (tryAs α a (k (· - ·))).getD (reject "unreachable")
+/-- Runs `k` on the input, with the difference of its data type (`!=` on booleans). -/
+macro "withDiff " a:term:max k:term : term => `((
+  match ($a : AnyNDArray).dtype with
+  | .bool => (tryAs Bool $a (($k : {α : Type} → [Storage α] → [HasDType α] → (α → α → α) → NDArray α →
+      IO UInt32) (· != ·))).getD (reject "unreachable")
+  | dt => withCreate dt fun α _ => (tryAs α $a (($k : {α : Type} → [Storage α] → [HasDType α] →
+      (α → α → α) → NDArray α → IO UInt32) (· - ·))).getD (reject "unreachable") : IO UInt32))
 
 /-- A scalar argument: an integer or a `float64`. -/
 inductive Scalar where
@@ -97,13 +95,13 @@ def ops : List Op := [
       match start, stop, step with
       | .int a, .int b, .int c =>
         let some dt := parseDType dtype .int64 | reject s!"bad data type {dtype}"
-        withCreate dt fun {α} _ =>
+        withCreate dt fun α _ =>
           match (NDArray.arange? a b c : Option (NDArray α)) with
           | some r => write out r
           | none => reject "arange: invalid arguments"
       | _, _, _ =>
         let some dt := parseDType dtype .float64 | reject s!"bad data type {dtype}"
-        withCreate dt fun {α} _ =>
+        withCreate dt fun α _ =>
           match (NDArray.arangeFloat? start.toFloat stop.toFloat step.toFloat :
               Option (NDArray α)) with
           | some r => write out r
@@ -144,11 +142,11 @@ def ops : List Op := [
         write out (NDArray.linspace start.toFloat.toFloat32 stop.toFloat.toFloat32 num.toNat endpoint)
       | _ => reject s!"bad data type {dtype}"
     | _ => reject "bad arguments"⟩,
-  Join.listOp "meshgrid" 1 fun out xs args => match args with
+  cli_listOp "meshgrid" 1 fun out xs args => match args with
     | ["xy"] => writeList out (NDArray.meshgrid xs .xy)
     | ["ij"] => writeList out (NDArray.meshgrid xs .ij)
     | _ => reject "bad indexing",
-  Join.listOp "broadcast_arrays" 0 fun out xs _ =>
+  cli_listOp "broadcast_arrays" 0 fun out xs _ =>
     match NDArray.broadcastArrays? xs with
     | some rs => writeList out rs
     | none => reject "shapes do not broadcast together",
@@ -172,7 +170,7 @@ def ops : List Op := [
       if dims.any (· < 0) then reject "negative dimensions" else
       let some dt := DType.ofName? dtype | reject s!"bad data type {dtype}"
       if dt == .bool then write out (NDArray.empty (dims.map Int.toNat) : NDArray Bool) else
-      withCreate dt fun {α} _ => write out (NDArray.empty (dims.map Int.toNat) : NDArray α)
+      withCreate dt fun α _ => write out (NDArray.empty (dims.map Int.toNat) : NDArray α)
     | _ => reject "bad arguments"⟩,
   ⟨"empty_like", 1, fun out ins args => match ins, args with
     | [a], [] => withZeroOne a fun x => write out x.emptyLike
@@ -184,8 +182,8 @@ def ops : List Op := [
     | [a], [] => withZeroOne a fun x => write out x.onesLike
     | _, _ => reject "bad arguments"⟩,
   ⟨"full_like", 2, fun out ins args => match ins, args with
-    | [a, v], [] => withZeroOne a fun {α} _ _ _ _ x =>
-      match HasDType.ofAny? (α := α) v with
+    | [a, v], [] => withZeroOne a fun x =>
+      match sameTypeAs? x v with
       | some v =>
         if h : v.shape = [] then write out (x.fullLike (v.item h))
         else reject "the fill value must be a scalar"
@@ -199,9 +197,9 @@ def ops : List Op := [
       let a ← AnyNDArray.load a
       let pre ← if pre == "none" then pure none else some <$> AnyNDArray.load pre
       let app ← if app == "none" then pure none else some <$> AnyNDArray.load app
-      withDiff a fun {α} _ _ f x => do
-        let some pre := pre.mapM (HasDType.ofAny? (α := α)) | reject "prepend: other data type"
-        let some app := app.mapM (HasDType.ofAny? (α := α)) | reject "append: other data type"
+      withDiff a fun f x => do
+        let some pre := pre.mapM (sameTypeAs? x) | reject "prepend: other data type"
+        let some app := app.mapM (sameTypeAs? x) | reject "append: other data type"
         match x.diffWith? f n.toNat axis pre app with
         | some r => write out r
         | none => reject "diff: invalid axis or arrays"

@@ -32,7 +32,14 @@ name = "numeric-cli"
 srcDir = "scripts"
 root = "NumericCliMain"
 
-# Times common operations; `python/bench.py` compares with NumPy.
+# The application kernels and reference loops of `numeric-bench`.
+[[lean_lib]]
+name = "NumericBenchKernels"
+srcDir = "scripts"
+globs = ["NumericBench.+"]
+
+# Times the operations of `numeric-cli` and the application kernels; `python/bench.py` prepares the
+# inputs, times NumPy and compares.
 [[lean_exe]]
 name = "numeric-bench"
 srcDir = "scripts"

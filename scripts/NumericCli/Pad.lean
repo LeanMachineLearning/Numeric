@@ -35,10 +35,10 @@ def parseMode : String → Option PadMode
 /-- The operations of `Numeric.NDArray.Pad`. -/
 def ops : List Op := [
   ⟨"pad", 2, fun out ins args => match ins, args with
-    | [a, c], [widths, mode] => withAny a fun {α} _ _ x => do
+    | [a, c], [widths, mode] => withArray a fun x => do
       let some widths := parseWidths widths | reject s!"bad widths {widths}"
       let some mode := parseMode mode | reject s!"bad mode {mode}"
-      let some cv := HasDType.ofAny? (α := α) c | reject "the constant has another data type"
+      let some cv := sameTypeAs? x c | reject "the constant has another data type"
       match cv.toArray[0]? with
       | some v =>
         match x.pad? widths mode v with

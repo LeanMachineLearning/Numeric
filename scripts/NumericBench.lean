@@ -1,106 +1,120 @@
-import Numeric
+import NumericCli.All
+import NumericBench.Apps
+import NumericBench.Reference
 
 /-!
 # `numeric-bench`
 
-Times common operations on `float64` arrays. `python/bench.py` runs the same operations in NumPy and
-prints both timings side by side.
+Times the operations of `numeric-cli` and the application kernels of `NumericBench.Apps`.
+`python/bench.py` prepares the inputs, runs the same computations in NumPy, checks that the results
+agree and reports both timings.
 
 ```
-numeric-bench N
+numeric-bench list
+numeric-bench once OP OUT IN... ARG...
+numeric-bench time OP BUDGET_MS OUT IN... ARG...
+numeric-bench reference NAME N BUDGET_MS
 ```
 
-`N` is the number of entries of the large arrays (a square number).
+* `list` prints the operations, with their number of input arrays.
+* `once` runs an operation once and writes its result, as `numeric-cli` does.
+* `time` runs it once and writes its result, then times it with the results kept in memory: it
+  repeats the operation in batches, doubling the batch until it lasts a fifth of the budget, then
+  times five batches. It prints `{"iterations": n, "batch_ns": [...]}`, the batch size and the
+  duration of each batch in nanoseconds.
+* `reference` times a loop of `NumericBench.Reference` on arrays of `N` entries, in the same way.
+
+The inputs are read through a reference at each repetition, so that the compiler cannot compute the
+operation once for all repetitions, and the results are kept in a reference, so that it cannot drop
+them.
 -/
 
-open Numeric
+open Numeric NumericCli
 
-/-- The 1-dimensional array `0, 1, …, n - 1`. -/
-def iota (n : Nat) : NDArray Float := NDArray.ofFn [n] fun i _ => (i.headD 0).toFloat
+/-- The operations that `numeric-bench` runs. -/
+def benchOps : List Op := allOps ++ NumericBench.Apps.ops
 
-/-- Runs `k` `reps` times and prints the best time, in milliseconds, after its label. -/
-def time (label : String) (reps : Nat) (k : Unit → Float) : IO Unit := do
-  let mut best : Nat := 0
-  let mut check : Float := 0
-  for r in [0:reps] do
-    let t0 ← IO.monoNanosNow
-    let v := k ()
-    -- Force the result before stopping the clock.
-    if v.isNaN then IO.print ""
-    let t1 ← IO.monoNanosNow
-    check := v
-    if r == 0 || t1 - t0 < best then best := t1 - t0
-  IO.println s!"{label}\t{best.toFloat / 1e6}\t{check}"
+/-- Times `k n` (which runs `n` repetitions and returns their duration in nanoseconds) on batches
+whose size doubles until a batch lasts `budget / 5`, then on five batches of that size. Stops
+earlier when one repetition alone exceeds the budget. Returns the batch size and the durations. -/
+def timeBatches (k : Nat → IO Nat) (budgetNs : Nat) : IO (Nat × Array Nat) := do
+  let target := budgetNs / 5
+  let mut n := 1
+  let mut t ← k 1
+  while t < target && n < 1000000000 do
+    -- Aim directly at the target, without growing more than tenfold at once.
+    n := if t == 0 then n * 10 else max (n * 2) (min (n * 10) (n * target / t + 1))
+    t ← k n
+  let batches := if t ≥ 2 * budgetNs then 1 else if t ≥ budgetNs then 3 else 5
+  let mut ts := #[t]
+  for _ in [1:batches] do
+    ts := ts.push (← k n)
+  return (n, ts)
 
-def main (args : List String) : IO Unit := do
-  let n := (args.head?.bind String.toNat?).getD 1000000
-  let r := Nat.sqrt n
-  let x := iota (r * r)
-  let m := (x.reshape? [r, r]).get!
-  let v := iota r
-  let mm := ((iota 10000).reshape? [100, 100]).get!
-  let idx : NDArray Int := NDArray.ofFn [r] fun i _ => (((i.headD 0) * 7919) % r : Nat)
-  -- The keys of the searches: `0, …, r * r - 1` in another order, divided by `r`, so in `[0, r)`.
-  let keys := NDArray.ofFn [r * r] fun i _ => (((i.headD 0) * 7919) % (r * r)).toFloat / r.toFloat
-  -- `v` in another order, and the permutation that sorts it.
-  let w := v.take! idx (some 0)
-  let sorter := w.argsort! (some 0)
-  -- `0, …, r - 1` in another order, each `r` times, for `unique` and `isin`.
-  let dup := NDArray.ofFn [r * r] fun i _ => (((i.headD 0) * 7919) % r).toFloat
-  let small := iota 100
-  let a3 := ((iota 10000).reshape? [100, 10, 10]).get!
-  let b3 := ((iota 10000).reshape? [10, 10, 100]).get!
-  let reps := 5
-  time "elementwise add" reps fun _ => (x + x).foldl (· + ·) 0
-  time "multiply by a scalar" reps fun _ => (x * 2).foldl (· + ·) 0
-  time "broadcast add (matrix + row)" reps fun _ => (m + v).foldl (· + ·) 0
-  time "transpose (copy)" reps fun _ => m.transpose.foldl (· + ·) 0
-  time "sum along axis 0" reps fun _ => (m.sum (some [0])).foldl (· + ·) 0
-  time "sum along axis 1" reps fun _ => (m.sum (some [1])).foldl (· + ·) 0
-  time "sum of all entries" reps fun _ => m.sum.foldl (· + ·) 0
-  time "slice [::2] (copy)" reps fun _ => (m.index! [.slice { step := some 2 }]).foldl (· + ·) 0
-  time "matmul 100x100" reps fun _ => (mm.matmul mm).foldl (· + ·) 0
-  time "tensordot (axes 2)" reps fun _ => (a3.tensordot b3 2).foldl (· + ·) 0
-  time "tensordot (axes [0], [0])" reps fun _ =>
-    (NDArray.tensordotAxes! mm mm [0] [0]).foldl (· + ·) 0
-  time "exp" reps fun _ => x.exp.foldl (· + ·) 0
-  time "mean along axis 1" reps fun _ => (m.mean (some [1])).foldl (· + ·) 0
-  time "max along axis 0" reps fun _ => (m.max (some [0])).foldl (· + ·) 0
-  time "var along axis 0" reps fun _ => (m.var (some [0])).foldl (· + ·) 0
-  time "var along axis 1" reps fun _ => (m.var (some [1])).foldl (· + ·) 0
-  time "std along axis 1" reps fun _ => (m.std (some [1])).foldl (· + ·) 0
-  time "argmax along axis 0" reps fun _ => (m.argmax (some 0)).foldl (· + ·.toFloat) 0
-  time "argmax along axis 1" reps fun _ => (m.argmax (some 1)).foldl (· + ·.toFloat) 0
-  time "cumulative sum along axis 1" reps fun _ => ((m.cumulativeSum? (some 1)).getD m).foldl (· + ·) 0
-  time "where (matrix > row)" reps fun _ =>
-    (NDArray.«where» (m.greater v) m v).foldl (· + ·) 0
-  time "flip along axis 0" reps fun _ => (m.flip! (some [0])).foldl (· + ·) 0
-  time "roll along axis 1" reps fun _ => (m.roll! [3] (some [1])).foldl (· + ·) 0
-  time "concat along axis 0" reps fun _ => (NDArray.concat! [m, m] (some 0)).foldl (· + ·) 0
-  time "take 1000 rows" reps fun _ => (m.take! idx (some 0)).foldl (· + ·) 0
-  time "sort along axis 1" reps fun _ => (m.sort! (some 1)).foldl (· + ·) 0
-  time "searchsorted (keys in a row)" reps fun _ => (v.searchsorted keys).foldl (· + ·.toFloat) 0
-  time "searchsorted with sorter" reps fun _ =>
-    (w.searchsortedSorter! keys sorter).foldl (· + ·.toFloat) 0
-  time "unique_values" reps fun _ => dup.uniqueValues.foldl (· + ·) 0
-  time "unique_counts" reps fun _ =>
-    let u := dup.uniqueCounts
-    u.1.foldl (· + ·) 0 + u.2.foldl (· + ·.toFloat) 0
-  time "unique_inverse" reps fun _ =>
-    let u := dup.uniqueInverse
-    u.1.foldl (· + ·) 0 + u.2.foldl (· + ·.toFloat) 0
-  time "isin (100 values)" reps fun _ =>
-    (NDArray.isin dup small).foldl (fun acc b => if b then acc + 1 else acc) 0
-  time "set every other row" reps fun _ =>
-    (m.setIndex! [.slice { step := some 2 }] v).foldl (· + ·) 0
-  time "arange (float)" reps fun _ =>
-    (NDArray.arangeFloat! 0 (r * r).toFloat 1 : NDArray Float).foldl (· + ·) 0
-  time "linspace" reps fun _ => (NDArray.linspace (0 : Float) 1 (r * r)).foldl (· + ·) 0
-  time "meshgrid (two vectors)" reps fun _ =>
-    (NDArray.meshgrid [v, v]).foldl (fun acc g => g.foldl (· + ·) acc) 0
-  time "tril" reps fun _ => (m.tril! 0).foldl (· + ·) 0
-  time "diff along axis 0" reps fun _ => (m.diff! 1 0).foldl (· + ·) 0
-  time "diff along axis 1" reps fun _ => (m.diff! 1 1).foldl (· + ·) 0
-  time "broadcast_arrays (column, row)" reps fun _ =>
-    (NDArray.broadcastArrays! [(v.reshape? [r, 1]).get!, (v.reshape? [1, r]).get!]).foldl
-      (fun acc g => g.foldl (· + ·) acc) 0
+/-- Prints the result of `timeBatches` as a JSON object. -/
+def report (r : Nat × Array Nat) : IO Unit :=
+  IO.println s!"\{\"iterations\": {r.1}, \"batch_ns\": {r.2.toList}}"
+
+/-- Runs `o` on the inputs `n` times, keeping its results in memory, and returns the duration in
+nanoseconds. -/
+def batch (o : Op) (ins : IO.Ref (List AnyNDArray)) (args : List String)
+    (results : IO.Ref (Array AnyNDArray)) (n : Nat) : IO Nat := do
+  let t0 ← IO.monoNanosNow
+  for _ in [0:n] do
+    results.set #[]
+    let xs ← ins.get
+    let _ ← o.run (.keep results) xs args
+  let t1 ← IO.monoNanosNow
+  return t1 - t0
+
+/-- Runs the reference loop `name` `n` times and returns the duration in nanoseconds. -/
+def referenceBatch (name : String) (ins : IO.Ref (FloatArray × FloatArray))
+    (out : IO.Ref FloatArray) (acc : IO.Ref Float) (n : Nat) : IO Nat := do
+  let t0 ← IO.monoNanosNow
+  for _ in [0:n] do
+    out.set .empty
+    let (a, b) ← ins.get
+    let _ ← NumericBench.Reference.run name a b out acc
+  let t1 ← IO.monoNanosNow
+  return t1 - t0
+
+/-- Finds an operation and loads its inputs. -/
+def prepare (op : String) (rest : List String) : IO (Option (Op × List AnyNDArray × List String)) := do
+  match benchOps.find? (·.name == op) with
+  | none => return none
+  | some o =>
+    let inputs ← (rest.take o.arity).mapM fun (p : String) => AnyNDArray.load p
+    return some (o, inputs, rest.drop o.arity)
+
+def main (args : List String) : IO UInt32 := do
+  match args with
+  | ["list"] =>
+    for o in benchOps do
+      IO.println s!"{o.name}\t{o.arity}"
+    return 0
+  | "once" :: op :: out :: rest =>
+    let some (o, inputs, extra) ← prepare op rest | reject s!"unknown operation {op}"
+    o.run (.file out) inputs extra
+  | "time" :: op :: budget :: out :: rest =>
+    let some budget := budget.toNat? | reject s!"budget {budget} is not a number of milliseconds"
+    let some (o, inputs, extra) ← prepare op rest | reject s!"unknown operation {op}"
+    let code ← o.run (.file out) inputs extra
+    if code != 0 then return code
+    let ins ← IO.mkRef inputs
+    let results ← IO.mkRef #[]
+    report (← timeBatches (batch o ins extra results) (budget * 1000000))
+    return 0
+  | ["reference", name, n, budget] =>
+    let some n := n.toNat? | reject s!"size {n} is not a number"
+    let some budget := budget.toNat? | reject s!"budget {budget} is not a number of milliseconds"
+    let a := NumericBench.Reference.iota n
+    let ins ← IO.mkRef (a, a)
+    let out ← IO.mkRef FloatArray.empty
+    let acc ← IO.mkRef 0
+    unless ← NumericBench.Reference.run name a a out acc do
+      return ← reject s!"unknown reference loop {name}"
+    report (← timeBatches (referenceBatch name ins out acc) (budget * 1000000))
+    return 0
+  | _ =>
+    IO.eprintln "usage: numeric-bench list | once OP OUT IN... ARG... | time OP BUDGET_MS OUT IN... ARG... | reference NAME N BUDGET_MS"
+    return 1

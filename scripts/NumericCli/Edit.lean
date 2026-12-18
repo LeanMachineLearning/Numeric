@@ -18,14 +18,14 @@ namespace NumericCli.Edit
 
 /-- The operations of `Numeric.NDArray.Edit`. -/
 def ops : List Op := [
-  Join.listOp "append" 1 fun out xs args => match xs, args with
+  cli_listOp "append" 1 fun out xs args => match xs, args with
     | [a, v], [axis] => do
       let some axis := parseAxis axis | reject s!"bad axis {axis}"
       match a.append? v axis with
       | some r => write out r
       | none => reject "arrays that do not concatenate"
     | _, _ => reject "expected two arrays and the axis",
-  anyUnary "delete" fun out x args => match args with
+  cli_anyUnary "delete" fun out x args => match args with
     | [obj, axis] => do
       let some axis := parseAxis axis | reject s!"bad axis {axis}"
       let r := if obj.startsWith "m:" then
@@ -38,7 +38,7 @@ def ops : List Op := [
       | some r => write out r
       | none => reject "invalid positions or axis"
     | _ => reject "expected the positions and the axis",
-  Join.listOp "insert" 2 fun out xs args => match xs, args with
+  cli_listOp "insert" 2 fun out xs args => match xs, args with
     | [a, v], [obj, axis] => do
       let some axis := parseAxis axis | reject s!"bad axis {axis}"
       let obj? : Option NDArray.InsertIndex :=
