@@ -5,6 +5,9 @@ Authors: Remy Degenne
 -/
 module
 
+public import Numeric.AnyArith.Defs
+public import Numeric.AnyArith.Impl
+public import Numeric.Properties.AnyArith.Impl
 public import Numeric.Cast
 public import Numeric.Properties.Cast
 public import Numeric.NDArray.Broadcast
@@ -13,6 +16,7 @@ public import Numeric.Scalar.Complex
 import all Numeric.Cast
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
+import all Numeric.AnyArith.Impl
 
 /-!
 # Arithmetic on arrays of any data types
@@ -26,80 +30,24 @@ type, then combined entry by entry after broadcasting.
   `sub?`. Integer arithmetic wraps around.
 * `div?` is true division: the common data type is `DType.divResultType a.dtype b.dtype`, which
   replaces booleans and integers by `float64`.
+
+The data types in which NumPy computes each function, and the operations on the entries of each data
+type, are in `Numeric.AnyArith.Defs`.
+
+## Computation
+
+The functions on arrays of any data types are specifications: `zipWithCast?` and `apply2?` cast and
+combine the entries at the type `dt.type` of a data type `dt` known when the program runs, which
+compiles once for every data type, with boxed entries and indirect calls. Their code, the twins of
+`Numeric.AnyArith.Impl` (`add?Impl`, …), branches on the data types and runs a loop compiled for each;
+the `@[csimp]` theorems (`add?_eq_add?Impl`, …) substitute them, from `zipWithCast?_eq_withCast` and
+`apply2?_eq_withCast`.
 -/
 
 public section
 
 namespace Numeric
 
-namespace DType
-
-/-- The data type of NumPy's true division of arrays of data types `a` and `b`: the promoted type,
-or `float64` if it is `bool` or an integer type. -/
-@[expose] def divResultType (a b : DType) : DType :=
-  match (resultType a b).kind with
-  | .bool | .int | .uint => .float64
-  | _ => resultType a b
-
-/-- Addition of entries of data type `dt`, as NumPy's `np.add`: the logical or on booleans. -/
-@[expose] def add : (dt : DType) → dt.type → dt.type → dt.type
-  | .bool => (· || ·)
-  | .int8 => (· + ·)
-  | .int16 => (· + ·)
-  | .int32 => (· + ·)
-  | .int64 => (· + ·)
-  | .uint8 => (· + ·)
-  | .uint16 => (· + ·)
-  | .uint32 => (· + ·)
-  | .uint64 => (· + ·)
-  | .float32 => (· + ·)
-  | .float64 => (· + ·)
-  | .complex64 => (· + ·)
-  | .complex128 => (· + ·)
-
-/-- Subtraction of entries of data type `dt`, as NumPy's `np.subtract`; `none` for booleans. -/
-@[expose] def sub? : (dt : DType) → Option (dt.type → dt.type → dt.type)
-  | .bool => none
-  | .int8 => some (· - ·)
-  | .int16 => some (· - ·)
-  | .int32 => some (· - ·)
-  | .int64 => some (· - ·)
-  | .uint8 => some (· - ·)
-  | .uint16 => some (· - ·)
-  | .uint32 => some (· - ·)
-  | .uint64 => some (· - ·)
-  | .float32 => some (· - ·)
-  | .float64 => some (· - ·)
-  | .complex64 => some (· - ·)
-  | .complex128 => some (· - ·)
-
-/-- Multiplication of entries of data type `dt`, as NumPy's `np.multiply`: the logical and on
-booleans. -/
-@[expose] def mul : (dt : DType) → dt.type → dt.type → dt.type
-  | .bool => (· && ·)
-  | .int8 => (· * ·)
-  | .int16 => (· * ·)
-  | .int32 => (· * ·)
-  | .int64 => (· * ·)
-  | .uint8 => (· * ·)
-  | .uint16 => (· * ·)
-  | .uint32 => (· * ·)
-  | .uint64 => (· * ·)
-  | .float32 => (· * ·)
-  | .float64 => (· * ·)
-  | .complex64 => (· * ·)
-  | .complex128 => (· * ·)
-
-/-- Division of entries of a floating-point or complex data type `dt`; `none` for the other types,
-which `AnyNDArray.div?` never divides in. -/
-@[expose] def div? : (dt : DType) → Option (dt.type → dt.type → dt.type)
-  | .float32 => some (· / ·)
-  | .float64 => some (· / ·)
-  | .complex64 => some (· / ·)
-  | .complex128 => some (· / ·)
-  | _ => none
-
-end DType
 
 namespace AnyNDArray
 
@@ -115,27 +63,92 @@ def zipWithCast? (dt : DType) (f : dt.type → dt.type → dt.type) (a b : AnyND
     | none => .error s!"shapes {a.shape} and {b.shape} do not broadcast together"
   | _, _ => .error s!"cannot cast {a.dtype} and {b.dtype} to {dt}"
 
-/-- Addition with promotion and broadcasting, as NumPy's `np.add`. -/
-def add? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- `zipWithCast? dt f` is the cast to `dt` of `withCast` followed by a function `k` that combines the
+casts as `zipTyped f`: the form of the twins. -/
+theorem zipWithCast?_eq_withCast {dt : DType} {f : dt.type → dt.type → dt.type} (a b : AnyNDArray)
+    {k : NDArray dt.type → NDArray dt.type → Except String AnyNDArray}
+    (hk : ∀ x y, k x y = zipTyped f (fun c => ⟨dt, c⟩) x y) :
+    zipWithCast? dt f a b = withCast dt a b k := by
+  rw [withCast_eq]
+  unfold zipWithCast?
+  cases DType.cast? a.dtype dt <;> cases DType.cast? b.dtype dt <;> try rfl
+  dsimp only
+  rw [hk, zipTyped_map]
+  split <;> rename_i h <;> rw [h] <;> rfl
+
+/-- Addition with promotion and broadcasting, as NumPy's `np.add`. This is the specification; the
+code is `add?Impl` (`add?_eq_add?Impl`). -/
+noncomputable def add? (a b : AnyNDArray) : Except String AnyNDArray :=
   zipWithCast? _ (DType.resultType a.dtype b.dtype).add a b
 
+theorem addTyped_eq (d : DType) (x y : NDArray d.type) :
+    addTyped d x y = zipTyped d.add (fun c => ⟨d, c⟩) x y := by
+  cases d <;> first | rfl | (simp only [addTyped, boolOr_eq]; rfl)
+
+/-- The code of `add?` computes `add?`. -/
+@[csimp] theorem add?_eq_add?Impl : @add? = @add?Impl := by
+  funext a b
+  exact zipWithCast?_eq_withCast a b (addTyped_eq _)
+
 /-- Subtraction with promotion and broadcasting, as NumPy's `np.subtract`. Fails on two boolean
-arrays, as NumPy. -/
-def sub? (a b : AnyNDArray) : Except String AnyNDArray :=
+arrays, as NumPy. This is the specification; the code is `sub?Impl` (`sub?_eq_sub?Impl`). -/
+noncomputable def sub? (a b : AnyNDArray) : Except String AnyNDArray :=
   match (DType.resultType a.dtype b.dtype).sub? with
   | some f => zipWithCast? _ f a b
   | none => .error "numpy boolean subtract, the `-` operator, is not supported"
 
-/-- Multiplication with promotion and broadcasting, as NumPy's `np.multiply`. -/
-def mul? (a b : AnyNDArray) : Except String AnyNDArray :=
+theorem subTyped_eq {d : DType} {f : d.type → d.type → d.type} (hf : d.sub? = some f)
+    (x y : NDArray d.type) : subTyped d x y = zipTyped f (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.sub?, Option.some.injEq, reduceCtorEq] at hf <;> subst hf <;> rfl
+
+/-- The code of `sub?` computes `sub?`. -/
+@[csimp] theorem sub?_eq_sub?Impl : @sub? = @sub?Impl := by
+  funext a b
+  unfold sub? sub?Impl
+  dsimp only
+  split
+  · rename_i f hf
+    rw [hf]
+    exact zipWithCast?_eq_withCast a b (subTyped_eq hf)
+  · rename_i hf
+    rw [hf]
+
+/-- Multiplication with promotion and broadcasting, as NumPy's `np.multiply`. This is the
+specification; the code is `mul?Impl` (`mul?_eq_mul?Impl`). -/
+noncomputable def mul? (a b : AnyNDArray) : Except String AnyNDArray :=
   zipWithCast? _ (DType.resultType a.dtype b.dtype).mul a b
 
+theorem mulTyped_eq (d : DType) (x y : NDArray d.type) :
+    mulTyped d x y = zipTyped d.mul (fun c => ⟨d, c⟩) x y := by
+  cases d <;> first | rfl | (simp only [mulTyped, boolAnd_eq]; rfl)
+
+/-- The code of `mul?` computes `mul?`. -/
+@[csimp] theorem mul?_eq_mul?Impl : @mul? = @mul?Impl := by
+  funext a b
+  exact zipWithCast?_eq_withCast a b (mulTyped_eq _)
+
 /-- True division with promotion and broadcasting, as NumPy's `np.divide`: booleans and integers are
-divided as `float64`s. -/
-def div? (a b : AnyNDArray) : Except String AnyNDArray :=
+divided as `float64`s. This is the specification; the code is `div?Impl` (`div?_eq_div?Impl`). -/
+noncomputable def div? (a b : AnyNDArray) : Except String AnyNDArray :=
   match (DType.divResultType a.dtype b.dtype).div? with
   | some f => zipWithCast? _ f a b
   | none => .error "unreachable: true division in an integer type"
+
+theorem divTyped_eq {d : DType} {f : d.type → d.type → d.type} (hf : d.div? = some f)
+    (x y : NDArray d.type) : divTyped d x y = zipTyped f (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.div?, Option.some.injEq, reduceCtorEq] at hf <;> subst hf <;> rfl
+
+/-- The code of `div?` computes `div?`. -/
+@[csimp] theorem div?_eq_div?Impl : @div? = @div?Impl := by
+  funext a b
+  unfold div? div?Impl
+  dsimp only
+  split
+  · rename_i f hf
+    rw [hf]
+    exact zipWithCast?_eq_withCast a b (divTyped_eq hf)
+  · rename_i hf
+    rw [hf]
 
 /-- The result, or a panic with the error message. -/
 def getOrPanic : Except String AnyNDArray → AnyNDArray
@@ -167,224 +180,6 @@ end AnyNDArray
 
 /-! ### The other binary functions, with NumPy's type resolution -/
 
-namespace DType
-
-/-- The `NumOps` of the integer and floating-point data types. -/
-@[expose] def numOps? : (dt : DType) → Option (NumOps dt.type)
-  | .int8 => some inferInstance
-  | .int16 => some inferInstance
-  | .int32 => some inferInstance
-  | .int64 => some inferInstance
-  | .uint8 => some inferInstance
-  | .uint16 => some inferInstance
-  | .uint32 => some inferInstance
-  | .uint64 => some inferInstance
-  | .float32 => some inferInstance
-  | .float64 => some inferInstance
-  | _ => none
-
-/-- The `FloatOps` of the floating-point data types. -/
-@[expose] def floatOps? : (dt : DType) → Option (FloatOps dt.type)
-  | .float32 => some inferInstance
-  | .float64 => some inferInstance
-  | _ => none
-
-/-- The `BitOps` of `bool` and the integer data types. -/
-@[expose] def bitOps? : (dt : DType) → Option (BitOps dt.type)
-  | .bool => some inferInstance
-  | .int8 => some inferInstance
-  | .int16 => some inferInstance
-  | .int32 => some inferInstance
-  | .int64 => some inferInstance
-  | .uint8 => some inferInstance
-  | .uint16 => some inferInstance
-  | .uint32 => some inferInstance
-  | .uint64 => some inferInstance
-  | _ => none
-
-/-- The `ShiftOps` of the integer data types. -/
-@[expose] def shiftOps? : (dt : DType) → Option (ShiftOps dt.type)
-  | .int8 => some inferInstance
-  | .int16 => some inferInstance
-  | .int32 => some inferInstance
-  | .int64 => some inferInstance
-  | .uint8 => some inferInstance
-  | .uint16 => some inferInstance
-  | .uint32 => some inferInstance
-  | .uint64 => some inferInstance
-  | _ => none
-
-/-- The value of an entry of `bool` or of an integer data type, as an integer (`true` is `1`). -/
-@[expose] def toInt? : (dt : DType) → Option (dt.type → Int)
-  | .bool => some fun b => if b then 1 else 0
-  | .int8 => some Int8.toInt
-  | .int16 => some Int16.toInt
-  | .int32 => some Int32.toInt
-  | .int64 => some Int64.toInt
-  | .uint8 => some fun x => x.toNat
-  | .uint16 => some fun x => x.toNat
-  | .uint32 => some fun x => x.toNat
-  | .uint64 => some fun x => x.toNat
-  | _ => none
-
-/-- NumPy's comparison functions. -/
-inductive Comparison where
-  | equal | notEqual | less | lessEqual | greater | greaterEqual
-deriving Repr, DecidableEq, Inhabited
-
-/-- The comparison on a type with `==`, `<` and `≤`, as `NDArray.equal`, `NDArray.less`, …
-compute it. -/
-@[expose] def Comparison.eval {α : Type} [BEq α] [LT α] [DecidableLT α] [LE α] [DecidableLE α] :
-    Comparison → α → α → Bool
-  | .equal, x, y => x == y
-  | .notEqual, x, y => x != y
-  | .less, x, y => decide (x < y)
-  | .lessEqual, x, y => decide (x ≤ y)
-  | .greater, x, y => decide (x > y)
-  | .greaterEqual, x, y => decide (x ≥ y)
-
-/-- The comparison `op` on entries of data type `dt`: on complex numbers, NumPy's lexicographic
-order. -/
-@[expose] def compare (op : Comparison) : (dt : DType) → dt.type → dt.type → Bool
-  | .bool => op.eval
-  | .int8 => op.eval
-  | .int16 => op.eval
-  | .int32 => op.eval
-  | .int64 => op.eval
-  | .uint8 => op.eval
-  | .uint16 => op.eval
-  | .uint32 => op.eval
-  | .uint64 => op.eval
-  | .float32 => op.eval
-  | .float64 => op.eval
-  | .complex64 => op.eval
-  | .complex128 => op.eval
-
-/-- NumPy's `maximum` (`isMax`) or `minimum` on entries of data type `dt`: `Scalar.maximum` and
-`Scalar.minimum` on real numbers, `Complex.maximum` and `Complex.minimum` on complex numbers. -/
-@[expose] def extremum (isMax : Bool) : (dt : DType) → dt.type → dt.type → dt.type
-  | .bool => if isMax then Scalar.maximum else Scalar.minimum
-  | .int8 => if isMax then Scalar.maximum else Scalar.minimum
-  | .int16 => if isMax then Scalar.maximum else Scalar.minimum
-  | .int32 => if isMax then Scalar.maximum else Scalar.minimum
-  | .int64 => if isMax then Scalar.maximum else Scalar.minimum
-  | .uint8 => if isMax then Scalar.maximum else Scalar.minimum
-  | .uint16 => if isMax then Scalar.maximum else Scalar.minimum
-  | .uint32 => if isMax then Scalar.maximum else Scalar.minimum
-  | .uint64 => if isMax then Scalar.maximum else Scalar.minimum
-  | .float32 => if isMax then Scalar.maximum else Scalar.minimum
-  | .float64 => if isMax then Scalar.maximum else Scalar.minimum
-  | .complex64 => if isMax then Complex.maximum else Complex.minimum
-  | .complex128 => if isMax then Complex.maximum else Complex.minimum
-
-/-- NumPy's `power` on entries of data type `dt`: `NumOps.pow` on integers and floats,
-`Complex.pow` on complex numbers; `none` on booleans. -/
-@[expose] def pow? : (dt : DType) → Option (dt.type → dt.type → dt.type)
-  | .complex64 => some Complex.pow
-  | .complex128 => some Complex.pow
-  | dt => dt.numOps?.map fun inst => @NumOps.pow _ inst
-
-/-- A binary elementwise function on arrays of any data types, as NumPy's ufuncs dispatch it: for the
-data types of the two inputs, the data type of the result and the function that computes an entry
-of the result from entries of the inputs (casts included), or the error that NumPy raises. -/
-abbrev BinaryLoop := (a b : DType) → Except String ((c : DType) × (a.type → b.type → c.type))
-
-/-- The loop that casts both inputs to `dt` and combines them with `f` into a result of data type
-`out`. -/
-@[expose] def BinaryLoop.viaCast (dt out : DType) (f : dt.type → dt.type → out.type) : BinaryLoop :=
-  fun a b =>
-    match cast? a dt, cast? b dt with
-    | some ca, some cb => .ok ⟨out, fun x y => f (ca x) (cb y)⟩
-    | _, _ => .error s!"cannot cast {a} and {b} to {dt}"
-
-/-- The data type in which NumPy computes the functions that have no loop on booleans
-(`floor_divide`, `remainder`, `power`, the shifts): the promoted type, or `int8` for two booleans. -/
-@[expose] def noBoolResultType (a b : DType) : DType :=
-  if a == .bool && b == .bool then .int8 else resultType a b
-
-/-- The data type in which NumPy computes the functions defined on floating-point numbers only
-(`arctan2`, `hypot`, `copysign`, `nextafter`, `logaddexp`): the promoted type if it is a
-floating-point type; for booleans and integers, the smallest of `float16`, `float32` and `float64` to
-which both cast safely. Fails for complex types, as NumPy, and where NumPy computes in `float16`
-(booleans and 8-bit integers), which Numeric does not have. -/
-@[expose] def floatResultType (name : String) (a b : DType) : Except String DType :=
-  match (resultType a b).kind with
-  | .float => .ok (resultType a b)
-  | .complex => .error s!"ufunc '{name}' not supported for the input types {a} and {b}"
-  | _ =>
-    if a.bits ≤ 8 && b.bits ≤ 8 then
-      .error s!"ufunc '{name}' computes {a} and {b} in float16, which Numeric does not support"
-    else if canCast a .float32 && canCast b .float32 then .ok .float32
-    else .ok .float64
-
-/-- The error of a function with no loop for the promoted data type. -/
-@[expose] def noLoop (name : String) (a b : DType) : Except String ((c : DType) × (a.type → b.type → c.type)) :=
-  .error s!"ufunc '{name}' not supported for the input types {a} and {b}"
-
-/-- NumPy's `floor_divide`: in the promoted type (`int8` for booleans), with `NumOps.floorDivide`;
-fails for complex types. -/
-@[expose] def floorDivideLoop : BinaryLoop := fun a b =>
-  match (noBoolResultType a b).numOps? with
-  | some inst => BinaryLoop.viaCast (noBoolResultType a b) _ (@NumOps.floorDivide _ inst) a b
-  | none => noLoop "floor_divide" a b
-
-/-- NumPy's `remainder`: in the promoted type (`int8` for booleans), with `NumOps.remainder`; fails
-for complex types. -/
-@[expose] def remainderLoop : BinaryLoop := fun a b =>
-  match (noBoolResultType a b).numOps? with
-  | some inst => BinaryLoop.viaCast (noBoolResultType a b) _ (@NumOps.remainder _ inst) a b
-  | none => noLoop "remainder" a b
-
-/-- NumPy's `power`: in the promoted type (`int8` for booleans), with `NumOps.pow` or
-`Complex.pow`. -/
-@[expose] def powLoop : BinaryLoop := fun a b =>
-  match (noBoolResultType a b).pow? with
-  | some f => BinaryLoop.viaCast (noBoolResultType a b) _ f a b
-  | none => noLoop "power" a b
-
-/-- NumPy's `maximum` (`isMax`) or `minimum`: in the promoted type, with `DType.extremum`. -/
-@[expose] def extremumLoop (isMax : Bool) : BinaryLoop := fun a b =>
-  BinaryLoop.viaCast _ _ ((resultType a b).extremum isMax) a b
-
-/-- A function on floating-point numbers, in the type `floatResultType`. -/
-@[expose] def floatLoop (name : String)
-    (f : {α : Type} → [FloatOps α] → α → α → α) : BinaryLoop := fun a b =>
-  match floatResultType name a b with
-  | .ok dt =>
-    match dt.floatOps? with
-    | some inst => BinaryLoop.viaCast dt dt (@f _ inst) a b
-    | none => noLoop name a b
-  | .error e => .error e
-
-/-- NumPy's comparisons: exactly on the values when both inputs are booleans or integers (NumPy
-compares `int64` and `uint64` exactly), and otherwise in the promoted type, with
-`DType.compare`. The result is boolean. -/
-@[expose] def compareLoop (op : Comparison) : BinaryLoop := fun a b =>
-  match a.toInt?, b.toInt? with
-  | some fa, some fb => .ok ⟨.bool, fun x y => op.eval (fa x) (fb y)⟩
-  | _, _ => BinaryLoop.viaCast (resultType a b) .bool ((resultType a b).compare op) a b
-
-/-- A bitwise function, in the promoted type, which must be `bool` or an integer type: NumPy rejects
-floating-point types, and `uint64` with a signed integer type, which promote to `float64`. -/
-@[expose] def bitLoop (name : String) (f : {α : Type} → [BitOps α] → α → α → α) : BinaryLoop :=
-  fun a b =>
-    match (resultType a b).bitOps? with
-    | some inst => BinaryLoop.viaCast (resultType a b) _ (@f _ inst) a b
-    | none => noLoop name a b
-
-/-- A shift, in the promoted integer type (`int8` for booleans). -/
-@[expose] def shiftLoop (name : String) (f : {α : Type} → [ShiftOps α] → α → α → α) :
-    BinaryLoop := fun a b =>
-  match (noBoolResultType a b).shiftOps? with
-  | some inst => BinaryLoop.viaCast (noBoolResultType a b) _ (@f _ inst) a b
-  | none => noLoop name a b
-
-/-- A logical function: both inputs are cast to `bool` (nonzero entries are true), on every data
-type. -/
-@[expose] def logicalLoop (f : Bool → Bool → Bool) : BinaryLoop := fun a b =>
-  BinaryLoop.viaCast .bool .bool f a b
-
-end DType
 
 namespace AnyNDArray
 
@@ -399,11 +194,69 @@ def apply2? (loop : DType.BinaryLoop) (a b : AnyNDArray) : Except String AnyNDAr
     | some c => .ok ⟨out, c⟩
     | none => .error s!"shapes {a.shape} and {b.shape} do not broadcast together"
 
-/-- NumPy's `floor_divide` with promotion and broadcasting (`DType.floorDivideLoop`). -/
-def floorDivide? (a b : AnyNDArray) : Except String AnyNDArray := apply2? DType.floorDivideLoop a b
+/-- `apply2? loop`, for a loop that casts both arrays to `d` and combines the casts with `f` into
+entries of data type `out` (`DType.BinaryLoop.viaCast`), is the cast to `d` of `withCast` followed by
+a function `k` that combines the casts as `zipTyped f`: the form of the twins. -/
+theorem apply2?_eq_withCast {loop : DType.BinaryLoop} {a b : AnyNDArray} {d out : DType}
+    {f : d.type → d.type → out.type}
+    (hl : loop a.dtype b.dtype = DType.BinaryLoop.viaCast d out f a.dtype b.dtype)
+    {k : NDArray d.type → NDArray d.type → Except String AnyNDArray}
+    (hk : ∀ x y, k x y = zipTyped f (fun c => ⟨out, c⟩) x y) :
+    apply2? loop a b = withCast d a b k := by
+  rw [withCast_eq]
+  unfold apply2?
+  rw [hl]
+  unfold DType.BinaryLoop.viaCast
+  cases DType.cast? a.dtype d <;> cases DType.cast? b.dtype d <;> try rfl
+  dsimp only
+  rw [hk, zipTyped_map]
+  split <;> rename_i h <;> rw [h] <;> rfl
 
-/-- NumPy's `remainder` with promotion and broadcasting (`DType.remainderLoop`). -/
-def remainder? (a b : AnyNDArray) : Except String AnyNDArray := apply2? DType.remainderLoop a b
+/-- NumPy's `floor_divide` with promotion and broadcasting (`DType.floorDivideLoop`). This is the
+specification; the code is `floorDivide?Impl` (`floorDivide?_eq_floorDivide?Impl`). -/
+noncomputable def floorDivide? (a b : AnyNDArray) : Except String AnyNDArray :=
+  apply2? DType.floorDivideLoop a b
+
+theorem floorDivideTyped_eq {d : DType} {inst : NumOps d.type} (h : d.numOps? = some inst)
+    (x y : NDArray d.type) :
+    floorDivideTyped d x y = zipTyped (@NumOps.floorDivide _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.numOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+
+/-- The code of `floorDivide?` computes `floorDivide?`. -/
+@[csimp] theorem floorDivide?_eq_floorDivide?Impl : @floorDivide? = @floorDivide?Impl := by
+  funext a b
+  unfold floorDivide? floorDivide?Impl
+  dsimp only
+  split
+  · rename_i inst h
+    exact apply2?_eq_withCast (by simp only [DType.floorDivideLoop, h]) (floorDivideTyped_eq h)
+  · rename_i h
+    unfold apply2? DType.floorDivideLoop
+    rw [h]
+    rfl
+
+/-- NumPy's `remainder` with promotion and broadcasting (`DType.remainderLoop`). This is the
+specification; the code is `remainder?Impl` (`remainder?_eq_remainder?Impl`). -/
+noncomputable def remainder? (a b : AnyNDArray) : Except String AnyNDArray :=
+  apply2? DType.remainderLoop a b
+
+theorem remainderTyped_eq {d : DType} {inst : NumOps d.type} (h : d.numOps? = some inst)
+    (x y : NDArray d.type) :
+    remainderTyped d x y = zipTyped (@NumOps.remainder _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.numOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+
+/-- The code of `remainder?` computes `remainder?`. -/
+@[csimp] theorem remainder?_eq_remainder?Impl : @remainder? = @remainder?Impl := by
+  funext a b
+  unfold remainder? remainder?Impl
+  dsimp only
+  split
+  · rename_i inst h
+    exact apply2?_eq_withCast (by simp only [DType.remainderLoop, h]) (remainderTyped_eq h)
+  · rename_i h
+    unfold apply2? DType.remainderLoop
+    rw [h]
+    rfl
 
 /-- Whether NumPy rejects `power` with these arguments because of a negative integer exponent: the
 result has a signed integer data type and entries, and an entry of `b` is negative. -/
@@ -413,44 +266,293 @@ def negativeIntPower (b c : AnyNDArray) : Bool :=
   | none => false
 
 /-- NumPy's `power` with promotion and broadcasting (`DType.powLoop`). Fails, as NumPy, if the
-result has a signed integer type and an exponent is negative. -/
-def pow? (a b : AnyNDArray) : Except String AnyNDArray :=
+result has a signed integer type and an exponent is negative. This is the specification; the code is
+`pow?Impl` (`pow?_eq_pow?Impl`). -/
+noncomputable def pow? (a b : AnyNDArray) : Except String AnyNDArray :=
   match apply2? DType.powLoop a b with
   | .ok c =>
     if negativeIntPower b c then .error "Integers to negative integer powers are not allowed."
     else .ok c
   | .error e => .error e
 
-/-- NumPy's `maximum` with promotion and broadcasting (`DType.extremumLoop`). -/
-def maximum? (a b : AnyNDArray) : Except String AnyNDArray := apply2? (DType.extremumLoop true) a b
+theorem powTyped_eq {d : DType} {f : d.type → d.type → d.type} (h : d.pow? = some f)
+    (x y : NDArray d.type) : powTyped d x y = zipTyped f (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp [DType.pow?, DType.numOps?] at h <;> subst h <;> rfl
 
-/-- NumPy's `minimum` with promotion and broadcasting (`DType.extremumLoop`). -/
-def minimum? (a b : AnyNDArray) : Except String AnyNDArray := apply2? (DType.extremumLoop false) a b
+/-- `negativeIntPower` with the test of `anyNegative`. -/
+theorem negativeIntPower_eq_anyNegative (b c : AnyNDArray) :
+    negativeIntPower b c = (c.dtype.kind == .int && 0 < c.shape.size && anyNegative b) := by
+  rw [anyNegative_eq]
+  unfold negativeIntPower
+  split <;> rename_i h <;> rw [h]
+  simp
 
-/-- NumPy's `arctan2` with promotion and broadcasting (`DType.floatLoop`). -/
-def atan2? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- The code of `pow?` computes `pow?`. -/
+@[csimp] theorem pow?_eq_pow?Impl : @pow? = @pow?Impl := by
+  funext a b
+  unfold pow? pow?Impl
+  dsimp only
+  cases h : (DType.noBoolResultType a.dtype b.dtype).pow? with
+  | some f =>
+    rw [apply2?_eq_withCast (by simp only [DType.powLoop, h]) (powTyped_eq h)]
+    dsimp only
+    cases withCast (DType.noBoolResultType a.dtype b.dtype) a b
+      (powTyped (DType.noBoolResultType a.dtype b.dtype)) <;>
+      simp only [negativeIntPower_eq_anyNegative]
+  | none =>
+    have e : apply2? DType.powLoop a b = noLoopError "power" a.dtype b.dtype := by
+      unfold apply2? DType.powLoop
+      rw [h]
+      rfl
+    rw [e]
+    rfl
+
+/-- NumPy's `maximum` with promotion and broadcasting (`DType.extremumLoop`). This is the
+specification; the code is `maximum?Impl` (`maximum?_eq_maximum?Impl`). -/
+noncomputable def maximum? (a b : AnyNDArray) : Except String AnyNDArray :=
+  apply2? (DType.extremumLoop true) a b
+
+theorem maximumTyped_eq (d : DType) (x y : NDArray d.type) :
+    maximumTyped d x y = zipTyped (d.extremum true) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> rfl
+
+/-- The code of `maximum?` computes `maximum?`. -/
+@[csimp] theorem maximum?_eq_maximum?Impl : @maximum? = @maximum?Impl := by
+  funext a b
+  exact apply2?_eq_withCast rfl (maximumTyped_eq _)
+
+/-- NumPy's `minimum` with promotion and broadcasting (`DType.extremumLoop`). This is the
+specification; the code is `minimum?Impl` (`minimum?_eq_minimum?Impl`). -/
+noncomputable def minimum? (a b : AnyNDArray) : Except String AnyNDArray :=
+  apply2? (DType.extremumLoop false) a b
+
+theorem minimumTyped_eq (d : DType) (x y : NDArray d.type) :
+    minimumTyped d x y = zipTyped (d.extremum false) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> rfl
+
+/-- The code of `minimum?` computes `minimum?`. -/
+@[csimp] theorem minimum?_eq_minimum?Impl : @minimum? = @minimum?Impl := by
+  funext a b
+  exact apply2?_eq_withCast rfl (minimumTyped_eq _)
+
+/-- NumPy's `arctan2` with promotion and broadcasting (`DType.floatLoop`). This is the
+specification; the code is `atan2?Impl` (`atan2?_eq_atan2?Impl`). -/
+noncomputable def atan2? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.floatLoop "arctan2" FloatOps.atan2) a b
 
-/-- NumPy's `hypot` with promotion and broadcasting (`DType.floatLoop`). -/
-def hypot? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- The code of `atan2?` computes `atan2?`. -/
+theorem atan2Typed_eq {d : DType} {inst : FloatOps d.type} (h : d.floatOps? = some inst)
+    (x y : NDArray d.type) :
+    atan2Typed d x y = zipTyped (@FloatOps.atan2 _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.floatOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+
+@[csimp] theorem atan2?_eq_atan2?Impl : @atan2? = @atan2?Impl := by
+  funext a b
+  unfold atan2? atan2?Impl
+  split
+  · rename_i d hd
+    split
+    · rename_i inst h
+      exact apply2?_eq_withCast (by simp only [DType.floatLoop, hd, h]) (atan2Typed_eq h)
+    · rename_i h
+      unfold apply2? DType.floatLoop
+      rw [hd]
+      simp only [h]
+      rfl
+  · rename_i e hd
+    unfold apply2? DType.floatLoop
+    rw [hd]
+
+/-- NumPy's `hypot` with promotion and broadcasting (`DType.floatLoop`). This is the specification;
+the code is `hypot?Impl` (`hypot?_eq_hypot?Impl`). -/
+noncomputable def hypot? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.floatLoop "hypot" FloatOps.hypot) a b
 
-/-- NumPy's `copysign` with promotion and broadcasting (`DType.floatLoop`). -/
-def copysign? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- The code of `hypot?` computes `hypot?`. -/
+theorem hypotTyped_eq {d : DType} {inst : FloatOps d.type} (h : d.floatOps? = some inst)
+    (x y : NDArray d.type) :
+    hypotTyped d x y = zipTyped (@FloatOps.hypot _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.floatOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+
+@[csimp] theorem hypot?_eq_hypot?Impl : @hypot? = @hypot?Impl := by
+  funext a b
+  unfold hypot? hypot?Impl
+  split
+  · rename_i d hd
+    split
+    · rename_i inst h
+      exact apply2?_eq_withCast (by simp only [DType.floatLoop, hd, h]) (hypotTyped_eq h)
+    · rename_i h
+      unfold apply2? DType.floatLoop
+      rw [hd]
+      simp only [h]
+      rfl
+  · rename_i e hd
+    unfold apply2? DType.floatLoop
+    rw [hd]
+
+/-- NumPy's `copysign` with promotion and broadcasting (`DType.floatLoop`). This is the
+specification; the code is `copysign?Impl` (`copysign?_eq_copysign?Impl`). -/
+noncomputable def copysign? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.floatLoop "copysign" FloatOps.copysign) a b
 
-/-- NumPy's `nextafter` with promotion and broadcasting (`DType.floatLoop`). -/
-def nextafter? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- The code of `copysign?` computes `copysign?`. -/
+theorem copysignTyped_eq {d : DType} {inst : FloatOps d.type} (h : d.floatOps? = some inst)
+    (x y : NDArray d.type) :
+    copysignTyped d x y = zipTyped (@FloatOps.copysign _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.floatOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+
+@[csimp] theorem copysign?_eq_copysign?Impl : @copysign? = @copysign?Impl := by
+  funext a b
+  unfold copysign? copysign?Impl
+  split
+  · rename_i d hd
+    split
+    · rename_i inst h
+      exact apply2?_eq_withCast (by simp only [DType.floatLoop, hd, h]) (copysignTyped_eq h)
+    · rename_i h
+      unfold apply2? DType.floatLoop
+      rw [hd]
+      simp only [h]
+      rfl
+  · rename_i e hd
+    unfold apply2? DType.floatLoop
+    rw [hd]
+
+/-- NumPy's `nextafter` with promotion and broadcasting (`DType.floatLoop`). This is the
+specification; the code is `nextafter?Impl` (`nextafter?_eq_nextafter?Impl`). -/
+noncomputable def nextafter? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.floatLoop "nextafter" FloatOps.nextafter) a b
 
-/-- NumPy's `logaddexp` with promotion and broadcasting (`DType.floatLoop`). -/
-def logaddexp? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- The code of `nextafter?` computes `nextafter?`. -/
+theorem nextafterTyped_eq {d : DType} {inst : FloatOps d.type} (h : d.floatOps? = some inst)
+    (x y : NDArray d.type) :
+    nextafterTyped d x y = zipTyped (@FloatOps.nextafter _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.floatOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+
+@[csimp] theorem nextafter?_eq_nextafter?Impl : @nextafter? = @nextafter?Impl := by
+  funext a b
+  unfold nextafter? nextafter?Impl
+  split
+  · rename_i d hd
+    split
+    · rename_i inst h
+      exact apply2?_eq_withCast (by simp only [DType.floatLoop, hd, h]) (nextafterTyped_eq h)
+    · rename_i h
+      unfold apply2? DType.floatLoop
+      rw [hd]
+      simp only [h]
+      rfl
+  · rename_i e hd
+    unfold apply2? DType.floatLoop
+    rw [hd]
+
+/-- NumPy's `logaddexp` with promotion and broadcasting (`DType.floatLoop`). This is the
+specification; the code is `logaddexp?Impl` (`logaddexp?_eq_logaddexp?Impl`). -/
+noncomputable def logaddexp? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.floatLoop "logaddexp" FloatOps.logaddexp) a b
 
+/-- The code of `logaddexp?` computes `logaddexp?`. -/
+theorem logaddexpTyped_eq {d : DType} {inst : FloatOps d.type} (h : d.floatOps? = some inst)
+    (x y : NDArray d.type) :
+    logaddexpTyped d x y = zipTyped (@FloatOps.logaddexp _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.floatOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+
+@[csimp] theorem logaddexp?_eq_logaddexp?Impl : @logaddexp? = @logaddexp?Impl := by
+  funext a b
+  unfold logaddexp? logaddexp?Impl
+  split
+  · rename_i d hd
+    split
+    · rename_i inst h
+      exact apply2?_eq_withCast (by simp only [DType.floatLoop, hd, h]) (logaddexpTyped_eq h)
+    · rename_i h
+      unfold apply2? DType.floatLoop
+      rw [hd]
+      simp only [h]
+      rfl
+  · rename_i e hd
+    unfold apply2? DType.floatLoop
+    rw [hd]
+
 /-- NumPy's comparison `op` with promotion and broadcasting (`DType.compareLoop`): a boolean
-array. -/
-def compare? (op : DType.Comparison) (a b : AnyNDArray) : Except String AnyNDArray :=
+array. This is the specification; the code is `compare?Impl` (`compare?_eq_compare?Impl`). -/
+noncomputable def compare? (op : DType.Comparison) (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.compareLoop op) a b
+
+theorem compareTyped_eq {d : DType}
+    (hd : d = .int64 ∨ d = .uint64 ∨ d = .float32 ∨ d = .float64 ∨ d = .complex64 ∨
+      d = .complex128)
+    (op : DType.Comparison) (x y : NDArray d.type) :
+    compareTyped op d x y = zipTyped (d.compare op) (fun c => ⟨.bool, c⟩) x y := by
+  rcases hd with rfl | rfl | rfl | rfl | rfl | rfl <;> cases op <;> rfl
+
+/-- The code of `compare?` computes `compare?`. -/
+@[csimp] theorem compare?_eq_compare?Impl : @compare? = @compare?Impl := by
+  funext op a b
+  unfold compare? compare?Impl
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨fa, hfa⟩ := Option.isSome_iff_exists.1 (DType.isSome_toInt?_of_fitsInt64 h.1)
+    obtain ⟨fb, hfb⟩ := Option.isSome_iff_exists.1 (DType.isSome_toInt?_of_fitsInt64 h.2)
+    obtain ⟨ca, hca⟩ := Option.isSome_iff_exists.1
+      (DType.isSome_cast?_int64_of_fitsInt64 h.1)
+    obtain ⟨cb, hcb⟩ := Option.isSome_iff_exists.1
+      (DType.isSome_cast?_int64_of_fitsInt64 h.2)
+    rw [withCast_eq, hca, hcb]
+    dsimp only
+    rw [compareTyped_eq (Or.inl rfl), zipTyped_map]
+    unfold apply2?
+    rw [DType.compareLoop_of_toInt? hfa hfb]
+    have hf : (fun x y => DType.compare op .int64 (ca x) (cb y)) =
+        fun x y => op.eval (fa x) (fb y) := by
+      funext x y
+      rw [show DType.compare op .int64 = op.eval from rfl, DType.Comparison.eval_int64,
+        DType.toInt_cast_int64 h.1 hca hfa, DType.toInt_cast_int64 h.2 hcb hfb]
+    rw [hf]
+    dsimp only
+    split <;> rename_i hz <;> rw [hz] <;> rfl
+  · rename_i h64
+    split
+    · rename_i h
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨fa, hfa⟩ := Option.isSome_iff_exists.1 (DType.isSome_toInt?_of_fitsUInt64 h.1)
+      obtain ⟨fb, hfb⟩ := Option.isSome_iff_exists.1 (DType.isSome_toInt?_of_fitsUInt64 h.2)
+      obtain ⟨ca, hca⟩ := Option.isSome_iff_exists.1
+        (DType.isSome_cast?_uint64_of_fitsUInt64 h.1)
+      obtain ⟨cb, hcb⟩ := Option.isSome_iff_exists.1
+        (DType.isSome_cast?_uint64_of_fitsUInt64 h.2)
+      rw [withCast_eq, hca, hcb]
+      dsimp only
+      rw [compareTyped_eq (Or.inr (Or.inl rfl)), zipTyped_map]
+      unfold apply2?
+      rw [DType.compareLoop_of_toInt? hfa hfb]
+      have hf : (fun x y => DType.compare op .uint64 (ca x) (cb y)) =
+          fun x y => op.eval (fa x) (fb y) := by
+        funext x y
+        rw [show DType.compare op .uint64 = op.eval from rfl, DType.Comparison.eval_uint64,
+          DType.toNat_cast_uint64 h.1 hca hfa, DType.toNat_cast_uint64 h.2 hcb hfb]
+      rw [hf]
+      dsimp only
+      split <;> rename_i hz <;> rw [hz] <;> rfl
+    · split
+      · unfold apply2?
+        split <;> rename_i hl <;> simp only [hl]
+        split <;> rename_i hz <;> simp only [hz]
+      · rename_i h
+        have hl : DType.compareLoop op a.dtype b.dtype = DType.BinaryLoop.viaCast
+            (DType.resultType a.dtype b.dtype) .bool
+            ((DType.resultType a.dtype b.dtype).compare op) a.dtype b.dtype := by
+          unfold DType.compareLoop
+          split
+          · rename_i fa fb hfa hfb
+            simp [hfa, hfb] at h
+          · rfl
+        have h' : ¬((a.dtype.toInt?).isSome ∧ (b.dtype.toInt?).isSome) := by
+          simpa using h
+        exact apply2?_eq_withCast hl (compareTyped_eq (by
+          rcases DType.resultType_of_toInt? h' with h | h | h | h <;> simp [h]) op)
 
 /-- NumPy's `equal` with promotion and broadcasting. -/
 def equal? (a b : AnyNDArray) : Except String AnyNDArray := compare? .equal a b
@@ -470,36 +572,155 @@ def greater? (a b : AnyNDArray) : Except String AnyNDArray := compare? .greater 
 /-- NumPy's `greater_equal` with promotion and broadcasting. -/
 def greaterEqual? (a b : AnyNDArray) : Except String AnyNDArray := compare? .greaterEqual a b
 
-/-- NumPy's `bitwise_and` with promotion and broadcasting (`DType.bitLoop`). -/
-def bitwiseAnd? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- NumPy's `bitwise_and` with promotion and broadcasting (`DType.bitLoop`). This is the
+specification; the code is `bitwiseAnd?Impl` (`bitwiseAnd?_eq_bitwiseAnd?Impl`). -/
+noncomputable def bitwiseAnd? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.bitLoop "bitwise_and" BitOps.bitwiseAnd) a b
 
-/-- NumPy's `bitwise_or` with promotion and broadcasting (`DType.bitLoop`). -/
-def bitwiseOr? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- The code of `bitwiseAnd?` computes `bitwiseAnd?`. -/
+theorem bitwiseAndTyped_eq {d : DType} {inst : BitOps d.type} (h : d.bitOps? = some inst)
+    (x y : NDArray d.type) :
+    bitwiseAndTyped d x y = zipTyped (@BitOps.bitwiseAnd _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.bitOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
+    first | rfl | (simp only [bitwiseAndTyped, boolAnd_eq]; rfl)
+
+@[csimp] theorem bitwiseAnd?_eq_bitwiseAnd?Impl : @bitwiseAnd? = @bitwiseAnd?Impl := by
+  funext a b
+  unfold bitwiseAnd? bitwiseAnd?Impl
+  dsimp only
+  split
+  · rename_i inst h
+    exact apply2?_eq_withCast (by simp only [DType.bitLoop, h]) (bitwiseAndTyped_eq h)
+  · rename_i h
+    unfold apply2? DType.bitLoop
+    rw [h]
+    rfl
+
+/-- NumPy's `bitwise_or` with promotion and broadcasting (`DType.bitLoop`). This is the
+specification; the code is `bitwiseOr?Impl` (`bitwiseOr?_eq_bitwiseOr?Impl`). -/
+noncomputable def bitwiseOr? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.bitLoop "bitwise_or" BitOps.bitwiseOr) a b
 
-/-- NumPy's `bitwise_xor` with promotion and broadcasting (`DType.bitLoop`). -/
-def bitwiseXor? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- The code of `bitwiseOr?` computes `bitwiseOr?`. -/
+theorem bitwiseOrTyped_eq {d : DType} {inst : BitOps d.type} (h : d.bitOps? = some inst)
+    (x y : NDArray d.type) :
+    bitwiseOrTyped d x y = zipTyped (@BitOps.bitwiseOr _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.bitOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
+    first | rfl | (simp only [bitwiseOrTyped, boolOr_eq]; rfl)
+
+@[csimp] theorem bitwiseOr?_eq_bitwiseOr?Impl : @bitwiseOr? = @bitwiseOr?Impl := by
+  funext a b
+  unfold bitwiseOr? bitwiseOr?Impl
+  dsimp only
+  split
+  · rename_i inst h
+    exact apply2?_eq_withCast (by simp only [DType.bitLoop, h]) (bitwiseOrTyped_eq h)
+  · rename_i h
+    unfold apply2? DType.bitLoop
+    rw [h]
+    rfl
+
+/-- NumPy's `bitwise_xor` with promotion and broadcasting (`DType.bitLoop`). This is the
+specification; the code is `bitwiseXor?Impl` (`bitwiseXor?_eq_bitwiseXor?Impl`). -/
+noncomputable def bitwiseXor? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.bitLoop "bitwise_xor" BitOps.bitwiseXor) a b
 
-/-- NumPy's `left_shift` with promotion and broadcasting (`DType.shiftLoop`). -/
-def bitwiseLeftShift? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- The code of `bitwiseXor?` computes `bitwiseXor?`. -/
+theorem bitwiseXorTyped_eq {d : DType} {inst : BitOps d.type} (h : d.bitOps? = some inst)
+    (x y : NDArray d.type) :
+    bitwiseXorTyped d x y = zipTyped (@BitOps.bitwiseXor _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.bitOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+
+@[csimp] theorem bitwiseXor?_eq_bitwiseXor?Impl : @bitwiseXor? = @bitwiseXor?Impl := by
+  funext a b
+  unfold bitwiseXor? bitwiseXor?Impl
+  dsimp only
+  split
+  · rename_i inst h
+    exact apply2?_eq_withCast (by simp only [DType.bitLoop, h]) (bitwiseXorTyped_eq h)
+  · rename_i h
+    unfold apply2? DType.bitLoop
+    rw [h]
+    rfl
+
+/-- NumPy's `left_shift` with promotion and broadcasting (`DType.shiftLoop`). This is the
+specification; the code is `bitwiseLeftShift?Impl` (`bitwiseLeftShift?_eq_bitwiseLeftShift?Impl`). -/
+noncomputable def bitwiseLeftShift? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.shiftLoop "left_shift" ShiftOps.leftShift) a b
 
-/-- NumPy's `right_shift` with promotion and broadcasting (`DType.shiftLoop`). -/
-def bitwiseRightShift? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- The code of `bitwiseLeftShift?` computes `bitwiseLeftShift?`. -/
+theorem leftShiftTyped_eq {d : DType} {inst : ShiftOps d.type} (h : d.shiftOps? = some inst)
+    (x y : NDArray d.type) :
+    leftShiftTyped d x y = zipTyped (@ShiftOps.leftShift _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.shiftOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+
+@[csimp] theorem bitwiseLeftShift?_eq_bitwiseLeftShift?Impl :
+    @bitwiseLeftShift? = @bitwiseLeftShift?Impl := by
+  funext a b
+  unfold bitwiseLeftShift? bitwiseLeftShift?Impl
+  dsimp only
+  split
+  · rename_i inst h
+    exact apply2?_eq_withCast (by simp only [DType.shiftLoop, h]) (leftShiftTyped_eq h)
+  · rename_i h
+    unfold apply2? DType.shiftLoop
+    rw [h]
+    rfl
+
+/-- NumPy's `right_shift` with promotion and broadcasting (`DType.shiftLoop`). This is the
+specification; the code is `bitwiseRightShift?Impl`
+(`bitwiseRightShift?_eq_bitwiseRightShift?Impl`). -/
+noncomputable def bitwiseRightShift? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.shiftLoop "right_shift" ShiftOps.rightShift) a b
 
-/-- NumPy's `logical_and` on arrays of any data types (`DType.logicalLoop`). -/
-def logicalAnd? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- The code of `bitwiseRightShift?` computes `bitwiseRightShift?`. -/
+theorem rightShiftTyped_eq {d : DType} {inst : ShiftOps d.type} (h : d.shiftOps? = some inst)
+    (x y : NDArray d.type) :
+    rightShiftTyped d x y = zipTyped (@ShiftOps.rightShift _ inst) (fun c => ⟨d, c⟩) x y := by
+  cases d <;> simp only [DType.shiftOps?, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+
+@[csimp] theorem bitwiseRightShift?_eq_bitwiseRightShift?Impl :
+    @bitwiseRightShift? = @bitwiseRightShift?Impl := by
+  funext a b
+  unfold bitwiseRightShift? bitwiseRightShift?Impl
+  dsimp only
+  split
+  · rename_i inst h
+    exact apply2?_eq_withCast (by simp only [DType.shiftLoop, h]) (rightShiftTyped_eq h)
+  · rename_i h
+    unfold apply2? DType.shiftLoop
+    rw [h]
+    rfl
+
+/-- NumPy's `logical_and` on arrays of any data types (`DType.logicalLoop`). This is the
+specification; the code is `logicalAnd?Impl` (`logicalAnd?_eq_logicalAnd?Impl`). -/
+noncomputable def logicalAnd? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.logicalLoop (· && ·)) a b
 
-/-- NumPy's `logical_or` on arrays of any data types (`DType.logicalLoop`). -/
-def logicalOr? (a b : AnyNDArray) : Except String AnyNDArray :=
+/-- The code of `logicalAnd?` computes `logicalAnd?`. -/
+@[csimp] theorem logicalAnd?_eq_logicalAnd?Impl : @logicalAnd? = @logicalAnd?Impl := by
+  funext a b
+  exact apply2?_eq_withCast rfl fun _ _ => by simp only [boolAnd_eq]; rfl
+
+/-- NumPy's `logical_or` on arrays of any data types (`DType.logicalLoop`). This is the
+specification; the code is `logicalOr?Impl` (`logicalOr?_eq_logicalOr?Impl`). -/
+noncomputable def logicalOr? (a b : AnyNDArray) : Except String AnyNDArray :=
   apply2? (DType.logicalLoop (· || ·)) a b
 
-/-- NumPy's `logical_xor` on arrays of any data types (`DType.logicalLoop`). -/
-def logicalXor? (a b : AnyNDArray) : Except String AnyNDArray := apply2? (DType.logicalLoop xor) a b
+/-- The code of `logicalOr?` computes `logicalOr?`. -/
+@[csimp] theorem logicalOr?_eq_logicalOr?Impl : @logicalOr? = @logicalOr?Impl := by
+  funext a b
+  exact apply2?_eq_withCast rfl fun _ _ => by simp only [boolOr_eq]; rfl
+
+/-- NumPy's `logical_xor` on arrays of any data types (`DType.logicalLoop`). This is the
+specification; the code is `logicalXor?Impl` (`logicalXor?_eq_logicalXor?Impl`). -/
+noncomputable def logicalXor? (a b : AnyNDArray) : Except String AnyNDArray :=
+  apply2? (DType.logicalLoop xor) a b
+
+/-- The code of `logicalXor?` computes `logicalXor?`. -/
+@[csimp] theorem logicalXor?_eq_logicalXor?Impl : @logicalXor? = @logicalXor?Impl := by
+  funext a b
+  exact apply2?_eq_withCast rfl fun _ _ => rfl
 
 /-- `floorDivide?`, panicking on failure. -/
 def floorDivide! (a b : AnyNDArray) : AnyNDArray := getOrPanic (a.floorDivide? b)
