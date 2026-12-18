@@ -76,6 +76,30 @@ theorem fold_push_eq_append_replicate (x : Nat) : ∀ (r : Nat) (acc : Array Nat
     rw [Nat.fold_succ, fold_push_eq_append_replicate x r acc, Array.replicate_succ,
       Array.append_push]
 
+/-- Pushing `f 0, …, f (n - 1)` into a buffer whose `push` appends to its model `toArray` appends
+them to the model. -/
+theorem toArray_fold_push_eq_append_ofFn {B : Type v} (toArray : B → Array α)
+    (push : B → α → B) (h : ∀ b y, toArray (push b y) = (toArray b).push y) :
+    ∀ (n : Nat) (f : Fin n → α) (b : B),
+      toArray (Nat.fold n (fun i hi b => push b (f ⟨i, hi⟩)) b) = toArray b ++ Array.ofFn f
+  | 0, f, b => by simp
+  | n + 1, f, b => by
+    have ih := toArray_fold_push_eq_append_ofFn toArray push h n (fun i => f i.castSucc) b
+    simp only [Fin.castSucc_mk] at ih
+    rw [Nat.fold_succ, h, ih, Array.ofFn_succ, Array.push_eq_append, Array.push_eq_append,
+      Array.append_assoc]
+
+/-- Pushing `x` `r` times into a buffer whose `push` appends to its model `toArray` appends `r`
+copies of `x` to the model. -/
+theorem toArray_fold_push_eq_append_replicate {B : Type v} (toArray : B → Array α)
+    (push : B → α → B) (h : ∀ b y, toArray (push b y) = (toArray b).push y) (x : α) :
+    ∀ (r : Nat) (b : B),
+      toArray (Nat.fold r (fun _ _ b => push b x) b) = toArray b ++ Array.replicate r x
+  | 0, b => by simp
+  | r + 1, b => by
+    rw [Nat.fold_succ, h, toArray_fold_push_eq_append_replicate toArray push h x r b,
+      Array.replicate_succ, Array.append_push]
+
 /-- Writing with `Array.setIfInBounds` at each step of a fold keeps the size of the array. -/
 @[simp] theorem size_fold_setIfInBounds : ∀ (N : Nat) (P : (k : Nat) → k < N → Nat)
     (V : (k : Nat) → k < N → β) (xs : Array β),

@@ -241,6 +241,8 @@ def cumulativeCast? (dt : DType) (op : dt.type → dt.type → dt.type) (init : 
   | some c =>
     okOr dt ((a.arr.map c).cumulative? op init axis includeInitial) (axisError axis a.arr.ndim)
 
+-- The compiler specializes the sums for each of the 13 data types.
+set_option maxHeartbeats 400000 in
 /-- `sumIn? a.dtype.sumType`, dispatched on the data type to the typed `sum?` and `sumAs?`, which
 the compiler specializes (`sumDefault?_eq`). -/
 def sumDefault? (a : AnyNDArray) (axis : Option (List Int) := none) (keepdims : Bool := false) :

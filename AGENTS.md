@@ -33,7 +33,7 @@ Read them before a design change. The rules they add to the ones below:
   `NumericTests`, users), an `NDArray` is built and read through its API only: `shape`, `a[i]`,
   `toArray`, `toList`, `ofFn`, `gather`, `NDArray.ext` and the operations. Never its fields `buf`
   and `size_buf`, its constructor, or a destructuring `obtain ⟨s, b, h⟩ := a`. So the storage can
-  change (e.g. `ByteArray` for the narrow types) without touching them.
+  change (`Bool`, `UInt8` and `Int8` moved to a `ByteArray`) without touching them.
 * **Benchmarks state their complexity.** Each benchmark declares the expected scaling of the
   operation; a measured scaling that does not fit is a bug to investigate.
 * **A headline theorem per area.** Each area has one theorem stating what its public functions
@@ -197,7 +197,10 @@ specification.
   lets the C compiler drop the checks of `Nat` arithmetic. Do not use `Nat.fold`, `Fin.foldl`,
   `for` loops or lists in hot loops.
 * Reuse the kernels, which carry their proofs:
-  * **Building buffers:** `Storage.ofFn`/`ofFn2`, row by row with `push`.
+  * **Building buffers:** `Storage.ofFn`/`ofFn2`, row by row with `push`, or, for the byte
+    buffers (`Storage.fill`, where `push` is a call into the runtime), with `set` into a buffer
+    from `Storage.replicate`. Prefer them to loops of `push`, and `appendSlice` (a copy of memory
+    for the byte buffers) to a loop copying a contiguous block.
   * **In-place rewrites:** `mapSame`, `zipWithSame`, `mapRowsSame`, used when the result has the
     type of an argument. They write in place when the buffer is not shared.
   * **Broadcasting:** `zipWithRows`, `zipWithIntoLeft`/`Right`, `zipWith3Rows`.
