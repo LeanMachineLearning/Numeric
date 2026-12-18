@@ -68,8 +68,6 @@ def compositions : List Name := [
   -- `Rearrange`
   -- Its order `lexsortOrder` is a specification with a twin, which sorts with `argsortListFuel`.
   ``Numeric.NDArray.lexsort?,
-  -- The case of an empty `a` is NumPy's (zeros), not a fast path.
-  ``Numeric.NDArray.resize,
   -- The kernel does not evaluate it: it parses `trim` with `String.toLower`, and slices with
   -- `index?`. `nonzeroBox`, the box it slices to, evaluates.
   ``Numeric.NDArray.trimZeros?]

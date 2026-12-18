@@ -20,11 +20,12 @@ import all Numeric.NDArray.Rearrange.Impl
   NumPy's stable sorts in turn: one stable sort by each key, from the first to the last
   (`lexsortOrder`, a specification whose code is `lexsortOrderImpl` in
   `Numeric.NDArray.Rearrange.Impl`).
-* `resize?` is NumPy's `resize(a, new_shape)`: the entries of `a` in row-major order, repeated
-  cyclically to fill the new shape (zeros if `a` is empty).
+* `resize` is NumPy's `resize(a, new_shape)`: the entries of `a` in row-major order, repeated
+  cyclically to fill the new shape (zeros if `a` is empty). It is a specification, whose code is
+  `resizeImpl` (`Numeric.NDArray.Rearrange.Impl`): whole copies of the buffer of `a`.
 * `trimZeros?` is NumPy's `trim_zeros(filt, trim)` (without `axis`): the slice of the smallest
-  box containing the nonzero entries, at the front (`f`), the back (`b`) or both; empty if all the
-  entries are zero.
+  box containing the nonzero entries (`nonzeroBox`, a specification whose code is `nonzeroBoxImpl`),
+  at the front (`f`), the back (`b`) or both; empty if all the entries are zero.
 -/
 
 public section
@@ -61,22 +62,77 @@ no keys, or keys of different shapes. -/
       some (ofArray [order.length] order.toArray (by simp))
     else none
 
-/-- NumPy's `resize(a, new_shape)`. -/
-@[expose] def resize [Zero α] (a : NDArray α) (s : Shape) : NDArray α :=
+/-- NumPy's `resize(a, new_shape)`. This is the specification; the code is `resizeImpl`
+(`resize_eq_resizeImpl`). -/
+@[expose] noncomputable def resize [Zero α] (a : NDArray α) (s : Shape) : NDArray α :=
   if h : a.shape.size = 0 then full s 0
   else
     ofArray s (Array.ofFn fun k : Fin s.size =>
       a.toArray[k.1 % a.shape.size]'(by
         rw [size_toArray]; exact Nat.mod_lt _ (Nat.pos_of_ne_zero h))) (by simp)
 
+/-- The code of `resize` computes `resize`. -/
+@[csimp] theorem resize_eq_resizeImpl : @resize = @resizeImpl := by
+  funext α _ _ a s
+  unfold resize
+  by_cases h : a.shape.size = 0
+  · simp only [h, ↓reduceDIte, resizeImpl]
+  · simp only [h, ↓reduceDIte]
+    exact ext_iff'.2 ⟨by rw [shape_resizeImpl]; rfl, by rw [toArray_ofArray, toArray_resizeImpl a s h]⟩
+
 /-- The first and last positions, along each axis, of the nonzero entries of `a` (`none` if there
-are none). -/
-@[expose] def nonzeroBox [Truthy α] (a : NDArray α) : Option (List (Nat × Nat)) :=
+are none). This is the specification; the code is `nonzeroBoxImpl` (`nonzeroBox_eq_nonzeroBoxImpl`),
+which works on the positions of the nonzero entries in the buffer. -/
+@[expose] noncomputable def nonzeroBox [Truthy α] (a : NDArray α) : Option (List (Nat × Nat)) :=
   let idx := nonzeroIndicesBy Truthy.isNonzero a
   if idx.isEmpty then none
   else some ((List.range a.ndim).map fun d =>
     ((idx.map (·.getD d 0)).foldl min (idx.headD [] |>.getD d 0),
       (idx.map (·.getD d 0)).foldl max 0))
+
+/-- The coordinates along an axis `d` of the nonzero entries of `a`, computed from their positions in
+the buffer. -/
+theorem map_getD_nonzeroIndicesBy (p : α → Bool) (a : NDArray α) {d : Nat} (hd : d < a.shape.length) :
+    (nonzeroIndicesBy p a).map (·.getD d 0) = (Storage.positions p a.buf).toList.map
+      (coordOf (Shape.size (a.shape.drop (d + 1))) (a.shape.getD d 0)) := by
+  rw [toList_positions, nonzeroIndicesBy, List.map_map, List.map_map]
+  apply List.map_congr_left
+  intro x hx
+  have hx' := (List.mem_zipIdx' (List.mem_filter.1 hx).1).1
+  have hx'' : x.2 < Shape.size a.shape := by
+    have := a.size_toArray; simp only [toArray] at this; simpa [this] using hx'
+  simp only [Function.comp, coordOf, getD_unflattenIndex hd hx'']
+
+theorem length_nonzeroIndicesBy (p : α → Bool) (a : NDArray α) :
+    (nonzeroIndicesBy p a).length = (Storage.positions p a.buf).size := by
+  rw [← Array.length_toList, toList_positions, nonzeroIndicesBy, List.length_map, List.length_map]
+  rfl
+
+/-- The code of `nonzeroBox` computes `nonzeroBox`. -/
+@[csimp] theorem nonzeroBox_eq_nonzeroBoxImpl : @nonzeroBox = @nonzeroBoxImpl := by
+  funext α _ _ a
+  have hlen := length_nonzeroIndicesBy Truthy.isNonzero a
+  simp only [nonzeroBox, nonzeroBoxImpl]
+  have he : (nonzeroIndicesBy Truthy.isNonzero a).isEmpty =
+      (Storage.positions Truthy.isNonzero a.buf).isEmpty := by
+    exact Bool.eq_iff_iff.2 (by
+      simp only [List.isEmpty_iff_length_eq_zero, Array.isEmpty_iff_size_eq_zero, hlen])
+  rw [he]
+  split
+  · rfl
+  · congr 1
+    apply List.map_congr_left
+    intro d hd
+    have hd' : d < a.shape.length := by simpa [ndim] using hd
+    have hm := map_getD_nonzeroIndicesBy Truthy.isNonzero a hd'
+    have hh : ((nonzeroIndicesBy Truthy.isNonzero a).headD []).getD d 0 =
+        ((nonzeroIndicesBy Truthy.isNonzero a).map (·.getD d 0)).headD 0 := by
+      cases nonzeroIndicesBy Truthy.isNonzero a <;> simp
+    rw [hh, hm, ← Array.foldl_toList, ← Array.foldl_toList, List.foldl_map, List.foldl_map]
+    congr 2
+    generalize Storage.positions Truthy.isNonzero a.buf = pos
+    rcases pos with ⟨l⟩
+    cases l <;> simp
 
 /-- NumPy's `trim_zeros(filt, trim)` on all the axes. `none` for another value of `trim`. -/
 def trimZeros? [Truthy α] (a : NDArray α) (trim : String := "fb") : Option (NDArray α) :=
