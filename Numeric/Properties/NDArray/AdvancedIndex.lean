@@ -8,6 +8,7 @@ module
 public import Numeric.ForLean.List
 public import Numeric.NDArray.AdvancedIndex
 import all Numeric.NDArray.AdvancedIndex
+import all Numeric.NDArray.AdvancedIndex.Impl
 public import Numeric.Properties.NDArray.Search
 public import Numeric.Properties.NDArray.Index
 import all Numeric.NDArray.Affine
@@ -387,6 +388,15 @@ theorem getElem_setMask_of_not_mem (a : NDArray α) (mask : NDArray Bool)
   unfold setMaskByImpl scatterMask
   split <;> exact getElem_toArray_scatterBlocks_of_forall_ne _ _ _ _ _ _ _ hl hne _
 
+/-- `fillMask` writes the scalar block by block, at the positions of the true entries of the mask. -/
+private theorem fillMask_eq_scatterMask (a : NDArray α) (mask : NDArray Bool)
+    (h : a.shape.take mask.ndim = mask.shape) (x : α) :
+    a.fillMask mask h x =
+      a.scatterMask mask h (maskPositions mask) (maskPositions_lt mask) fun _ _ _ _ => x := by
+  unfold scatterMask
+  exact scatter_eq_scatterBlocks _ _ _ _ _ _ _ _ _ _ _ (size_cons ..)
+    (fun q hq l hl => flatIndex_maskTarget h (maskPositions_lt mask) hq hl) fun _ _ _ _ _ => rfl
+
 /-- An entry of a subarray selected by the mask is the scalar. -/
 theorem getElem_fillMask_of_mem (a : NDArray α) (mask : NDArray Bool)
     (h : a.shape.take mask.ndim = mask.shape) (x : α) (k : Nat)
@@ -399,8 +409,8 @@ theorem getElem_fillMask_of_mem (a : NDArray α) (mask : NDArray Bool)
   rw [getElem_eq_toArray]
   simp only [shape_fillMask]
   rw [_root_.getElem_congr_idx (flatIndex_mask_append h hk')]
-  simp only [fillMask_eq_fillMaskImpl]
-  unfold fillMaskImpl scatterMask
+  simp only [fillMask_eq_scatterMask]
+  unfold scatterMask
   refine getElem_toArray_scatterBlocks_of_last _ _ _ _ _ _ _ hfr hk' rfl ?_ _
   intro q' hq' hkq e
   have := maskPositions_lt_of_lt mask hk' hq' hkq
@@ -419,8 +429,8 @@ theorem getElem_fillMask_of_not_mem (a : NDArray α) (mask : NDArray Bool)
   simp only [shape_fillMask]
   rw [_root_.getElem_congr_idx (flatIndex_mask_split h hi'),
     _root_.getElem_congr_idx (c := a.toArray) (flatIndex_mask_split h hi')]
-  simp only [fillMask_eq_fillMaskImpl]
-  unfold fillMaskImpl scatterMask
+  simp only [fillMask_eq_scatterMask]
+  unfold scatterMask
   refine getElem_toArray_scatterBlocks_of_forall_ne _ _ _ _ _ _ _ hl ?_ _
   intro q hq e
   simp only at e
