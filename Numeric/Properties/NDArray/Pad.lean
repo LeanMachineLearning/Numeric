@@ -9,6 +9,8 @@ public import Numeric.ForLean.List
 public import Numeric.NDArray.Pad
 public import Numeric.Properties.NDArray.AdvancedIndex
 import all Numeric.NDArray.Pad
+import all Numeric.NDArray.Pad.Impl
+public import Numeric.Properties.NDArray.Pad.Impl
 import all Numeric.NDArray.AdvancedIndex
 import all Numeric.NDArray.Basic
 import all Numeric.NDArray.Index

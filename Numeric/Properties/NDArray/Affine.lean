@@ -7,14 +7,17 @@ module
 
 public import Numeric.NDArray.Affine
 import all Numeric.NDArray.Affine
+import all Numeric.NDArray.Affine.Impl
 public import Numeric.Properties.NDArray.Basic
 
 /-!
 # Properties of `Numeric.NDArray.Affine`
 
-The theorems about the definitions of `Numeric.NDArray.Affine`: the shapes and the entries of their
-results, when they succeed, and their other properties. The definitions, and the lemmas
-their code needs, are in `Numeric.NDArray.Affine`.
+The theorems about the definitions of `Numeric.NDArray.Affine` and of its code,
+`Numeric.NDArray.Affine.Impl`: the entries of the buffer kernel `Storage.concatRows`, and
+`foldAffine_eq` (`foldAffine` folds over the affine gather). The definitions, and the lemmas their
+code needs, are in `Numeric.NDArray.Affine`, `Numeric.NDArray.Affine.Defs` and
+`Numeric.NDArray.Affine.Impl`.
 -/
 
 public section
@@ -120,12 +123,12 @@ theorem foldAffine_eq {β : Type v} (a : NDArray α) (t : Shape) (o : Int) (st :
     a.foldAffine t o st hst h op init = (a.gatherAffine t o st hst h).foldl op init := by
   unfold foldAffine
   split
-  · rfl
+  · rw [gatherAffine_eq_gatherAffineImpl]
   · rename_i ht
     rw [foldl_eq, gatherAffine_eq_gatherAffineImpl]
     unfold gatherAffineImpl
     simp only [ht, ↓reduceDIte]
-    rw [toArray_gatherAffineRows]
+    rw [toArray_gatherAffineRowsImpl]
     unfold foldAffineRows
     simp only [ufold_eq_fold]
     rw [Storage.fold_rows_eq_foldl_ofFn op _ _ (affineRowOf a t o st h _ _ _ _ _ _ _)
