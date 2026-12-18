@@ -9,6 +9,8 @@ public import Numeric.NDArray.Index
 public import Numeric.NDArray.Search
 public import Numeric.NDArray.Sort
 import all Numeric.NDArray.Sort
+public import Numeric.NDArray.Rearrange.Impl
+import all Numeric.NDArray.Rearrange.Impl
 
 /-!
 # `lexsort`, `resize` and `trim_zeros`
@@ -16,7 +18,8 @@ import all Numeric.NDArray.Sort
 * `lexsort?` is NumPy's `lexsort(keys)` for 1-dimensional keys: the permutation that sorts the
   positions by the last key, then by the one before for equal last keys, and so on. It is computed as
   NumPy's stable sorts in turn: one stable sort by each key, from the first to the last
-  (`lexsortOrder`).
+  (`lexsortOrder`, a specification whose code is `lexsortOrderImpl` in
+  `Numeric.NDArray.Rearrange.Impl`).
 * `resize?` is NumPy's `resize(a, new_shape)`: the entries of `a` in row-major order, repeated
   cyclically to fill the new shape (zeros if `a` is empty).
 * `trimZeros?` is NumPy's `trim_zeros(filt, trim)` (without `axis`): the slice of the smallest
@@ -40,11 +43,6 @@ is the specification, which sorts with `argsortListFuel`, which the kernel evalu
 @[expose] noncomputable def lexsortOrder [SortOrder α] (n : Nat) (keys : List (Array α)) :
     List Nat :=
   keys.foldl (fun order k => (argsortListFuel SortOrder.le (order.filterMap fun p => k[p]?)).map
-    fun r => order.getD r 0) (List.range n)
-
-/-- The code of `lexsortOrder`: the same, sorted with `argsortList`. -/
-def lexsortOrderImpl [SortOrder α] (n : Nat) (keys : List (Array α)) : List Nat :=
-  keys.foldl (fun order k => (argsortList SortOrder.le (order.filterMap fun p => k[p]?)).map
     fun r => order.getD r 0) (List.range n)
 
 /-- The code of `lexsortOrder` computes `lexsortOrder`. -/
