@@ -7,12 +7,15 @@ module
 
 public import Numeric.NDArray.Sort
 public import Numeric.Properties.NDArray.Sort
+public import Numeric.NDArray.Search.Defs
+public import Numeric.NDArray.Search.Impl
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Join
 import all Numeric.NDArray.Manipulation
 import all Numeric.NDArray.Reduce
 import all Numeric.NDArray.Sort
+import all Numeric.NDArray.Search.Impl
 
 /-!
 # Searching
@@ -38,10 +41,10 @@ NaN is nonzero and `-0.0` is zero.
 
 `searchsortedBy`, `searchsortedSorterBy?` and `nonzeroBy` are specifications, which the kernel
 evaluates: the bisection and NumPy's search are written with fuel (`bisectFuel`,
-`searchLoopFuel?`), and `nonzeroBy` reads the coordinates of `nonzeroIndicesBy`. Their code is in
-`*Impl` twins, which read the buffers in place. The operations of the array API (`searchsorted`,
-`nonzero`, `countNonzero?`, …) are compositions of them, exposed so that the kernel evaluates them
-too.
+`searchLoopFuel?`, in `Numeric.NDArray.Search.Defs`), and `nonzeroBy` reads the coordinates of
+`nonzeroIndicesBy`. Their code is in `*Impl` twins, which read the buffers in place
+(`Numeric.NDArray.Search.Impl`). The operations of the array API (`searchsorted`, `nonzero`,
+`countNonzero?`, …) are compositions of them, exposed so that the kernel evaluates them too.
 -/
 
 public section
@@ -99,17 +102,6 @@ theorem bisectFuel_eq_bisect (xs : Array α) (q : α → Bool) :
 
 end Bisect
 
-/-- `bisect` on the entries of a buffer, read in place. -/
-@[specialize]
-def Storage.bisectBuf {α : Type u} [Storage α] (b : Storage.Buf α) (q : α → Bool) (lo hi : Nat)
-    (hhi : hi ≤ Storage.size b) : Nat :=
-  if h : lo < hi then
-    if q (Storage.get b ((lo + hi) / 2) (by lia)) then
-      Storage.bisectBuf b q ((lo + hi) / 2 + 1) hi hhi
-    else Storage.bisectBuf b q lo ((lo + hi) / 2) (by lia)
-  else lo
-termination_by hi - lo
-
 /-! ### `searchsorted` -/
 
 namespace NDArray
@@ -149,13 +141,6 @@ is `searchsortedByImpl` (`searchsortedBy_eq_searchsortedByImpl`). -/
   x2.map fun v =>
     bisectFuel x1.toArray (searchPred le right v) x1.toArray.size 0 x1.toArray.size (Nat.le_refl _)
 
-/-- `searchsortedBy`, bisecting the buffer of `x1` in place. -/
-@[specialize] def searchsortedByImpl (le : α → α → Bool) (x1 x2 : NDArray α)
-    (right : Bool := false) : NDArray Nat :=
-  x2.map fun v =>
-    if right then Storage.bisectBuf x1.buf (fun e => le e v) 0 _ (Nat.le_refl _)
-    else Storage.bisectBuf x1.buf (fun e => !le v e) 0 _ (Nat.le_refl _)
-
 /-- The code of `searchsortedBy` computes `searchsortedBy`. -/
 @[csimp] theorem searchsortedBy_eq_searchsortedByImpl : @searchsortedBy = @searchsortedByImpl := by
   funext α _ le x1 x2 right
@@ -187,86 +172,14 @@ end NDArray
 
 /-! ### NumPy's binary search, and `searchsorted` with a sorter
 
-NumPy 2.5.5 searches for each key by halving an interval of candidates `[base, base + len]` that
-contains its insertion position: it compares the key with the entry at `base + len / 2` (`base` moves
-there if that entry comes before the key), keeps `len - len / 2` candidates, and stops at
-`len = 1` with a last comparison with the entry at `base` (`argbinsearch` in
-`numpy/_core/src/npysort/binsearch.cpp`). With a sorter, the entry at position `i` is
-`x1[sorter[i]]`, and NumPy raises when the search reads an index of the sorter out of range, but
-only then. `numpySearch?` is this search, `none` when it reads an invalid position; on sorted
-entries it finds the number of entries before the key, as `bisect` does (`numpySearch?_eq_countP`).
+NumPy's binary search is `numpySearch?` (`Numeric.NDArray.Search.Defs`), which fails when it reads
+an invalid position; `searchLoop` (`Numeric.NDArray.Search.Impl`) is its loop when every position
+can be read (`searchLoop?_eq_some`).
 -/
 
 section NumPySearch
 
 variable {α : Type u}
-
-/-- The loop of NumPy's binary search, with the candidates `[base, base + len]` for the insertion
-position of a key, where `q e` says that the entry `e` comes before the key: the entry at position
-`i` is `get i`, and the search fails if it reads a position where `get` is `none`. -/
-@[expose] def searchLoop? (get : Nat → Option α) (q : α → Bool) (base len : Nat) : Option Nat :=
-  if len ≤ 1 then (get base).map fun e => if q e then base + 1 else base
-  else
-    match get (base + len / 2) with
-    | none => none
-    | some e => searchLoop? get q (if q e then base + len / 2 else base) (len - len / 2)
-termination_by len
-decreasing_by lia
-
-/-- `searchLoop? get q base len`, by structural recursion on `n`, which must be at least `len - 1`
-(`searchLoopFuel?_eq`). The kernel evaluates it, while `searchLoop?` recurses by well-founded
-recursion. -/
-@[expose] def searchLoopFuel? (get : Nat → Option α) (q : α → Bool) :
-    Nat → Nat → Nat → Option Nat
-  | 0, base, _ => (get base).map fun e => if q e then base + 1 else base
-  | n + 1, base, len =>
-    if len ≤ 1 then (get base).map fun e => if q e then base + 1 else base
-    else
-      match get (base + len / 2) with
-      | none => none
-      | some e => searchLoopFuel? get q n (if q e then base + len / 2 else base) (len - len / 2)
-
-theorem searchLoopFuel?_eq (get : Nat → Option α) (q : α → Bool) :
-    ∀ (n base len : Nat), len ≤ n + 1 → searchLoopFuel? get q n base len = searchLoop? get q base len
-  | 0, base, len, h => by
-    rw [searchLoopFuel?, searchLoop?]
-    simp only [show len ≤ 1 by lia, ↓reduceIte]
-  | n + 1, base, len, h => by
-    rw [searchLoopFuel?, searchLoop?]
-    by_cases hl : len ≤ 1
-    · simp only [hl, ↓reduceIte]
-    · simp only [hl, ↓reduceIte]
-      cases get (base + len / 2) with
-      | none => rfl
-      | some e => exact searchLoopFuel?_eq get q n _ _ (by lia)
-
-/-- NumPy's binary search for a key among `n` entries, where `q e` says that the entry `e` comes
-before the key: `0` without entries, otherwise `searchLoop?` from the candidates `[0, n]` (written
-`searchLoopFuel?`, which the kernel evaluates: `numpySearch?_eq`). It fails if it reads a position
-where `get` is `none`. -/
-@[expose] def numpySearch? (n : Nat) (get : Nat → Option α) (q : α → Bool) : Option Nat :=
-  if n = 0 then some 0 else searchLoopFuel? get q n 0 n
-
-theorem numpySearch?_eq (n : Nat) (get : Nat → Option α) (q : α → Bool) :
-    numpySearch? n get q = if n = 0 then some 0 else searchLoop? get q 0 n := by
-  rw [numpySearch?, searchLoopFuel?_eq _ _ _ _ _ (by lia)]
-
-/-- `searchLoop?` when every position can be read: the loop of the code of
-`searchsortedSorterBy?` (`searchLoop?_eq_some`). -/
-@[specialize] def searchLoop (get : Nat → α) (q : α → Bool) (base len : Nat) : Nat :=
-  if len ≤ 1 then (if q (get base) then base + 1 else base)
-  else
-    let half := len / 2
-    searchLoop get q (if q (get (base + half)) then base + half else base) (len - half)
-termination_by len
-decreasing_by lia
-
-/-- The entry of `xs` at the position `sorter[i]`, or `none` if `i` or `sorter[i]` is out of range:
-the entries of `xs` in the order of a sorter. -/
-@[expose] def sortedEntry? (xs : Array α) (sorter : Array Nat) (i : Nat) : Option α :=
-  match sorter[i]? with
-  | some s => xs[s]?
-  | none => none
 
 /-- When every position it reads can be read, `searchLoop?` succeeds with `searchLoop`. -/
 theorem searchLoop?_eq_some (get : Nat → Option α) (g : Nat → α) (q : α → Bool) (len : Nat) :
@@ -290,13 +203,6 @@ end NumPySearch
 namespace NDArray
 
 variable {α : Type u} [Storage α]
-
-/-- The entry of `x1` at the position `sorter[i]`, for valid positions; `x0` otherwise. -/
-@[inline] def sortedEntryD (x1 : NDArray α) (sorter : NDArray Nat) (x0 : α) (i : Nat) : α :=
-  if h : i < Storage.size sorter.buf then
-    let s := Storage.get sorter.buf i h
-    if h' : s < Storage.size x1.buf then Storage.get x1.buf s h' else x0
-  else x0
 
 /-- When the indices of `sorter` are positions of `x1`, `sortedEntry?` reads the entry
 `sortedEntryD`. -/
@@ -333,26 +239,6 @@ of the sorter even when `x2` is empty. This is the specification; the code is
       x2.toList.all fun v => (numpySearch? n get (searchPred le right v)).isSome then
     some (x2.map fun v => (numpySearch? n get (searchPred le right v)).getD 0)
   else none
-
-/-- `searchsortedSorterBy?`, reading the buffers in place when every index of `sorter` is a
-position of `x1`. -/
-@[specialize] def searchsortedSorterByImpl? (le : α → α → Bool) (x1 x2 : NDArray α)
-    (sorter : NDArray Nat) (right : Bool := false) : Option (NDArray Nat) :=
-  let n := Storage.size x1.buf
-  if Storage.size sorter.buf ≠ n then none
-  else if h0 : n = 0 then some (x2.map fun _ => 0)
-  else if sorter.toArray.all (· < n) then
-    -- The fast path: every entry can be read.
-    let x0 := Storage.get x1.buf 0 (by lia)
-    if right then some (x2.map fun v => searchLoop (x1.sortedEntryD sorter x0) (fun e => le e v) 0 n)
-    else some (x2.map fun v => searchLoop (x1.sortedEntryD sorter x0) (fun e => !le v e) 0 n)
-  else
-    -- NumPy raises if a search reads an invalid index of the sorter.
-    let get := sortedEntry? x1.toArray sorter.toArray
-    let q := fun (v e : α) => if right then le e v else !le v e
-    if (get (n / 2)).isSome && x2.toArray.all fun v => (numpySearch? n get (q v)).isSome then
-      some (x2.map fun v => (numpySearch? n get (q v)).getD 0)
-    else none
 
 /-- `searchsortedSorterByImpl?` when `sorter` and `x1` have the same number of entries: it succeeds
 when NumPy's binary search reads only valid positions, for every entry of `x2` (and NumPy's first
@@ -471,16 +357,6 @@ instance : Truthy UInt64 := ⟨(· != 0)⟩
 
 /-! ### `nonzero` -/
 
-namespace Storage
-
-variable {α : Type u} [Storage α]
-
-/-- The positions of the entries of `b` for which `p` holds, in increasing order. -/
-@[specialize] def positions (p : α → Bool) (b : Buf α) : Array Nat :=
-  ufold (size b) (fun i h acc => if p (get b i h) then acc.push i else acc) #[]
-
-end Storage
-
 namespace NDArray
 
 variable {α : Type u} [Storage α]
@@ -515,10 +391,6 @@ theorem mem_nonzeroIndicesBy (p : α → Bool) (a : NDArray α) {i : List Nat} :
 which builds it with one loop (`ofArrayMap_eq_ofArrayMapImpl`). -/
 @[expose] noncomputable def ofArrayMap {β : Type v} (f : β → α) (xs : Array β) : NDArray α :=
   ofArray1 (xs.map f)
-
-/-- `ofArrayMap`, with one loop over `xs`. -/
-@[inline] def ofArrayMapImpl {β : Type v} (f : β → α) (xs : Array β) : NDArray α :=
-  ⟨[xs.size], Storage.ofFn xs.size fun i => f xs[i], by simp⟩
 
 /-- The code of `ofArrayMap` computes `ofArrayMap`. -/
 @[csimp] theorem ofArrayMap_eq_ofArrayMapImpl : @ofArrayMap = @ofArrayMapImpl := by
@@ -579,22 +451,15 @@ is `nonzeroByImpl` (`nonzeroBy_eq_nonzeroByImpl`). -/
 @[expose] noncomputable def nonzeroBy (p : α → Bool) (a : NDArray α) : List (NDArray Nat) :=
   (List.range a.ndim).map fun d => ofList1 ((nonzeroIndicesBy p a).map (·.getD d 0))
 
-/-- `nonzeroBy`, from the positions of the entries for which `p` holds, computed once: the
-coordinate along `d` of position `k` is `k / size (a.shape.drop (d + 1)) % a.shape[d]`. -/
-@[specialize] def nonzeroByImpl (p : α → Bool) (a : NDArray α) : List (NDArray Nat) :=
-  let pos := Storage.positions p a.buf
-  (List.range a.ndim).map fun d =>
-    let st := Shape.size (a.shape.drop (d + 1))
-    let n := a.shape.getD d 0
-    ofArrayMap (fun k => k / st % n) pos
-
 /-- The array `d` of `nonzeroByImpl p a` lists the coordinates along axis `d` of the entries for
 which `p` holds, in row-major order. -/
 theorem getElem_nonzeroByImpl (p : α → Bool) (a : NDArray α) (d : Nat)
     (hd : d < (nonzeroByImpl p a).length) :
     (nonzeroByImpl p a)[d] = ofList1 ((nonzeroIndicesBy p a).map (·.getD d 0)) := by
   have hd' : d < a.shape.length := by simpa [nonzeroByImpl, ndim] using hd
-  simp only [nonzeroByImpl, List.getElem_map, List.getElem_range, ofList1, ofArrayMap, ofArray1]
+  simp only [nonzeroByImpl, List.getElem_map, List.getElem_range]
+  rw [← ofArrayMap_eq_ofArrayMapImpl]
+  simp only [ofList1, ofArrayMap, ofArray1]
   have e : ((Storage.positions p a.buf).map fun k =>
       k / Shape.size (a.shape.drop (d + 1)) % a.shape.getD d 0) =
       ((nonzeroIndicesBy p a).map (·.getD d 0)).toArray := by
