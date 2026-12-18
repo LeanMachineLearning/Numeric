@@ -17,7 +17,8 @@ The twins of the specifications of `Numeric.NDArray.Set`, where the `@[csimp]` t
 them. The unique values are computed on buffers by the kernels of `Numeric.Storage.Unique`:
 `Storage.uniqueBuf` sorts the entries with their positions and gives the four results of
 `unique_all` at once, and `Storage.uniqueValuesBuf` gives the unique values and their numbers of
-occurrences. `isinByImpl` reads the buffer of `x2` in place with `Storage.anyFrom`.
+occurrences. `isinByImpl` reads the buffer of `x2` in place with `Storage.anyFrom`; `isinImpl`, for
+NumPy's order, sorts `x2` and bisects it.
 -/
 
 public section
