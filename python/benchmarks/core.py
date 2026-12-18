@@ -43,6 +43,9 @@ class Case:
     # The relative tolerance of a `close` result, when the computation rounds differently from
     # NumPy's (iterated kernels); by default 1e-12, and 1e-5 for 32-bit floats.
     rtol: float | None = None
+    # The number of entries the case is sized by, when it is not that of the first input (a scalar
+    # first operand, a creation function without input).
+    entries: int | None = None
 
 
 @dataclasses.dataclass

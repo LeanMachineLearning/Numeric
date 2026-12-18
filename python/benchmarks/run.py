@@ -207,7 +207,9 @@ def run_case(bench, n, params, budget_ms, timed=True):
     case = bench.build(n, **params)
     record = {"benchmark": bench.name, "op": bench.op or f"reference.{bench.reference}",
               "area": bench.area, "complexity": bench.complexity, "n": n, "params": params,
-              "entries": int(case.inputs[0].size) if case.inputs else n, "flops": case.flops}
+              "entries": (case.entries if case.entries is not None
+                          else int(case.inputs[0].size) if case.inputs else n),
+              "flops": case.flops}
     try:
         expected = as_results(case.numpy())
         record["numpy_raises"] = None
