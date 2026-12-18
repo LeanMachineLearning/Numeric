@@ -447,8 +447,10 @@ def nbody(N, tEnd, dt):
     pos, vel = rand((N, 3), 0, 0.0, 1.0), rand((N, 3), 1, 0.0, 1.0)
     mass = np.full((N, 1), 20.0 / N)
     nt, G, softening = math.ceil(tEnd / dt), 1.0, 0.1
+    # NumPy's vector loops for powers and square roots differ between processors, and the dynamics
+    # turns a difference of one ulp into a relative 3e-11 after the 40 steps of `S` (8% after `M`).
     return Case([pos, vel, mass], [str(nt), farg(dt), farg(G), farg(softening)],
-                lambda: nbody_numpy(nt, dt, G, softening, mass, pos, vel))
+                lambda: nbody_numpy(nt, dt, G, softening, mass, pos, vel), rtol=1e-9)
 
 
 def azimint_naive_numpy(data, radius, npt):
