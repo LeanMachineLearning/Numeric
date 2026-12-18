@@ -236,12 +236,6 @@ theorem extremumLoop_eq_ok (isMax : Bool) (a b : DType) :
     ∃ f, extremumLoop isMax a b = .ok ⟨resultType a b, f⟩ := by
   cases a <;> cases b <;> exact ⟨_, rfl⟩
 
-/-- The comparisons on booleans and integers compare the values exactly. -/
-theorem compareLoop_of_toInt? {op : Comparison} {a b : DType} {fa : a.type → Int}
-    {fb : b.type → Int} (ha : a.toInt? = some fa) (hb : b.toInt? = some fb) :
-    compareLoop op a b = .ok ⟨.bool, fun x y => op.eval (fa x) (fb y)⟩ := by
-  simp [compareLoop, ha, hb]
-
 end DType
 
 namespace AnyNDArray

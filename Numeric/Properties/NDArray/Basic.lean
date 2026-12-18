@@ -185,6 +185,10 @@ theorem foldFirst_eq (f : α → α → α) (init : α) (a : NDArray α) :
 @[simp] theorem shape_mapSame (f : α → α) (a : NDArray α) : (mapSame f a).shape = a.shape := by
   rfl
 
+/-- A map by a function that fixes every entry is the identity. -/
+theorem map_eq_self {f : α → α} (hf : ∀ x, f x = x) (a : NDArray α) : a.map f = a :=
+  NDArray.ext (by simp) fun i _ _ => by rw [getElem_map, hf]; rfl
+
 theorem mapSame_eq_map (f : α → α) (a : NDArray α) : mapSame f a = map f a := by
   rfl
 

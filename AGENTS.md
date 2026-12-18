@@ -214,6 +214,15 @@ specification.
   top-level `@[specialize]` definitions or through `ufold`. Check hot loops in
   `.lake/build/ir/*.c`. A good loop has `double` locals and no `lean_apply_*` or
   `lean_box_float`.
+* Arrays of any data type: `a.arr : NDArray a.dtype.type` has the storage
+  `DType.instStorage a.dtype`, chosen when the program runs, and code written for it compiles once
+  for every data type, with boxed entries and indirect calls, even inside a `match` on the data
+  type. Branch on the data type and view the arrays at the Lean type of each branch (`dtype_match%`
+  in `Numeric/AnyCast/Impl.lean`, or `let x : NDArray Float := x`), and give typed results their
+  type (`(x.sum? axis keepdims : Option (NDArray Int64))`): elaborated against `NDArray dt.type`, a
+  call takes the generic instance. Cast with `castToD` (one loop per pair of data types), and write
+  the operation of each data type in its branch, not as `DType.add dt`, which stays a call through
+  the data type. The twins of `Numeric.AnyArith` and `Numeric.AnyReduce` follow this pattern.
 * Measure with `python/bench.py`, which compares with NumPy (next section).
 
 ## Benchmarks

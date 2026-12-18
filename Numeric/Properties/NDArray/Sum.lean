@@ -189,6 +189,25 @@ theorem sumMap_eq_sum_map [Add β] [Zero β] [PairwiseSumOps β] (f : α → β)
       · rw [chunks_of_length_le hc' (by lia), chunks_of_length_le hc' (by lia)]
     rw [e]
 
+/-- The sum of the entries converted by `f` is the sum of the entries of `a.map f`, converted by
+`id`: a conversion before the sum does not change NumPy's order with a cast. -/
+theorem sumMap?_eq_sumMap?_map [Add β] [Zero β] [PairwiseSumOps β] (f : α → β) (a : NDArray α)
+    (axis : Option (List Int)) (keepdims : Bool) :
+    a.sumMap? f axis keepdims = (a.map f).sumMap? id axis keepdims := by
+  cases h : axisMask a.ndim axis with
+  | none =>
+    have h' : axisMask (a.map f).ndim axis = none := h
+    unfold sumMap?
+    rw [h, h']
+  | some m =>
+    have h' : axisMask (a.map f).ndim axis = some m := h
+    rw [sumMap?_eq f a h, sumMap?_eq id (a.map f) h', sumMap_eq_reduce f a h,
+      sumMap_eq_reduce id (a.map f) h']
+    erw [reduce_map _ f a m (length_axisMask h) keepdims]
+    congr 2
+    funext x
+    simp [toList, toArray_map]
+
 end NDArray
 
 end Numeric

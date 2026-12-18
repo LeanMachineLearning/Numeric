@@ -13,7 +13,7 @@ public import Numeric.Properties.Promotion
 
 `NDArray.astype β a` converts the entries of `a` to the type `β`, as NumPy's `astype`, through the
 class `AsType α β`. `AnyNDArray.astype? a dt` does the same for an array whose data type is known only
-when the program runs. The conversions are those of NumPy (C casts):
+when the program runs (`Numeric.AnyCast`). The conversions are those of NumPy (C casts):
 
 * to `bool`: `x ≠ 0`, so that NaN gives `true`; a complex number gives `true` unless both its parts
   are zero;
@@ -40,7 +40,9 @@ namespace Numeric
 
 /-- A type that the entries of real data types cast to: conversions from booleans, from 64-bit
 integers (every integer type extends to `Int64` or `UInt64` without changing values) and from
-floating-point numbers. -/
+floating-point numbers. A boolean casts to `1` or `0` (`CastTarget.ofBool_float`, …); the
+instances convert it with core's conversions (`Bool.toInt8`, `UInt8.toFloat`, …), which compile
+without a branch. -/
 class CastTarget (β : Type) where
   ofBool : Bool → β
   ofInt64 : Int64 → β
@@ -68,70 +70,70 @@ instance : CastTarget Bool where
   ofFloat x := x != 0
 
 instance : CastTarget Int8 where
-  ofBool b := if b then 1 else 0
+  ofBool := Bool.toInt8
   ofInt64 x := x.toInt8
   ofUInt64 x := x.toUInt8.toInt8
   ofFloat32 x := x.toInt8
   ofFloat x := x.toInt8
 
 instance : CastTarget Int16 where
-  ofBool b := if b then 1 else 0
+  ofBool := Bool.toInt16
   ofInt64 x := x.toInt16
   ofUInt64 x := x.toUInt16.toInt16
   ofFloat32 x := x.toInt16
   ofFloat x := x.toInt16
 
 instance : CastTarget Int32 where
-  ofBool b := if b then 1 else 0
+  ofBool := Bool.toInt32
   ofInt64 x := x.toInt32
   ofUInt64 x := x.toUInt32.toInt32
   ofFloat32 x := x.toInt32
   ofFloat x := x.toInt32
 
 instance : CastTarget Int64 where
-  ofBool b := if b then 1 else 0
+  ofBool := Bool.toInt64
   ofInt64 x := x
   ofUInt64 x := x.toInt64
   ofFloat32 x := x.toInt64
   ofFloat x := x.toInt64
 
 instance : CastTarget UInt8 where
-  ofBool b := if b then 1 else 0
+  ofBool := Bool.toUInt8
   ofInt64 x := x.toUInt64.toUInt8
   ofUInt64 x := x.toUInt8
   ofFloat32 x := x.toUInt8
   ofFloat x := x.toUInt8
 
 instance : CastTarget UInt16 where
-  ofBool b := if b then 1 else 0
+  ofBool := Bool.toUInt16
   ofInt64 x := x.toUInt64.toUInt16
   ofUInt64 x := x.toUInt16
   ofFloat32 x := x.toUInt16
   ofFloat x := x.toUInt16
 
 instance : CastTarget UInt32 where
-  ofBool b := if b then 1 else 0
+  ofBool := Bool.toUInt32
   ofInt64 x := x.toUInt64.toUInt32
   ofUInt64 x := x.toUInt32
   ofFloat32 x := x.toUInt32
   ofFloat x := x.toUInt32
 
 instance : CastTarget UInt64 where
-  ofBool b := if b then 1 else 0
+  ofBool := Bool.toUInt64
   ofInt64 x := x.toUInt64
   ofUInt64 x := x
   ofFloat32 x := x.toUInt64
   ofFloat x := x.toUInt64
 
 instance : CastTarget Float32 where
-  ofBool b := if b then 1 else 0
+  ofBool b := b.toUInt8.toFloat32
   ofInt64 x := x.toFloat32
   ofUInt64 x := x.toFloat32
   ofFloat32 x := x
   ofFloat x := x.toFloat32
 
 instance : CastTarget Float where
-  ofBool b := if b then 1 else 0
+  ofBool b := b.toUInt8.toFloat
   ofInt64 x := x.toFloat
   ofUInt64 x := x.toFloat
   ofFloat32 x := x.toFloat
@@ -308,21 +310,7 @@ end DType
 
 namespace AnyNDArray
 
-/-- The array with the entries of `a` cast to the data type `dt`, as NumPy's `a.astype(dt)`. Fails
-from a complex type to a real type other than `bool`. -/
-def astype? (a : AnyNDArray) (dt : DType) : Except String AnyNDArray :=
-  match DType.cast? a.dtype dt with
-  | some f => .ok ⟨dt, a.arr.map f⟩
-  | none => .error s!"cannot cast {a.dtype} to {dt}: complex numbers cast only to complex types and bool"
-
 instance : Inhabited AnyNDArray := ⟨⟨.float64, default⟩⟩
-
-/-- The array with the entries of `a` cast to the data type `dt`, as NumPy's `a.astype(dt)`. Panics
-from a complex type to a real type other than `bool`. -/
-def astype! (a : AnyNDArray) (dt : DType) : AnyNDArray :=
-  match a.astype? dt with
-  | .ok b => b
-  | .error e => panic! e
 
 end AnyNDArray
 
