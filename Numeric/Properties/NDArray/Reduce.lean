@@ -10,6 +10,7 @@ import all Numeric.NDArray.Fiber
 public import Numeric.ForLean.Fold
 public import Numeric.NDArray.Reduce
 import all Numeric.NDArray.Reduce
+import all Numeric.NDArray.Reduce.Impl
 public import Numeric.Properties.Pairwise
 import all Numeric.Pairwise
 public import Numeric.Properties.NDArray.Manipulation

@@ -15,8 +15,10 @@ public import Numeric.Properties.NDArray.Elementwise
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Elementwise
+import all Numeric.NDArray.Fiber.Impl
 import all Numeric.NDArray.Manipulation
 import all Numeric.NDArray.Reduce
+import all Numeric.NDArray.Reduce.Impl
 import all Numeric.NDArray.Scan
 
 /-!
