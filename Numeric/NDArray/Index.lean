@@ -11,9 +11,13 @@ public import Numeric.NDArray.Affine
 public import Numeric.Properties.NDArray.Affine
 public import Numeric.NDArray.Broadcast
 public import Numeric.Properties.NDArray.Broadcast
+public import Numeric.NDArray.Index.Defs
+public import Numeric.NDArray.Index.Impl
+public import Numeric.Properties.NDArray.Index.Impl
 import all Numeric.NDArray.Affine
 import all Numeric.NDArray.Broadcast
 import all Numeric.NDArray.Manipulation
+import all Numeric.NDArray.Index.Impl
 
 /-!
 # Basic indexing
@@ -29,9 +33,11 @@ The array API's basic indexing: a list of integers, slices `start:stop:step`, at
 * `...` stands for as many full slices as needed, and missing trailing items are full slices.
 * `newaxis` inserts an axis of length `1`.
 
-`resolveIndex_valid` proves that a resolved index only selects positions inside the array, and
-`getElem_index` gives the entries of the result. On a resolved index, `index` is a specification, the
-gather along `AxisSel.source`; its code is `indexImpl`, an affine gather (`index_eq_indexImpl`).
+The resolved indices, `AxisSel`, are defined in `Numeric.NDArray.Index.Defs`. `resolveIndex_valid`
+proves that a resolved index only selects positions inside the array, and `getElem_index` gives the
+entries of the result. On a resolved index, `index` is a specification, the gather along
+`AxisSel.source`; its code is `indexImpl`, an affine gather (`index_eq_indexImpl`). The code of the
+specifications of this file is in `Numeric.NDArray.Index.Impl`.
 
 ## Assignment
 
@@ -172,148 +178,7 @@ theorem Slice.normalize_mem {sl : Slice} {n : Nat} {start step : Int} {len : Nat
         lia
       · lia
 
-/-! ### Resolved indices -/
-
-/-- One step of a resolved basic index. -/
-inductive AxisSel where
-  /-- Select position `i` of the next input axis, which does not appear in the output. -/
-  | index (i : Nat)
-  /-- Select positions `start + k * step`, for `k < len`, of the next input axis. -/
-  | range (start step : Int) (len : Nat)
-  /-- Insert an output axis of length `1`. -/
-  | newaxis
-deriving Repr, Inhabited
-
-/-- A resolved index selects positions inside the shape `s`. -/
-@[expose] def AxisSel.Valid : List AxisSel → Shape → Prop
-  | [], [] => True
-  | .index i :: ops, n :: s => i < n ∧ Valid ops s
-  | .range start step len :: ops, n :: s =>
-    (∀ k < len, 0 ≤ start + k * step ∧ start + k * step < n) ∧ Valid ops s
-  | .newaxis :: ops, s => Valid ops s
-  | _, _ => False
-
-/-- The shape selected by a resolved index. -/
-@[expose] def AxisSel.outShape : List AxisSel → Shape
-  | [] => []
-  | .index _ :: ops => outShape ops
-  | .range _ _ len :: ops => len :: outShape ops
-  | .newaxis :: ops => 1 :: outShape ops
-
-/-- The multi-index of the input at the multi-index `j` of the output. -/
-@[expose] def AxisSel.source : List AxisSel → List Nat → List Nat
-  | [], _ => []
-  | .index i :: ops, j => i :: source ops j
-  | .range start step _ :: ops, j :: js => (start + j * step).toNat :: source ops js
-  | .newaxis :: ops, _ :: js => source ops js
-  | _, _ => []
-
-theorem AxisSel.inBounds_source : {ops : List AxisSel} → {s : Shape} → {j : List Nat} →
-    Valid ops s → InBounds j (outShape ops) → InBounds (source ops j) s
-  | [], [], [], _, _ => trivial
-  | .index i :: ops, n :: s, j, hv, hj => ⟨hv.1, inBounds_source (ops := ops) (s := s) (j := j) hv.2 hj⟩
-  | .range start step len :: ops, n :: s, j :: js, hv, hj => by
-    refine ⟨?_, inBounds_source (ops := ops) (s := s) (j := js) hv.2 hj.2⟩
-    have := hv.1 j hj.1
-    show (start + (j : Int) * step).toNat < n
-    lia
-  | .newaxis :: ops, s, _ :: js, hv, hj => inBounds_source (ops := ops) (s := s) (j := js) hv hj.2
-  | [], [], _ :: _, _, hj => by simp [outShape] at hj
-  | [], _ :: _, _, hv, _ => by simp [Valid] at hv
-  | .index _ :: _, [], _, hv, _ => by simp [Valid] at hv
-  | .range _ _ _ :: _, [], _, hv, _ => by simp [Valid] at hv
-  | .range _ _ _ :: _, _ :: _, [], _, hj => by simp [outShape] at hj
-  | .newaxis :: _, _, [], _, hj => by simp [outShape] at hj
-
-/-- The offset and the strides of the affine index map of a resolved index, for the row-major
-strides `cs` of the input. -/
-@[expose] def AxisSel.affine : List AxisSel → List Int → Int × List Int
-  | [], _ => (0, [])
-  | .index i :: ops, c :: cs => ((i : Int) * c + (affine ops cs).1, (affine ops cs).2)
-  | .range start step _ :: ops, c :: cs =>
-    (start * c + (affine ops cs).1, step * c :: (affine ops cs).2)
-  | .newaxis :: ops, cs => ((affine ops cs).1, 0 :: (affine ops cs).2)
-  | _, _ => (0, [])
-
-theorem AxisSel.length_affine : {ops : List AxisSel} → {s : Shape} → {cs : List Int} →
-    Valid ops s → cs.length = s.length → (affine ops cs).2.length = (outShape ops).length
-  | [], [], [], _, _ => rfl
-  | .index _ :: ops, _ :: s, _ :: cs, hv, hl =>
-    length_affine (ops := ops) (s := s) (cs := cs) hv.2 (by simpa using hl)
-  | .range _ _ _ :: ops, _ :: s, _ :: cs, hv, hl => by
-    simp only [affine, outShape, List.length_cons]
-    rw [length_affine (ops := ops) (s := s) (cs := cs) hv.2 (by simpa using hl)]
-  | .newaxis :: ops, s, cs, hv, hl => by
-    simp only [affine, outShape, List.length_cons]
-    rw [length_affine (ops := ops) (s := s) (cs := cs) hv hl]
-  | [], [], _ :: _, _, hl => by simp at hl
-  | [], _ :: _, _, hv, _ => by simp [Valid] at hv
-  | .index _ :: _, [], _, hv, _ => by simp [Valid] at hv
-  | .range _ _ _ :: _, [], _, hv, _ => by simp [Valid] at hv
-  | .index _ :: _, _ :: _, [], _, hl => by simp at hl
-  | .range _ _ _ :: _, _ :: _, [], _, hl => by simp at hl
-
-/-- The affine certificate of a resolved index. -/
-theorem AxisSel.dot_source : {ops : List AxisSel} → {s : Shape} → {j : List Nat} → {cs : List Int} →
-    Valid ops s → InBounds j (outShape ops) → cs.length = s.length →
-    dot (source ops j) cs = (affine ops cs).1 + dot j (affine ops cs).2
-  | [], [], [], [], _, _, _ => by simp [source, affine]
-  | .index i :: ops, _ :: s, j, c :: cs, hv, hj, hl => by
-    simp only [source, affine, dot_cons_cons]
-    rw [dot_source (ops := ops) (s := s) (j := j) (cs := cs) hv.2 hj (by simpa using hl)]
-    lia
-  | .range start step len :: ops, _ :: s, x :: js, c :: cs, hv, hj, hl => by
-    simp only [source, affine, dot_cons_cons]
-    rw [dot_source (ops := ops) (s := s) (j := js) (cs := cs) hv.2 hj.2 (by simpa using hl)]
-    have hpos := (hv.1 x hj.1).1
-    rw [Int.toNat_of_nonneg hpos, Int.add_mul, Int.mul_assoc]
-    lia
-  | .newaxis :: ops, s, x :: js, cs, hv, hj, hl => by
-    simp only [source, affine, dot_cons_cons, Int.mul_zero, Int.zero_add]
-    exact dot_source (ops := ops) (s := s) (j := js) (cs := cs) hv hj.2 hl
-  | [], [], _ :: _, _, _, hj, _ => by simp [outShape] at hj
-  | [], [], [], _ :: _, _, _, hl => by simp at hl
-  | [], _ :: _, _, _, hv, _, _ => by simp [Valid] at hv
-  | .index _ :: _, [], _, _, hv, _, _ => by simp [Valid] at hv
-  | .range _ _ _ :: _, [], _, _, hv, _, _ => by simp [Valid] at hv
-  | .index _ :: _, _ :: _, _, [], _, _, hl => by simp at hl
-  | .range _ _ _ :: _, _ :: _, _, [], _, _, hl => by simp at hl
-  | .range _ _ _ :: _, _ :: _, [], _ :: _, _, hj, _ => by simp [outShape] at hj
-  | .newaxis :: _, _, [], _, _, hj, _ => by simp [outShape] at hj
-
-/-- Whether a resolved index selects every entry in place: full slices only. -/
-@[expose] def AxisSel.isIdentity : List AxisSel → Shape → Bool
-  | [], [] => true
-  | .range start step len :: ops, n :: s =>
-    start == 0 && step == 1 && len == n && AxisSel.isIdentity ops s
-  | _, _ => false
-
-theorem AxisSel.outShape_of_isIdentity : {ops : List AxisSel} → {s : Shape} → isIdentity ops s = true →
-    outShape ops = s
-  | [], [], _ => rfl
-  | .range start step len :: ops, n :: s, h => by
-    simp only [isIdentity, Bool.and_eq_true, beq_iff_eq] at h
-    rw [outShape, h.1.2, outShape_of_isIdentity h.2]
-  | [], _ :: _, h | .index _ :: _, _, h | .newaxis :: _, _, h | .range _ _ _ :: _, [], h => by
-    simp [isIdentity] at h
-
-theorem AxisSel.source_of_isIdentity : {ops : List AxisSel} → {s : Shape} → isIdentity ops s = true →
-    {j : List Nat} → j.length = s.length → source ops j = j
-  | [], [], _, [], _ => rfl
-  | .range start step len :: ops, n :: s, h, x :: js, hj => by
-    simp only [isIdentity, Bool.and_eq_true, beq_iff_eq] at h
-    simp only [List.length_cons, Nat.add_right_cancel_iff] at hj
-    rw [source, h.1.1.1, h.1.1.2, source_of_isIdentity h.2 hj]
-    simp
-  | [], _ :: _, h, _, _ | .index _ :: _, _, h, _, _ | .newaxis :: _, _, h, _, _
-  | .range _ _ _ :: _, [], h, _, _ => by simp [isIdentity] at h
-  | [], [], _, _ :: _, hj | .range _ _ _ :: _, _ :: _, _, [], hj => by simp at hj
-
-/-- The number of input axes that a resolved index consumes. -/
-@[expose] def AxisSel.consumed : AxisSel → Nat
-  | .index _ => 1
-  | .range _ _ _ => 1
-  | .newaxis => 0
+/-! ### Resolution -/
 
 /-- An integer index along an axis of length `n`, possibly negative and then counted from the end,
 as a position in `0, …, n - 1`. -/
@@ -454,72 +319,7 @@ theorem size_stripOnes : (s : Shape) → (n : Nat) → Shape.size (stripOnes s n
       rw [size_stripOnes s n, Shape.size_cons, hd.1, Nat.one_mul]
     · rfl
 
-/-! ### Writing into a selection -/
-
-namespace Storage
-
-variable {α : Type u} [Storage α]
-
-/-- `scatterRows`, with the size of the buffer. -/
-@[inline] def scatterRowsAux {β : Type v} (Q L : Nat) (row : (q : Nat) → q < Q → β)
-    (pos : β → (l : Nat) → l < L → Nat) (val : β → (l : Nat) → l < L → α) (b : Buf α)
-    (hpos : ∀ q hq l hl, pos (row q hq) l hl < size b) : {c : Buf α // size c = size b} :=
-  ufold Q (fun q hq (c : {c : Buf α // size c = size b}) =>
-    let r := row q hq
-    ufold L (fun l hl (c : {c : Buf α // size c = size b}) =>
-      ⟨set c.1 (pos r l hl) (val r l hl) (by rw [c.2]; exact hpos q hq l hl),
-        by rw [size_set, c.2]⟩) c)
-    ⟨b, rfl⟩
-
-/-- Writes, for each row `q < Q` and then each `l < L`, the entry `val r l` at the position
-`pos r l` of `b`, where `r := row q` is computed once per row. The buffer is changed in place when it
-is not shared. When two writes go to the same position, the last one stays. -/
-@[inline] def scatterRows {β : Type v} (Q L : Nat) (row : (q : Nat) → q < Q → β)
-    (pos : β → (l : Nat) → l < L → Nat) (val : β → (l : Nat) → l < L → α) (b : Buf α)
-    (hpos : ∀ q hq l hl, pos (row q hq) l hl < size b) : Buf α :=
-  (scatterRowsAux Q L row pos val b hpos).1
-
-theorem size_scatterRows {β : Type v} (Q L : Nat) (row : (q : Nat) → q < Q → β)
-    (pos : β → (l : Nat) → l < L → Nat) (val : β → (l : Nat) → l < L → α) (b : Buf α)
-    (hpos : ∀ q hq l hl, pos (row q hq) l hl < size b) :
-    size (scatterRows Q L row pos val b hpos) = size b :=
-  (scatterRowsAux Q L row pos val b hpos).2
-
-/-- `scatterRows` writes `val` at the positions `pos` in the order of the rows, then of the entries
-of each row. -/
-theorem toArray_scatterRows {β : Type v} (Q L : Nat) (row : (q : Nat) → q < Q → β)
-    (pos : β → (l : Nat) → l < L → Nat) (val : β → (l : Nat) → l < L → α) (b : Buf α)
-    (hpos : ∀ q hq l hl, pos (row q hq) l hl < size b) :
-    toArray (scatterRows Q L row pos val b hpos) =
-      Nat.fold (Q * L) (fun k hk acc =>
-        acc.setIfInBounds (pos (row (k / L) (Nat.div_lt_of_lt_mul' hk)) (k % L) (Nat.mod_lt_of_lt_mul hk))
-          (val (row (k / L) (Nat.div_lt_of_lt_mul' hk)) (k % L) (Nat.mod_lt_of_lt_mul hk))) (toArray b) := by
-  unfold scatterRows scatterRowsAux
-  simp only [ufold_eq_fold]
-  rw [Nat.fold_fold_eq_fold_mul Q L (fun q hq l hl (c : {c : Buf α // size c = size b}) =>
-    ⟨set c.1 (pos (row q hq) l hl) (val (row q hq) l hl) (by rw [c.2]; exact hpos q hq l hl),
-      by rw [size_set, c.2]⟩)]
-  refine Nat.apply_fold_eq_fold (fun c : {c : Buf α // size c = size b} => toArray c.1) _ _ _ ?_ _
-  intro k hk c
-  simp only [toArray_set, Array.setIfInBounds_def]
-  split
-  · rfl
-  · rename_i hn
-    exact absurd (by rw [← size_eq, c.2]; exact hpos _ _ _ _) hn
-
-end Storage
-
-open Shape in
-/-- The multi-index of `t ≠ []` at the row-major position `k` splits into the multi-index of its row
-in `t.dropLast` and its position along the last axis. -/
-theorem unflattenIndex_eq_dropLast_append {t : Shape} (ht : t ≠ []) {k : Nat} (hk : k < Shape.size t) :
-    unflattenIndex t k = unflattenIndex t.dropLast (k / t.getLast ht) ++ [k % t.getLast ht] := by
-  have hj := inBounds_unflattenIndex hk
-  obtain ⟨hq, hl⟩ := NDArray.flatIndex_div_mod_getLast ht hj
-  obtain ⟨hj1, -, hj3⟩ := inBounds_dropLast_append ht hj
-  rw [flatIndex_unflattenIndex hk] at hq hl
-  rw [hq, hl, unflattenIndex_flatIndex hj1]
-  exact hj3
+/-! ### Indexing -/
 
 namespace NDArray
 
@@ -530,18 +330,6 @@ variable {α : Type u} [Storage α]
 @[expose] noncomputable def index (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) :
     NDArray α :=
   a.gather (AxisSel.outShape ops) (AxisSel.source ops) fun _ hj => AxisSel.inBounds_source h hj
-
-/-- `index` as an affine gather (a strided view, in NumPy's terms), computed row by row, or `a`
-itself, without a copy, when `ops` selects every entry in place. -/
-@[specialize] def indexImpl (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape) :
-    NDArray α :=
-  if AxisSel.isIdentity ops a.shape then a
-  else
-    a.gatherCert (AxisSel.outShape ops) (AxisSel.source ops) (fun _ hj => AxisSel.inBounds_source h hj)
-      (AxisSel.affine ops (cstrides a.shape)).1 (AxisSel.affine ops (cstrides a.shape)).2
-      (AxisSel.length_affine h (length_cstrides _)) fun _ hj => by
-        rw [flatIndex_eq_dot]
-        exact AxisSel.dot_source h hj (length_cstrides _)
 
 /-- A resolved index that selects every entry in place selects `a`. -/
 theorem index_of_isIdentity (a : NDArray α) {ops : List AxisSel} (h : AxisSel.Valid ops a.shape)
@@ -579,59 +367,6 @@ def index! (a : NDArray α) (items : List IndexItem) : NDArray α :=
   | .error e => panic! e
 
 /-! ### Assignment -/
-
-theorem index_cert {a : NDArray α} {ops : List AxisSel} (h : AxisSel.Valid ops a.shape) :
-    ∀ j, InBounds j (AxisSel.outShape ops) →
-      (Shape.flatIndex a.shape (AxisSel.source ops j) : Int) =
-        (AxisSel.affine ops (cstrides a.shape)).1 + dot j (AxisSel.affine ops (cstrides a.shape)).2 :=
-  fun _ hj => by
-    rw [flatIndex_eq_dot]
-    exact AxisSel.dot_source h hj (length_cstrides _)
-
-/-- The affine index map of the selection of a resolved index is valid. -/
-theorem index_affineValid {a : NDArray α} {ops : List AxisSel} (h : AxisSel.Valid ops a.shape) :
-    AffineValid a (AxisSel.outShape ops) (AxisSel.affine ops (cstrides a.shape)).1
-      (AxisSel.affine ops (cstrides a.shape)).2 :=
-  affineValid_of_cert a (fun _ hj => AxisSel.inBounds_source h hj) (index_cert h)
-
-/-- Replaces the entry at the row-major position `k`, in place when the buffer is not shared. -/
-@[inline] def setFlat (a : NDArray α) (k : Nat) (x : α) (hk : k < a.shape.size) : NDArray α where
-  shape := a.shape
-  buf := Storage.set a.buf k x (by rw [a.size_buf]; exact hk)
-  size_buf := by rw [Storage.size_set, a.size_buf]
-
-/-- Writes into the entries of `a` selected by the resolved index `ops`, whose selection has the shape
-`t ≠ []`, row by row along the last axis of `t`: entry `l` of row `q` gets `val (vrow q) l`, where
-`vrow q` is computed once per row. In place when the buffer of `a` is not shared. -/
-@[inline] def scatterIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
-    (ht : AxisSel.outShape ops ≠ []) {γ : Type v}
-    (vrow : (q : Nat) → q < Shape.size (AxisSel.outShape ops).dropLast → γ)
-    (val : γ → (l : Nat) → l < (AxisSel.outShape ops).getLast ht → α) : NDArray α :=
-  let aff := AxisSel.affine ops (cstrides a.shape)
-  let st' := aff.2.dropLast
-  let sL := aff.2.getLast?.getD 0
-  let L := (AxisSel.outShape ops).getLast ht
-  { shape := a.shape
-    buf := Storage.scatterRows (Shape.size (AxisSel.outShape ops).dropLast) L
-      (fun q hq => (affineRowOf a (AxisSel.outShape ops) aff.1 aff.2 (index_affineValid h)
-        (AxisSel.outShape ops).dropLast L st' sL (eq_dropLast_append_getLast ht)
-        (st_split (AxisSel.length_affine h (length_cstrides _)) ht)
-        (by simp [st', aff, AxisSel.length_affine h (length_cstrides _)]) q hq, vrow q hq))
-      (fun r l _ => r.1.1.at l) (fun r l hl => val r.2 l hl) a.buf
-      (fun q hq l hl => (affineRowOf a (AxisSel.outShape ops) aff.1 aff.2 (index_affineValid h)
-        (AxisSel.outShape ops).dropLast L st' sL (eq_dropLast_append_getLast ht)
-        (st_split (AxisSel.length_affine h (length_cstrides _)) ht)
-        (by simp [st', aff, AxisSel.length_affine h (length_cstrides _)]) q hq).2 l hl)
-    size_buf := by rw [Storage.size_scatterRows, a.size_buf] }
-
-/-- The row-major position, in `a`, of the only entry selected by a resolved index whose selection is
-0-dimensional. -/
-theorem index_pos_lt {a : NDArray α} {ops : List AxisSel} (h : AxisSel.Valid ops a.shape)
-    (ht : AxisSel.outShape ops = []) :
-    (AxisSel.affine ops (cstrides a.shape)).1.toNat < a.shape.size := by
-  have := index_affineValid h [] (by rw [ht]; trivial)
-  simp only [dot_nil_left, Int.add_zero] at this
-  lia
 
 section Scatter
 
@@ -674,96 +409,6 @@ the selection. This is the specification; the code is `setIndexImpl` (`setIndex_
   a.scatter (AxisSel.outShape ops) (AxisSel.source ops) (fun _ hj => AxisSel.inBounds_source h hj)
     fun j hj => v[broadcastIndex v.shape j]'(inBounds_broadcastIndex hv hj)
 
-/-- `setIndex`, written in place, row by row, when the buffer of `a` is not shared. -/
-@[specialize] def setIndexImpl (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
-    (v : NDArray α) (hv : BroadcastsTo v.shape (AxisSel.outShape ops)) : NDArray α :=
-  if ht : AxisSel.outShape ops = [] then
-    a.setFlat (AxisSel.affine ops (cstrides a.shape)).1.toNat
-      (Storage.get v.buf 0 (by
-        rw [v.size_buf]
-        have := hv.1
-        rw [ht, List.length_nil, Nat.le_zero, List.length_eq_zero_iff] at this
-        rw [this]; exact Nat.one_pos))
-      (index_pos_lt h ht)
-  else
-    let sv := bcastStep v.shape (AxisSel.outShape ops)
-    a.scatterIndex ops h ht
-      (fun q hq => (⟨bcastRowBase v.shape (AxisSel.outShape ops) q, fun _ hl =>
-        v.size_buf ▸ bcastPos_lt hv ht hq hl⟩ : RowBase v ((AxisSel.outShape ops).getLast ht) sv))
-      (fun r l hl => Storage.get v.buf (bcastPos r.1 sv l) (r.2 l hl))
-
-@[simp] theorem shape_setIndexImpl (a : NDArray α) (ops : List AxisSel)
-    (h : AxisSel.Valid ops a.shape) (v : NDArray α) (hv : BroadcastsTo v.shape (AxisSel.outShape ops)) :
-    (a.setIndexImpl ops h v hv).shape = a.shape := by
-  unfold setIndexImpl
-  split <;> rfl
-
-/-- The position, in `a`, of entry `l` of row `q` of the selection of a resolved index. -/
-theorem affineRowOf_at_index {a : NDArray α} {ops : List AxisSel} (h : AxisSel.Valid ops a.shape)
-    (ht : AxisSel.outShape ops ≠ []) {k : Nat} (hk : k < Shape.size (AxisSel.outShape ops)) (ht' hst hlen hq) :
-    (affineRowOf a (AxisSel.outShape ops) (AxisSel.affine ops (cstrides a.shape)).1
-      (AxisSel.affine ops (cstrides a.shape)).2 (index_affineValid h) (AxisSel.outShape ops).dropLast
-      ((AxisSel.outShape ops).getLast ht) (AxisSel.affine ops (cstrides a.shape)).2.dropLast
-      ((AxisSel.affine ops (cstrides a.shape)).2.getLast?.getD 0) ht' hst hlen
-      (k / (AxisSel.outShape ops).getLast ht) hq).1.at (k % (AxisSel.outShape ops).getLast ht) =
-      flatIndex a.shape (AxisSel.source ops (unflattenIndex (AxisSel.outShape ops) k)) := by
-  have hL : 0 < (AxisSel.outShape ops).getLast ht := by
-    rw [size_eq_size_dropLast_mul ht] at hk
-    exact Nat.pos_of_ne_zero (by intro h0; rw [h0, Nat.mul_zero] at hk; exact Nat.not_lt_zero _ hk)
-  have hl := Nat.mod_lt k hL
-  have hb := (index_affineValid h).row ht' hst hlen hq hl
-  have h0 := (index_affineValid h).row ht' hst hlen hq hL
-  simp only [affineRowOf]
-  rw [RowPos.at_ofInt, rowPosNat_eq (by simp at h0; lia) hb.1]
-  have e := affineRowPos_eq (t' := (AxisSel.outShape ops).dropLast)
-    (o := (AxisSel.affine ops (cstrides a.shape)).1)
-    (st' := (AxisSel.affine ops (cstrides a.shape)).2.dropLast)
-    (sL := (AxisSel.affine ops (cstrides a.shape)).2.getLast?.getD 0)
-    (q := k / (AxisSel.outShape ops).getLast ht) (l := k % (AxisSel.outShape ops).getLast ht) hlen
-  unfold affineRowPos at e
-  rw [e, ← hst, ← unflattenIndex_eq_dropLast_append ht hk,
-    ← index_cert h _ (inBounds_unflattenIndex hk), Int.toNat_natCast]
-
-/-- `setIndexImpl` writes the entries of `v`, broadcast to the selection, at the selected positions
-of `a`, in the row-major order of the selection. -/
-theorem toArray_setIndexImpl (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
-    (v : NDArray α) (hv : BroadcastsTo v.shape (AxisSel.outShape ops)) :
-    (a.setIndexImpl ops h v hv).toArray =
-      Nat.fold (Shape.size (AxisSel.outShape ops)) (fun k hk acc =>
-        acc.setIfInBounds (flatIndex a.shape (AxisSel.source ops (unflattenIndex (AxisSel.outShape ops) k)))
-          (v.toArray[flatIndex v.shape (broadcastIndex v.shape (unflattenIndex (AxisSel.outShape ops) k))]'(by
-            rw [size_toArray]
-            exact flatIndex_lt (inBounds_broadcastIndex hv (inBounds_unflattenIndex hk)))))
-        a.toArray := by
-  unfold setIndexImpl
-  split
-  · rename_i ht
-    have h1 : Shape.size (AxisSel.outShape ops) = 1 := by rw [ht]; rfl
-    rw [Nat.fold_congr h1]
-    simp only [Nat.fold_succ, Nat.fold_zero]
-    have hu : unflattenIndex (AxisSel.outShape ops) 0 = [] := by rw [ht]; rfl
-    have hpos := index_cert h [] (by rw [ht]; trivial)
-    simp only [dot_nil_left, Int.add_zero] at hpos
-    have hp : flatIndex a.shape (AxisSel.source ops []) = (AxisSel.affine ops (cstrides a.shape)).1.toNat := by
-      lia
-    have hlt := index_pos_lt h ht
-    simp only [toArray, setFlat, Storage.toArray_set, Storage.get_eq', hu, hp,
-      Array.setIfInBounds_def, ← Storage.size_eq, a.size_buf, hlt, ↓reduceDIte]
-    congr 1
-    simp [broadcastIndex, broadcastIndexAux]
-  · rename_i ht
-    simp only [toArray, scatterIndex, Storage.toArray_scatterRows]
-    rw [Nat.fold_congr (size_eq_size_dropLast_mul ht)]
-    congr 1
-    funext k hk acc
-    have hk' : k < Shape.size (AxisSel.outShape ops) := by
-      rw [size_eq_size_dropLast_mul ht]; exact hk
-    rw [affineRowOf_at_index h ht hk']
-    congr 1
-    simp only [Storage.get_eq']
-    congr 1
-    rw [bcastPos_bcastRowBase hv.1 ht, ← unflattenIndex_eq_dropLast_append ht hk']
-
 /-- `setIndex` writes the entries of `v`, broadcast to the selection, at the selected positions of
 `a`, in the row-major order of the selection. -/
 theorem toArray_setIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
@@ -790,49 +435,6 @@ selected by `ops` are replaced by `x`. This is the specification; the code is `f
     (x : α) : NDArray α :=
   a.scatter (AxisSel.outShape ops) (AxisSel.source ops) (fun _ hj => AxisSel.inBounds_source h hj)
     fun _ _ => x
-
-/-- `fillIndex`, written in place, row by row, when the buffer of `a` is not shared. -/
-@[specialize] def fillIndexImpl (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
-    (x : α) : NDArray α :=
-  if ht : AxisSel.outShape ops = [] then
-    a.setFlat (AxisSel.affine ops (cstrides a.shape)).1.toNat x (index_pos_lt h ht)
-  else
-    a.scatterIndex ops h ht (fun _ _ => ()) (fun _ _ _ => x)
-
-@[simp] theorem shape_fillIndexImpl (a : NDArray α) (ops : List AxisSel)
-    (h : AxisSel.Valid ops a.shape) (x : α) : (a.fillIndexImpl ops h x).shape = a.shape := by
-  unfold fillIndexImpl
-  split <;> rfl
-
-/-- `fillIndexImpl` writes `x` at the selected positions of `a`. -/
-theorem toArray_fillIndexImpl (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)
-    (x : α) :
-    (a.fillIndexImpl ops h x).toArray =
-      Nat.fold (Shape.size (AxisSel.outShape ops)) (fun k _ acc =>
-        acc.setIfInBounds (flatIndex a.shape (AxisSel.source ops (unflattenIndex (AxisSel.outShape ops) k)))
-          x) a.toArray := by
-  unfold fillIndexImpl
-  split
-  · rename_i ht
-    have h1 : Shape.size (AxisSel.outShape ops) = 1 := by rw [ht]; rfl
-    rw [Nat.fold_congr h1]
-    simp only [Nat.fold_succ, Nat.fold_zero]
-    have hu : unflattenIndex (AxisSel.outShape ops) 0 = [] := by rw [ht]; rfl
-    have hpos := index_cert h [] (by rw [ht]; trivial)
-    simp only [dot_nil_left, Int.add_zero] at hpos
-    have hp : flatIndex a.shape (AxisSel.source ops []) = (AxisSel.affine ops (cstrides a.shape)).1.toNat := by
-      lia
-    have hlt := index_pos_lt h ht
-    simp only [toArray, setFlat, Storage.toArray_set, hu, hp,
-      Array.setIfInBounds_def, ← Storage.size_eq, a.size_buf, hlt, ↓reduceDIte]
-  · rename_i ht
-    simp only [toArray, scatterIndex, Storage.toArray_scatterRows]
-    rw [Nat.fold_congr (size_eq_size_dropLast_mul ht)]
-    congr 1
-    funext k hk acc
-    have hk' : k < Shape.size (AxisSel.outShape ops) := by
-      rw [size_eq_size_dropLast_mul ht]; exact hk
-    rw [affineRowOf_at_index h ht hk']
 
 /-- `fillIndex` writes `x` at the selected positions of `a`. -/
 theorem toArray_fillIndex (a : NDArray α) (ops : List AxisSel) (h : AxisSel.Valid ops a.shape)

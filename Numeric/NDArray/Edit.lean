@@ -8,6 +8,8 @@ module
 public import Numeric.NDArray.Dims
 public import Numeric.NDArray.Split
 public import Numeric.NDArray.Sort
+public import Numeric.NDArray.Edit.Impl
+import all Numeric.NDArray.Edit.Impl
 import all Numeric.NDArray.AdvancedIndex
 import all Numeric.NDArray.Join
 import all Numeric.NDArray.Dims
@@ -154,19 +156,11 @@ axes of length `1` are removed first. -/
 negative positions count from the end, then each position is shifted by its rank in the stable sort
 of the positions; negative results count from the end of the result. `none` if a position is out of
 range. This is the specification, with the sort written `argsortListFuel`, which the kernel
-evaluates; the code is `insertPositionsImpl` (`insertPositions_eq_insertPositionsImpl`). -/
+evaluates; the code is `insertPositionsImpl` (`Numeric.NDArray.Edit.Impl`,
+`insertPositions_eq_insertPositionsImpl`). -/
 @[expose] noncomputable def insertPositions (N : Nat) (is : List Int) : Option (List Nat) :=
   let adj := is.map fun (i : Int) => if i < 0 then i + (N : Int) else i
   let order := argsortListFuel (fun x y => decide (x ≤ y)) adj
-  let newN : Int := N + is.length
-  let pos := (List.range is.length).map fun j => adj.getD j 0 + (order.idxOf j : Int)
-  let pos := pos.map fun p => if p < 0 then p + newN else p
-  if pos.all (fun p => 0 ≤ p && p < newN) then some (pos.map Int.toNat) else none
-
-/-- `insertPositions`, with the sort of core (`argsortList`, `List.mergeSort`). -/
-def insertPositionsImpl (N : Nat) (is : List Int) : Option (List Nat) :=
-  let adj := is.map fun (i : Int) => if i < 0 then i + (N : Int) else i
-  let order := argsortList (fun x y => decide (x ≤ y)) adj
   let newN : Int := N + is.length
   let pos := (List.range is.length).map fun j => adj.getD j 0 + (order.idxOf j : Int)
   let pos := pos.map fun p => if p < 0 then p + newN else p
