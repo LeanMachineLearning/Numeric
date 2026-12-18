@@ -339,11 +339,7 @@ def insert(n, axis, values):
     return insert_case(n, axis, values)
 
 
-# Numeric's `insert` takes a time quadratic in the length of the axis (`insertTable` appends to a
-# list at each position, and checks that the positions are distinct at each one): 100 s on 10⁵
-# entries flattened, so the flattened case stops at 10⁴.
-@benchmark("insert", complexity="n", sizes=(10, 100, 1000, 10**4), name="insert (flattened)",
-           values=("one", "several"))
+@benchmark("insert", complexity="n", name="insert (flattened)", values=("one", "several"))
 def insert_flat(n, values):
     return insert_case(n, None, values)
 
@@ -361,11 +357,7 @@ def resize(n, to):
     return resize_case(n, to, "int64")
 
 
-# Numeric's `resize` on `float64` entries takes a time quadratic in the size: it converts the
-# `FloatArray` to an `Array` for every entry of the result (1.7 s on 10⁴ entries), so it stops at
-# 10⁴.
-@benchmark("resize", complexity="n", sizes=(10, 100, 1000, 10**4), name="resize (float64)",
-           to=("grow", "shrink"))
+@benchmark("resize", complexity="n", name="resize (float64)", to=("grow", "shrink"))
 def resize_float64(n, to):
     return resize_case(n, to, "float64")
 
