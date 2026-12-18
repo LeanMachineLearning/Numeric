@@ -40,7 +40,7 @@ def compositions : List Name := [
   -- `Join`
   ``Numeric.NDArray.concatFlat, ``Numeric.NDArray.concat?, ``Numeric.NDArray.stack?,
   ``Numeric.NDArray.unstack, ``Numeric.NDArray.unstack?, ``Numeric.NDArray.tile?,
-  ``Numeric.NDArray.repeat?, ``Numeric.NDArray.squeeze, ``Numeric.NDArray.squeeze?,
+  ``Numeric.NDArray.squeeze, ``Numeric.NDArray.squeeze?,
   ``Numeric.NDArray.flip?, ``Numeric.NDArray.roll?,
   -- Its permutation `moveaxesPerm` is a specification with a twin, which sorts with
   -- `List.mergeSortFuel`.

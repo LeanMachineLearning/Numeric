@@ -23,7 +23,8 @@ The twins of the specifications of `Numeric.NDArray.Join`, which the `@[csimp]` 
 substitute in compiled code. `concatImpl` and `stackImpl` copy the rows of the inputs side by side
 (`Storage.concatRows`); `selectImpl` and `flipImpl` are affine gathers (`gatherCert`); `tileImpl` is
 an affine gather to a view of the result (`tileView`), reshaped; `repeatByImpl` is a gather along an
-axis (`gatherAxis`), and `repeatImpl` computes its table once (`repeatTable`); `rollSlabsImpl` copies
+axis (`gatherAxis`), and `repeatImpl` computes its table once (`repeatTable`), as `repeatImpl?` does
+for a single repetition without building lists (`repeatConstTable`); `rollSlabsImpl` copies
 each slab as two contiguous blocks (`Storage.rollRows`), and `rollAxisByImpl`, `rollImpl` (one
 `rollAxis` per axis, `rollFrom`) and `rollFlatImpl` (`rollFlatBy`) use it; `moveaxesPermImpl` sorts
 with `List.mergeSort`.
@@ -309,6 +310,49 @@ def repeatImpl (a : NDArray α) (axis : Nat) (repeats : List Nat)
     (h : repeats.length = a.shape.getD axis 0) : NDArray α :=
   if hk : axis < a.shape.length then a.repeatByImpl axis hk (repeatTable repeats 0 #[]) (repeatTable_lt h hk)
   else a
+
+/-- The table of `repeat` for `r` repetitions of each of the `n` positions: position `i` comes from
+position `i / r`. A loop of pushes: `Array.ofFn` would call a closure for each entry. -/
+def repeatConstTable (n r : Nat) : Array Nat :=
+  ufold (n * r) (fun i _ acc => acc.push (i / r)) (Array.emptyWithCapacity (n * r))
+
+theorem repeatConstTable_eq (n r : Nat) :
+    repeatConstTable n r = Array.ofFn fun i : Fin (n * r) => i.1 / r := by
+  rw [repeatConstTable, ufold_eq_fold]
+  exact (Storage.toArray_fold_push' (α := Nat) (n * r) (fun i _ => i / r) _).trans (by simp; rfl)
+
+theorem repeatConstTable_lt {a : NDArray α} {axis : Nat} (hk : axis < a.shape.length) (r : Nat) :
+    ∀ i (hi : i < (repeatConstTable (a.shape.getD axis 0) r).size),
+      (repeatConstTable (a.shape.getD axis 0) r)[i] < a.shape[axis]'hk := by
+  intro i hi
+  simp only [repeatConstTable_eq, Array.size_ofFn] at hi
+  simp only [repeatConstTable_eq, Array.getElem_ofFn]
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk, Option.getD_some] at hi
+  exact Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm]; exact hi)
+
+/-- The code of `repeat?`: a single repetition `r`, for every position, is `repeatBy` with the table
+of `i / r` (`repeatConstTable`), without the lists of the repetitions; otherwise as `repeat?`. -/
+def repeatImpl? (a : NDArray α) (repeats : List Int) (axis : Option Int) : Option (NDArray α) :=
+  let bk : Option (NDArray α × Nat) := match axis with
+    | none => some (a.flatten, 0)
+    | some ax =>
+      if a.ndim = 0 then (normalizeAxis 1 ax).map fun k => (a.flatten, k)
+      else (normalizeAxis a.ndim ax).map fun k => (a, k)
+  match bk with
+  | none => none
+  | some (b, k) =>
+    match repeats with
+    | [r] =>
+      if r < 0 ∧ b.shape.getD k 0 ≠ 0 then none
+      else if hk : k < b.shape.length then
+        some (b.repeatByImpl k hk (repeatConstTable (b.shape.getD k 0) r.toNat)
+          (repeatConstTable_lt hk r.toNat))
+      else some b
+    | repeats =>
+      if repeats.any (· < 0) then none
+      else if h : (repeats.map Int.toNat).length = b.shape.getD k 0 then
+        some (b.repeatImpl k (repeats.map Int.toNat) h)
+      else none
 
 end NDArray
 

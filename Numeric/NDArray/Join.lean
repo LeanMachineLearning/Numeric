@@ -244,8 +244,9 @@ the code is `repeatImpl` (`repeat_eq_repeatImpl`). -/
 entry used for all of them; with `axis = none`, `a` is flattened first. As NumPy, a 0-dimensional
 array accepts the axes `0` and `-1`, and is then flattened. Returns `none` where NumPy raises: a
 negative repetition (after broadcasting a single one), a list of repetitions of the wrong length or
-an axis out of range. -/
-@[expose] def repeat? (a : NDArray α) (repeats : List Int) (axis : Option Int) :
+an axis out of range. This is the specification; the code is `repeatImpl?`
+(`repeat?_eq_repeatImpl?`), which does not build the list of a single repetition. -/
+@[expose] noncomputable def repeat? (a : NDArray α) (repeats : List Int) (axis : Option Int) :
     Option (NDArray α) :=
   let bk : Option (NDArray α × Nat) := match axis with
     | none => some (a.flatten, 0)
@@ -262,6 +263,79 @@ an axis out of range. -/
     else if h : (reps.map Int.toNat).length = b.shape.getD k 0 then
       some (b.repeat k (reps.map Int.toNat) h)
     else none
+
+theorem repeatByImpl_congr (a : NDArray α) (k : Nat) (hk : k < a.shape.length) {tab tab' : Array Nat}
+    (e : tab = tab') (htab : ∀ i (hi : i < tab.size), tab[i] < a.shape[k]'hk)
+    (htab' : ∀ i (hi : i < tab'.size), tab'[i] < a.shape[k]'hk) :
+    a.repeatByImpl k hk tab htab = a.repeatByImpl k hk tab' htab' := by
+  subst e; rfl
+
+/-- The table of a single repetition `r` of each of `n` positions is that of `repeatConstTable`. -/
+theorem repeatTable_replicate (n r : Nat) :
+    repeatTable (List.replicate n r) 0 #[] = repeatConstTable n r := by
+  rw [repeatTable_eq]
+  rw [repeatConstTable_eq]
+  apply Array.ext (by simp [List.sum_replicate_nat])
+  intro i h₁ h₂
+  have hi : i < n * r := by simpa [List.sum_replicate_nat] using h₁
+  simp only [Array.empty_append, Array.getElem_ofFn, Nat.zero_add]
+  rw [locate_replicate hi]
+
+/-- The body of `repeat?` and of `repeatImpl?`, once the array `b` and the axis `k` are known. -/
+theorem repeat?_body (b : NDArray α) (k : Nat) (repeats : List Int) :
+    (let reps := if repeats.length = 1 then List.replicate (b.shape.getD k 0) (repeats.headD 0)
+        else repeats
+      if reps.any (· < 0) then none
+      else if h : (reps.map Int.toNat).length = b.shape.getD k 0 then
+        some (b.repeat k (reps.map Int.toNat) h)
+      else none) =
+    (match repeats with
+      | [r] =>
+        if r < 0 ∧ b.shape.getD k 0 ≠ 0 then none
+        else if hk : k < b.shape.length then
+          some (b.repeatByImpl k hk (repeatConstTable (b.shape.getD k 0) r.toNat)
+            (repeatConstTable_lt hk r.toNat))
+        else some b
+      | repeats =>
+        if repeats.any (· < 0) then none
+        else if h : (repeats.map Int.toNat).length = b.shape.getD k 0 then
+          some (b.repeatImpl k (repeats.map Int.toNat) h)
+        else none) := by
+  rcases repeats with _ | ⟨r, _ | ⟨r2, rest⟩⟩
+  · simp only [List.length_nil, Nat.zero_ne_one, ↓reduceIte, repeat_eq_repeatImpl]
+  · simp only [List.length_singleton, ↓reduceIte, List.headD_cons, List.any_replicate,
+      List.map_replicate, List.length_replicate, List.getD_eq_getElem?_getD]
+    by_cases hneg : r < 0 ∧ b.shape[k]?.getD 0 ≠ 0
+    · simp [hneg.1, hneg.2]
+    · have h1 : (if b.shape[k]?.getD 0 = 0 then false else decide (r < 0)) = false := by
+        by_cases hn : b.shape[k]?.getD 0 = 0
+        · simp [hn]
+        · have : ¬ r < 0 := fun h => hneg ⟨h, hn⟩
+          simp [hn, this]
+      simp only [h1, hneg, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, repeat_eq_repeatImpl,
+        repeatImpl]
+      by_cases hk : k < b.shape.length
+      · simp only [hk, ↓reduceDIte, Option.some.injEq]
+        exact repeatByImpl_congr _ _ _ (repeatTable_replicate _ _) _ _
+      · simp [hk]
+  · have hl : (r :: r2 :: rest).length ≠ 1 := by simp
+    simp only [hl, ↓reduceIte, repeat_eq_repeatImpl]
+
+/-- The code of `repeat?` computes `repeat?`. -/
+@[csimp] theorem repeat?_eq_repeatImpl? : @repeat? = @repeatImpl? := by
+  funext α _ a repeats axis
+  unfold repeat? repeatImpl?
+  rcases axis with _ | ax
+  · exact repeat?_body _ _ _
+  · by_cases hnd : a.ndim = 0
+    · simp only [hnd, ↓reduceIte]
+      cases normalizeAxis 1 ax
+      · rfl
+      · exact repeat?_body _ _ _
+    · simp only [hnd, ↓reduceIte]
+      cases normalizeAxis a.ndim ax
+      · rfl
+      · exact repeat?_body _ _ _
 
 /-- `repeat` as in the array API. Panics where NumPy raises. -/
 def repeat! (a : NDArray α) (repeats : List Int) (axis : Option Int := none) : NDArray α :=

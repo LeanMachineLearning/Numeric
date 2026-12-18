@@ -110,6 +110,28 @@ def locate : List Nat → Nat → Nat × Nat
   | [], i => (0, i)
   | n :: ns, i => if i < n then (0, i) else ((locate ns (i - n)).1 + 1, (locate ns (i - n)).2)
 
+/-- Position `i` of the concatenation of `n` pieces of length `r` is position `i % r` of the piece
+`i / r`. -/
+theorem locate_replicate : ∀ {n r i : Nat}, i < n * r → locate (List.replicate n r) i = (i / r, i % r)
+  | 0, r, i, h => by simp at h
+  | n + 1, r, i, h => by
+    have hr : 0 < r := by
+      rcases Nat.eq_zero_or_pos r with h0 | h0
+      · subst h0; simp at h
+      · exact h0
+    simp only [List.replicate_succ, locate]
+    split
+    · rename_i hi
+      simp [Nat.div_eq_of_lt hi, Nat.mod_eq_of_lt hi]
+    · rename_i hi
+      rw [locate_replicate (n := n) (by rw [Nat.succ_mul] at h; lia)]
+      have e1 : (i - r) / r + 1 = i / r := by
+        rw [← Nat.add_div_right _ hr, Nat.sub_add_cancel (by lia)]
+      have e2 : (i - r) % r = i % r := by
+        conv => rhs; rw [show i = (i - r) + r by lia]
+        rw [Nat.add_mod_right]
+      rw [e1, e2]
+
 theorem locate_fst_lt : {ns : List Nat} → {i : Nat} → i < ns.sum → (locate ns i).1 < ns.length
   | [], _, h => by simp at h
   | n :: ns, i, h => by
